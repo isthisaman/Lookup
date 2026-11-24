@@ -22,6 +22,8 @@ final class SettingsWindowController: NSWindowController {
 private final class SettingsViewController: NSViewController {
     private let sideButton = NSButton(radioButtonWithTitle: "On the side (vertical tabs)", target: nil, action: nil)
     private let topButton = NSButton(radioButtonWithTitle: "On top (horizontal tabs)", target: nil, action: nil)
+    private let durationSlider = NSSlider(value: 0, minValue: 0, maxValue: 1, target: nil, action: nil)
+    private let durationLabel = NSTextField(labelWithString: "")
     private let messageLabel = NSTextField(wrappingLabelWithString: "")
     private var recorders: [(command: Command, view: ShortcutRecorderView)] = []
 
@@ -30,14 +32,35 @@ private final class SettingsViewController: NSViewController {
             button.target = self
             button.action = #selector(tabPositionChosen(_:))
         }
-        let positionLabel = NSTextField(labelWithString: "Tab bar:")
         let radios = NSStackView(views: [sideButton, topButton])
         radios.orientation = .vertical
         radios.alignment = .leading
         radios.spacing = 6
-        let positionRow = NSStackView(views: [positionLabel, radios])
-        positionRow.alignment = .firstBaseline
-        positionRow.spacing = 8
+
+        // Show/hide animation length: Off … 1 s, in 0.05 s steps.
+        durationSlider.target = self
+        durationSlider.action = #selector(durationChanged(_:))
+        durationSlider.isContinuous = true
+        durationSlider.numberOfTickMarks = 5
+        durationSlider.widthAnchor.constraint(equalToConstant: 180).isActive = true
+        durationSlider.setAccessibilityLabel("Show and hide animation length")
+        durationLabel.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+        durationLabel.widthAnchor.constraint(equalToConstant: 48).isActive = true
+        let previewButton = NSButton(title: "Preview", target: self, action: #selector(previewAnimation))
+        let durationRow = NSStackView(views: [durationSlider, durationLabel, previewButton])
+        durationRow.alignment = .centerY
+        durationRow.spacing = 8
+
+        let general = NSGridView(views: [
+            [NSTextField(labelWithString: "Tab bar:"), radios],
+            [NSTextField(labelWithString: "Show/hide animation:"), durationRow],
+        ])
+        general.column(at: 0).xPlacement = .trailing
+        general.rowAlignment = .firstBaseline
+        general.row(at: 1).rowAlignment = .none
+        general.row(at: 1).yPlacement = .center
+        general.columnSpacing = 8
+        general.rowSpacing = 14
 
         let separator = NSBox()
         separator.boxType = .separator
@@ -56,7 +79,7 @@ private final class SettingsViewController: NSViewController {
         messageLabel.textColor = .secondaryLabelColor
         let restoreButton = NSButton(title: "Restore Default Shortcuts", target: self, action: #selector(restoreDefaults))
 
-        let stack = NSStackView(views: [positionRow, separator, header, hint, scrollView, messageLabel, restoreButton])
+        let stack = NSStackView(views: [general, separator, header, hint, scrollView, messageLabel, restoreButton])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 12
@@ -150,6 +173,8 @@ private final class SettingsViewController: NSViewController {
     @objc private func refresh() {
         sideButton.state = Preferences.tabPosition == .side ? .on : .off
         topButton.state = Preferences.tabPosition == .top ? .on : .off
+        durationSlider.doubleValue = Preferences.tabBarAnimationDuration
+        showDuration(Preferences.tabBarAnimationDuration)
         for (command, recorder) in recorders {
             recorder.shortcut = ShortcutStore.shared.shortcut(for: command)
         }
@@ -157,6 +182,26 @@ private final class SettingsViewController: NSViewController {
 
     @objc private func tabPositionChosen(_ sender: NSButton) {
         Preferences.tabPosition = sender === sideButton ? .side : .top
+    }
+
+    @objc private func durationChanged(_ sender: NSSlider) {
+        let seconds = (sender.doubleValue / 0.05).rounded() * 0.05
+        Preferences.tabBarAnimationDuration = seconds
+        showDuration(seconds)
+    }
+
+    private func showDuration(_ seconds: Double) {
+        durationLabel.stringValue = seconds == 0 ? "Off" : String(format: "%.2f s", seconds)
+        durationSlider.setAccessibilityValueDescription(durationLabel.stringValue)
+    }
+
+    /// Hides the tab bar and shows it again, so the speed can be judged right here.
+    @objc private func previewAnimation() {
+        Preferences.tabsHidden.toggle()
+        let wait = max(Preferences.tabBarAnimationDuration, 0.1) + 0.35
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
+            Preferences.tabsHidden.toggle()
+        }
     }
 
     @objc private func restoreDefaults() {

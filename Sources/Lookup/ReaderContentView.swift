@@ -26,8 +26,15 @@ final class ReaderContentView: NSView {
     private let divider = ColorView(color: Theme.divider)
     private let resizeHandle = ResizeHandle()
     private var position: Preferences.TabPosition = .side
-    private var tabsHidden = false
     private var sidebarWidth = CGFloat(Preferences.sidebarWidth)
+
+    /// How much of the tab bar is showing: 1 = fully shown, 0 = hidden. Animated by `setTabs`.
+    private var reveal: CGFloat = 1 {
+        didSet { relayout() }
+    }
+    private var revealAnimation: RevealAnimation?
+    private var displayLink: CADisplayLink?
+    private static let reportsTiming = ProcessInfo.processInfo.environment["LOOKUP_TIMING"] != nil
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -56,11 +63,31 @@ final class ReaderContentView: NSView {
 
     override var isFlipped: Bool { true }
 
-    func setTabs(position: Preferences.TabPosition, hidden: Bool) {
+    /// Puts the tab bar at `position`, or hides it. With `animated`, hiding and showing slide.
+    func setTabs(position: Preferences.TabPosition, hidden: Bool, animated: Bool) {
+        let target: CGFloat = hidden ? 0 : 1
+        let positionChanged = position != self.position
         self.position = position
-        tabsHidden = hidden
         tabStrip.orientation = position == .side ? .vertical : .horizontal
-        relayout()
+
+        // A slide reversed halfway through takes half the time.
+        let duration = Preferences.tabBarAnimationDuration * Double(abs(target - reveal))
+        let shouldAnimate = animated && !positionChanged && duration > 0
+            && window?.occlusionState.contains(.visible) == true
+            && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if shouldAnimate {
+            startRevealAnimation(to: target, duration: duration)
+        } else {
+            stopRevealAnimation()
+            reveal = target   // didSet lays everything out
+        }
+    }
+
+    /// Jumps any running slide to its end (e.g. when the window closes).
+    func finishAnimations() {
+        guard let animation = revealAnimation else { return }
+        stopRevealAnimation()
+        reveal = animation.to
     }
 
     override func resizeSubviews(withOldSize oldSize: NSSize) {
@@ -69,7 +96,46 @@ final class ReaderContentView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        if window == nil { finishAnimations() }
         relayout()
+    }
+
+    // MARK: Show/hide animation
+    //
+    // Driven by the screen's display link: each frame sets `reveal`, which re-runs the same
+    // layout code, so the bar and the page slide together.
+
+    private func startRevealAnimation(to target: CGFloat, duration: CFTimeInterval) {
+        revealAnimation = RevealAnimation(from: reveal, to: target, start: CACurrentMediaTime(), duration: duration)
+        if displayLink == nil {
+            let link = displayLink(target: self, selector: #selector(stepReveal(_:)))
+            link.add(to: .main, forMode: .common)
+            displayLink = link
+        }
+    }
+
+    @objc private func stepReveal(_ link: CADisplayLink) {
+        guard var animation = revealAnimation else { return stopRevealAnimation() }
+        let progress = min(1, max(0, (link.targetTimestamp - animation.start) / animation.duration))
+        // Ease in and out (cubic): the bar starts and stops gently.
+        let eased = progress < 0.5 ? 4 * progress * progress * progress : 1 - pow(-2 * progress + 2, 3) / 2
+        let layoutStart = CACurrentMediaTime()
+        reveal = animation.from + (animation.to - animation.from) * CGFloat(eased)
+        animation.frames += 1
+        animation.slowestLayout = max(animation.slowestLayout, CACurrentMediaTime() - layoutStart)
+        revealAnimation = animation
+        if progress >= 1 { stopRevealAnimation() }
+    }
+
+    private func stopRevealAnimation() {
+        displayLink?.invalidate()
+        displayLink = nil
+        if Self.reportsTiming, let animation = revealAnimation, animation.frames > 0 {
+            print(String(format: "Lookup: tab bar slide %d frames in %.0f ms, slowest frame layout %.1f ms",
+                         animation.frames, (CACurrentMediaTime() - animation.start) * 1000, animation.slowestLayout * 1000))
+            fflush(stdout)
+        }
+        revealAnimation = nil
     }
 
     /// Widest the sidebar may be in this window: leaves at least 200pt for the page.
@@ -87,35 +153,72 @@ final class ReaderContentView: NSView {
         let bounds = self.bounds
         let top = titlebarHeight
         let belowTitlebar = max(0, bounds.height - top)
-        var content = NSRect(x: 0, y: top, width: bounds.width, height: belowTitlebar)
-        bar.isHidden = tabsHidden
-        divider.isHidden = tabsHidden
-        resizeHandle.isHidden = tabsHidden || position == .top
+        let showing = reveal > 0
+        bar.isHidden = !showing
+        divider.isHidden = !showing
+        resizeHandle.isHidden = !(position == .side && reveal == 1)
 
-        if !tabsHidden {
+        if showing {
             switch position {
             case .side:
-                let width = min(sidebarWidth, maxSidebarWidthForWindow)
-                bar.frame = NSRect(x: 0, y: 0, width: width, height: bounds.height)
+                // The sidebar slides in from the left edge.
+                let width = currentSidebarWidth
+                let visible = (width * reveal).rounded()
+                bar.frame = NSRect(x: visible - width, y: 0, width: width, height: bounds.height)
                 tabStrip.frame = NSRect(x: 0, y: top, width: width, height: belowTitlebar)
-                divider.frame = NSRect(x: width, y: 0, width: 1, height: bounds.height)
-                resizeHandle.frame = NSRect(x: width - 3, y: top, width: 7, height: belowTitlebar)
-                content = NSRect(x: width + 1, y: top, width: max(0, bounds.width - width - 1), height: belowTitlebar)
+                divider.frame = NSRect(x: visible, y: 0, width: 1, height: bounds.height)
+                resizeHandle.frame = NSRect(x: visible - 3, y: top, width: 7, height: belowTitlebar)
             case .top:
+                // The bar (title-bar area plus tabs) slides down from the top edge.
                 let barHeight = top + Self.topBarHeight
-                bar.frame = NSRect(x: 0, y: 0, width: bounds.width, height: barHeight)
+                let bottom = (barHeight * reveal).rounded()
+                bar.frame = NSRect(x: 0, y: bottom - barHeight, width: bounds.width, height: barHeight)
                 tabStrip.frame = NSRect(x: 0, y: top, width: bounds.width, height: Self.topBarHeight)
-                divider.frame = NSRect(x: 0, y: barHeight, width: bounds.width, height: 1)
-                content = NSRect(x: 0, y: barHeight + 1, width: bounds.width, height: max(0, bounds.height - barHeight - 1))
+                divider.frame = NSRect(x: 0, y: bottom, width: bounds.width, height: 1)
+                divider.isHidden = bottom < top          // no line across the title-bar area
             }
         }
+
+        // While sliding, the page takes its final size once and then only moves, so PDFKit
+        // doesn't re-render it every frame. What it uncovers is black, like the page background.
+        var content = contentFrame(reveal: reveal)
+        if let animation = revealAnimation { content.size = contentFrame(reveal: animation.to).size }
         pdfView?.frame = content
+    }
+
+    private var currentSidebarWidth: CGFloat { min(sidebarWidth, maxSidebarWidthForWindow) }
+
+    /// Where the page sits when the tab bar is `reveal` shown (0 = hidden, 1 = shown).
+    private func contentFrame(reveal: CGFloat) -> NSRect {
+        let top = titlebarHeight
+        guard reveal > 0 else {
+            return NSRect(x: 0, y: top, width: bounds.width, height: max(0, bounds.height - top))
+        }
+        switch position {
+        case .side:
+            let edge = (currentSidebarWidth * reveal).rounded() + 1
+            return NSRect(x: edge, y: top, width: max(0, bounds.width - edge), height: max(0, bounds.height - top))
+        case .top:
+            let bottom = ((top + Self.topBarHeight) * reveal).rounded()
+            let contentTop = max(top, bottom + 1)
+            return NSRect(x: 0, y: contentTop, width: bounds.width, height: max(0, bounds.height - contentTop))
+        }
     }
 
     // Dropping PDFs anywhere outside the page (e.g. on the tab bar) opens them as tabs.
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { PDFDrop.operation(for: sender) }
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { PDFDrop.operation(for: sender) }
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool { PDFDrop.open(sender, droppedOn: self) }
+}
+
+/// One run of the tab bar sliding in or out.
+private struct RevealAnimation {
+    let from: CGFloat
+    let to: CGFloat
+    let start: CFTimeInterval
+    let duration: CFTimeInterval
+    var frames = 0
+    var slowestLayout: CFTimeInterval = 0
 }
 
 /// Thin invisible strip on the sidebar's edge; drag it to resize the sidebar.

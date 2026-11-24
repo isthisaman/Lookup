@@ -311,11 +311,11 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
     // MARK: Preferences
 
     @objc private func preferencesDidChange(_ notification: Notification) {
-        applyPreferences()
+        applyPreferences(animated: true)
     }
 
-    private func applyPreferences() {
-        readerView.setTabs(position: Preferences.tabPosition, hidden: Preferences.tabsHidden)
+    private func applyPreferences(animated: Bool = false) {
+        readerView.setTabs(position: Preferences.tabPosition, hidden: Preferences.tabsHidden, animated: animated)
     }
 
     // MARK: Window
@@ -328,6 +328,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
 
     func windowWillClose(_ notification: Notification) {
         finishRecentSwitch()
+        readerView.finishAnimations()   // a running slide would keep the view alive
         saveFrame()
         onClose?()
     }

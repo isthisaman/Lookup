@@ -23,6 +23,12 @@ enum Preferences {
         set { defaults.set(newValue, forKey: "tabsHidden"); changed() }
     }
 
+    /// Seconds the sidebar / tab bar takes to slide in or out when shown or hidden (0 = instant).
+    static var tabBarAnimationDuration: Double {
+        get { defaults.object(forKey: "tabBarAnimationDuration") as? Double ?? 0.25 }
+        set { defaults.set(newValue, forKey: "tabBarAnimationDuration") }
+    }
+
     /// Width of the tab sidebar, in points.
     static var sidebarWidth: Double {
         get { let width = defaults.double(forKey: "sidebarWidth"); return width > 0 ? width : 220 }

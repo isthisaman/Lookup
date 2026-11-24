@@ -17,7 +17,7 @@ swift build -c release   # compile check (Swift 6 language mode; fix all warning
 ./build.sh               # build + bundle into build/Lookup.app (Info.plist from Resources/, ad-hoc signed)
 ./build.sh open          # same, then launch
 open -a "$PWD/build/Lookup.app" file.pdf          # open -a needs an absolute app path
-LOOKUP_TIMING=1 build/Lookup.app/Contents/MacOS/Lookup file.pdf   # prints ms from launch to first window drawn
+LOOKUP_TIMING=1 build/Lookup.app/Contents/MacOS/Lookup file.pdf   # prints ms to first window, and frames/cost of each tab-bar slide
 ```
 
 The `ld: warning: search path ... not found` lines come from the missing Xcode test libraries and are harmless.
@@ -56,6 +56,10 @@ construction) can be checked window-free the same way: compile the sources with 
 exception). `ReaderContentView` places the tab bar (side / top / hidden) and the selected PDF. The window uses
 `.fullSizeContentView` with a transparent, hidden titlebar, so layout offsets by the titlebar height
 (`bounds.height - window.contentLayoutRect.height`, which is 0 in full screen; relayout on full-screen enter/exit).
+Hiding/showing the bar animates a `reveal` value (0…1) from a `CADisplayLink`. Each frame re-runs the same
+`relayout()`, and the duration comes from `Preferences.tabBarAnimationDuration` (0 = instant; Reduce Motion and
+occluded windows also skip it). During a slide the PDF view takes its final size once and then only moves. The owner
+asked for this: resizing it every frame makes PDFKit re-render the page. Position changes (side ↔ top) never animate.
 `TabStripView` is a single view with vertical/horizontal orientation. Rows are sized from `bounds` and the scroller is
 forced to overlay, because legacy scroll bars otherwise crush the 36pt top bar.
 
@@ -63,7 +67,7 @@ forced to overlay, because legacy scroll bars otherwise crush the 36pt top bar.
 black page area, #3B3B3B selected row, 28pt rows on a 30pt pitch). Reader windows force `.darkAqua`.
 
 **Preferences** (`UserDefaults`): `tabPosition`, `tabsHidden` (changes post `Preferences.didChange`, and every
-window relayouts), `sidebarWidth`.
+window relayouts), `sidebarWidth`, `tabBarAnimationDuration`.
 
 **Commands and shortcuts** — the single source of truth is `Commands` (Commands.swift):
 - `MainMenu.add(_:to:)` creates a menu item for a `Command` and registers it with `ShortcutStore`, which applies the
