@@ -1,0 +1,180 @@
+import AppKit
+
+/// A menu command whose keyboard shortcut can be changed in Settings.
+struct Command {
+    let id: String              // stable key used when saving shortcuts
+    let title: String           // menu title
+    let settingsTitle: String   // label in Settings
+    let action: Selector
+    let defaultShortcut: Shortcut?
+    let tag: Int
+
+    init(id: String, title: String, settingsTitle: String? = nil, action: Selector,
+         shortcut: Shortcut?, tag: Int = 0) {
+        self.id = id
+        self.title = title
+        self.settingsTitle = settingsTitle ?? title
+        self.action = action
+        self.defaultShortcut = shortcut
+        self.tag = tag
+    }
+}
+
+/// Every customizable command, with its default shortcut. Add new commands here.
+@MainActor
+enum Commands {
+    static let open = Command(
+        id: "open", title: "Open…",
+        action: #selector(AppDelegate.openDocument(_:)), shortcut: Shortcut("o", .command))
+    static let closeTab = Command(
+        id: "closeTab", title: "Close Tab",
+        action: #selector(ReaderWindowController.closeTab(_:)), shortcut: Shortcut("w", .command))
+    static let closeWindow = Command(
+        id: "closeWindow", title: "Close Window",
+        action: #selector(NSWindow.performClose(_:)), shortcut: Shortcut("W", [.command, .shift]))
+
+    /// Tap: previously active tab. Hold the modifier and tap again to go further back.
+    static let recentTab = Command(
+        id: "recentTab", title: "Switch to Recent Tab", settingsTitle: "Previously Active Tab",
+        action: #selector(ReaderWindowController.switchToRecentTab(_:)), shortcut: Shortcut("\t", .control))
+    static let recentTabReverse = Command(
+        id: "recentTabReverse", title: "Switch to Recent Tab (Reverse)", settingsTitle: "Previously Active Tab, Reverse",
+        action: #selector(ReaderWindowController.switchToRecentTabReverse(_:)),
+        shortcut: Shortcut("\u{19}", [.control, .shift]))   // ⌃⇧⇥ arrives as "backtab"
+    static let nextTab = Command(
+        id: "nextTab", title: "Show Next Tab", settingsTitle: "Next Tab in List",
+        action: #selector(ReaderWindowController.selectNextTab(_:)),
+        shortcut: Shortcut("\u{F701}", [.command, .option]))   // ⌥⌘↓
+    static let previousTab = Command(
+        id: "previousTab", title: "Show Previous Tab", settingsTitle: "Previous Tab in List",
+        action: #selector(ReaderWindowController.selectPreviousTab(_:)),
+        shortcut: Shortcut("\u{F700}", [.command, .option]))   // ⌥⌘↑
+    static let goToTab: [Command] = (1...9).map { number in
+        let last = number == 9
+        return Command(
+            id: last ? "lastTab" : "tab\(number)",
+            title: last ? "Last Tab" : "Tab \(number)",
+            settingsTitle: last ? "Go to Last Tab" : "Go to Tab \(number)",
+            action: #selector(ReaderWindowController.selectTabByNumber(_:)),
+            shortcut: Shortcut("\(number)", .command), tag: number)
+    }
+
+    static let toggleTabPosition = Command(
+        id: "toggleTabPosition", title: "Move Tabs to Top", settingsTitle: "Move Tabs Between Side and Top",
+        action: #selector(AppDelegate.toggleTabPosition(_:)), shortcut: Shortcut("t", [.command, .option]))
+    static let toggleTabsHidden = Command(
+        id: "toggleTabsHidden", title: "Hide Sidebar", settingsTitle: "Show or Hide Sidebar",
+        action: #selector(AppDelegate.toggleTabsHidden(_:)), shortcut: Shortcut("s", [.command, .control]))
+
+    /// Sections shown in Settings, in order.
+    static let groups: [(title: String, commands: [Command])] = [
+        ("File", [open, closeTab, closeWindow]),
+        ("Tabs", [recentTab, recentTabReverse, nextTab, previousTab] + goToTab),
+        ("View", [toggleTabPosition, toggleTabsHidden]),
+    ]
+
+    static let all: [Command] = groups.flatMap(\.commands)
+}
+
+/// Current shortcut for every Command: saves the user's changes and keeps the menu bar in sync.
+@MainActor
+final class ShortcutStore {
+    static let shared = ShortcutStore()
+
+    /// Posted after any shortcut changes.
+    static let didChange = Notification.Name("LookupShortcutsDidChange")
+
+    /// A user's choice for one command. `shortcut == nil` means "no shortcut".
+    private struct Override: Codable {
+        var shortcut: Shortcut?
+    }
+
+    private static let defaultsKey = "shortcuts"
+    private var overrides: [String: Override]
+    private var menuItems: [String: NSMenuItem] = [:]
+
+    private init() {
+        if let data = UserDefaults.standard.data(forKey: Self.defaultsKey),
+           let saved = try? JSONDecoder().decode([String: Override].self, from: data) {
+            overrides = saved
+        } else {
+            overrides = [:]
+        }
+    }
+
+    func shortcut(for command: Command) -> Shortcut? {
+        if let override = overrides[command.id] { return override.shortcut }
+        return command.defaultShortcut
+    }
+
+    /// Gives `command` a new shortcut (nil removes it). If another command was using that
+    /// shortcut, it loses it, and that command is returned so the UI can say so.
+    @discardableResult
+    func set(_ shortcut: Shortcut?, for command: Command) -> Command? {
+        var displaced: Command?
+        if let shortcut {
+            displaced = Commands.all.first { $0.id != command.id && self.shortcut(for: $0) == shortcut }
+            if let displaced { overrides[displaced.id] = Override(shortcut: nil) }
+        }
+        overrides[command.id] = shortcut == command.defaultShortcut ? nil : Override(shortcut: shortcut)
+        changed()
+        return displaced
+    }
+
+    func restoreDefaults() {
+        overrides = [:]
+        changed()
+    }
+
+    /// Connects a menu item to its command so it always shows the current shortcut.
+    func register(_ item: NSMenuItem, for command: Command) {
+        menuItems[command.id] = item
+        apply(command)
+    }
+
+    /// Title of a built-in menu item (such as "Quit Lookup") that already uses `shortcut`.
+    func builtInMenuTitle(using shortcut: Shortcut) -> String? {
+        let commandItems = Set(menuItems.values.map(ObjectIdentifier.init))
+        func search(_ menu: NSMenu) -> String? {
+            for item in menu.items {
+                if let submenu = item.submenu, let title = search(submenu) { return title }
+                guard !commandItems.contains(ObjectIdentifier(item)), !item.keyEquivalent.isEmpty,
+                      // Items needing Fn (Window ▸ Fill is fn⌃F) can't clash: recorded shortcuts never include Fn.
+                      !item.keyEquivalentModifierMask.contains(.function) else { continue }
+                if Shortcut(item.keyEquivalent, item.keyEquivalentModifierMask) == shortcut { return item.title }
+            }
+            return nil
+        }
+        return NSApp.mainMenu.flatMap(search)
+    }
+
+    private func apply(_ command: Command) {
+        guard let item = menuItems[command.id] else { return }
+        let shortcut = shortcut(for: command)
+        item.keyEquivalent = shortcut?.key ?? ""
+        item.keyEquivalentModifierMask = shortcut?.modifiers ?? []
+
+        // AppKit adds hidden ⌥ alternates (e.g. "Close All" after "Close Window"); keep them paired.
+        if let menu = item.menu {
+            let next = menu.index(of: item) + 1
+            if next > 0, next < menu.numberOfItems, let alternate = menu.item(at: next), alternate.isAlternate {
+                if let shortcut, !shortcut.modifiers.contains(.option) {
+                    alternate.keyEquivalent = shortcut.key
+                    alternate.keyEquivalentModifierMask = shortcut.modifiers.union(.option)
+                    alternate.isHidden = false
+                } else {
+                    alternate.keyEquivalent = ""
+                    alternate.isHidden = true
+                }
+            }
+        }
+    }
+
+    private func changed() {
+        if let data = try? JSONEncoder().encode(overrides) {
+            UserDefaults.standard.set(data, forKey: Self.defaultsKey)
+        }
+        Commands.all.forEach(apply)
+        NotificationCenter.default.post(name: Self.didChange, object: nil)
+    }
+}

@@ -1,6 +1,7 @@
 import AppKit
 
 /// The menu bar, built in code (no storyboard / nib).
+/// Items made from a `Command` get their shortcut from `ShortcutStore`, so Settings can change them.
 @MainActor
 enum MainMenu {
     static func build() -> NSMenu {
@@ -8,6 +9,8 @@ enum MainMenu {
 
         let appMenu = submenu("Lookup", in: bar)
         appMenu.addItem(withTitle: "About Lookup", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Settings…", action: #selector(AppDelegate.showSettings(_:)), keyEquivalent: ",")
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Hide Lookup", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         appMenu.addItem(withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
@@ -17,27 +20,47 @@ enum MainMenu {
         appMenu.addItem(withTitle: "Quit Lookup", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 
         let file = submenu("File", in: bar)
-        file.addItem(withTitle: "Open…", action: #selector(AppDelegate.openDocument(_:)), keyEquivalent: "o")
+        add(Commands.open, to: file)
         file.addItem(.separator())
-        file.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        add(Commands.closeTab, to: file)
+        add(Commands.closeWindow, to: file)
 
         let edit = submenu("Edit", in: bar)
         edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
 
+        let view = submenu("View", in: bar)
+        add(Commands.toggleTabPosition, to: view)   // title switches between "…to Top" / "…to Side"
+        add(Commands.toggleTabsHidden, to: view)    // title switches between "Hide Sidebar" / "Show Sidebar"
+
         let window = submenu("Window", in: bar)
         window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         window.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        window.addItem(.separator())
+        add(Commands.recentTab, to: window)
+        add(Commands.recentTabReverse, to: window)
+        add(Commands.nextTab, to: window)
+        add(Commands.previousTab, to: window)
+        let goToTab = submenu("Go to Tab", in: window)
+        Commands.goToTab.forEach { add($0, to: goToTab) }
+        window.addItem(.separator())
         NSApp.windowsMenu = window
 
         return bar
     }
 
-    private static func submenu(_ title: String, in bar: NSMenu) -> NSMenu {
+    private static func add(_ command: Command, to menu: NSMenu) {
+        let item = NSMenuItem(title: command.title, action: command.action, keyEquivalent: "")
+        item.tag = command.tag
+        menu.addItem(item)
+        ShortcutStore.shared.register(item, for: command)
+    }
+
+    private static func submenu(_ title: String, in parent: NSMenu) -> NSMenu {
         let menu = NSMenu(title: title)
         let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         item.submenu = menu
-        bar.addItem(item)
+        parent.addItem(item)
         return menu
     }
 }

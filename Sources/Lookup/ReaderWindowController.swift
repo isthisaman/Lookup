@@ -1,54 +1,333 @@
 import AppKit
 import PDFKit
-import UniformTypeIdentifiers
 
-/// A window showing one PDF.
+/// One open PDF. Only recently used tabs keep a page view (and its rendered pages) in memory;
+/// the others rebuild theirs on demand and return to the same spot.
 @MainActor
-final class ReaderWindowController: NSWindowController, NSWindowDelegate {
+final class ReaderTab {
     let url: URL
-    var onClose: (() -> Void)?
+    let document: PDFDocument
+    private(set) var pdfView: ReaderView?
+    private var savedPosition: (destination: PDFDestination, scale: CGFloat?)?
 
-    private static let frameName = "ReaderWindow"
+    var title: String { url.deletingPathExtension().lastPathComponent }
 
     init(url: URL, document: PDFDocument) {
         self.url = url
+        self.document = document
+    }
 
-        let pdfView = ReaderView()
-        pdfView.document = document
-        pdfView.displayMode = .singlePageContinuous
-        pdfView.displaysPageBreaks = true
-        pdfView.autoScales = true
+    /// The tab's page view, created if it was unloaded.
+    func loadView() -> ReaderView {
+        if let pdfView { return pdfView }
+        let view = ReaderView()
+        view.displayMode = .singlePageContinuous
+        view.displaysPageBreaks = true
+        view.autoScales = true
+        view.backgroundColor = Theme.content
+        view.document = document
+        pdfView = view
+        return view
+    }
 
+    /// Puts an unloaded tab back where the reader was. Call once the view has its frame.
+    func restorePositionIfNeeded() {
+        guard let view = pdfView, let saved = savedPosition else { return }
+        savedPosition = nil
+        if let scale = saved.scale {
+            view.autoScales = false
+            view.scaleFactor = scale
+        }
+        view.layoutDocumentView()
+        view.go(to: saved.destination)
+    }
+
+    /// Frees the page view and its rendered pages, remembering the reading position.
+    func unloadView() {
+        guard let view = pdfView else { return }
+        if let destination = view.currentDestination {
+            savedPosition = (destination, view.autoScales ? nil : view.scaleFactor)
+        }
+        view.removeFromSuperview()
+        view.document = nil
+        pdfView = nil
+    }
+}
+
+/// A window holding several PDFs as tabs, with the tab bar on the side or on top.
+@MainActor
+final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
+    private(set) var tabs: [ReaderTab] = []
+    private(set) var selectedIndex = -1
+    var selectedTab: ReaderTab? { tabs.indices.contains(selectedIndex) ? tabs[selectedIndex] : nil }
+    var onClose: (() -> Void)?
+
+    /// Tabs in most-recently-used order; the first is the current tab. Drives ⌃⇥.
+    private var recentTabs: [ReaderTab] = []
+    /// While the user holds ⌃ and taps ⇥, the order being walked and how far along we are.
+    private var recentSwitch: (order: [ReaderTab], position: Int)?
+    private var recentSwitchMonitor: Any?
+    /// How many recently used tabs keep their page view loaded (instant switching).
+    private static let loadedTabLimit = 3
+
+    private let readerView = ReaderContentView()
+    private static let frameName = "ReaderWindow"
+
+    init() {
         let window = NSWindow(
             contentRect: .zero,
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
         window.isReleasedWhenClosed = false
-        window.setTitleWithRepresentedFilename(url.path)
-        window.contentView = pdfView
-        window.contentMinSize = NSSize(width: 300, height: 300)
+        window.tabbingMode = .disallowed          // Lookup draws its own tabs
+        window.titlebarAppearsTransparent = true  // sidebar runs under the window buttons
+        window.titleVisibility = .hidden          // tab names are in the sidebar
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.backgroundColor = Theme.content
+        window.title = "Lookup"
+        window.contentView = readerView
+        window.contentMinSize = NSSize(width: 400, height: 300)
 
-        // Reuse the last window size/position, or pick a page-shaped default.
+        // Reuse the last window size/position, or pick a page-shaped default with room for the sidebar.
         if !window.setFrameUsingName(Self.frameName) {
             let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
             let height = screen.height * 0.9
-            window.setContentSize(NSSize(width: min(height * 0.8, screen.width * 0.9), height: height))
+            window.setContentSize(NSSize(width: min(height * 0.8 + 220, screen.width * 0.9), height: height))
             window.center()
         }
 
         super.init(window: window)
         window.delegate = self
+        readerView.tabStrip.delegate = self
+        NotificationCenter.default.addObserver(self, selector: #selector(preferencesDidChange(_:)),
+                                               name: Preferences.didChange, object: nil)
+        applyPreferences()
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
+    // MARK: Tabs
+
+    func indexOfTab(for url: URL) -> Int? {
+        tabs.firstIndex { $0.url == url }
+    }
+
+    func addTab(url: URL, document: PDFDocument) {
+        tabs.append(ReaderTab(url: url, document: document))
+        selectTab(at: tabs.count - 1)
+    }
+
+    func selectTab(at index: Int) {
+        guard tabs.indices.contains(index) else { return }
+        finishRecentSwitch()
+        show(index)
+        markRecent(tabs[index])
+    }
+
+    /// Closes one tab; closing the last tab closes the window.
+    func closeTab(at index: Int) {
+        guard tabs.indices.contains(index) else { return }
+        finishRecentSwitch()
+        let closed = tabs.remove(at: index)
+        recentTabs.removeAll { $0 === closed }
+        guard !tabs.isEmpty else {
+            selectedIndex = -1
+            readerView.pdfView = nil
+            window?.close()
+            return
+        }
+        // Keep the same tab selected; if the selected one closed, take its right-hand neighbour.
+        if index < selectedIndex { selectedIndex -= 1 }
+        selectTab(at: min(selectedIndex, tabs.count - 1))
+    }
+
+    /// Displays a tab without touching the recent-tab order.
+    private func show(_ index: Int) {
+        selectedIndex = index
+        let tab = tabs[index]
+        let view = tab.loadView()
+        readerView.pdfView = view                   // gives the view its frame
+        tab.restorePositionIfNeeded()
+        window?.title = tab.url.lastPathComponent   // used by the Window menu and Mission Control
+        window?.representedURL = tab.url
+        window?.makeFirstResponder(view)            // so arrow keys / space scroll the page
+        reloadTabStrip()
+    }
+
+    /// Moves `tab` to the front of the recent list and frees page views of tabs not used lately.
+    private func markRecent(_ tab: ReaderTab) {
+        recentTabs.removeAll { $0 === tab }
+        recentTabs.insert(tab, at: 0)
+        for stale in recentTabs.dropFirst(Self.loadedTabLimit) { stale.unloadView() }
+    }
+
+    private func reloadTabStrip() {
+        readerView.tabStrip.update(titles: tabs.map(\.title),
+                                   toolTips: tabs.map(\.url.path),
+                                   selectedIndex: selectedIndex)
+    }
+
+    /// Tab number from the "Go to Tab" menu: 1–8 are positions, 9 means the last tab.
+    private func tabIndex(forNumber number: Int) -> Int? {
+        if number == 9 { return tabs.isEmpty ? nil : tabs.count - 1 }
+        return tabs.indices.contains(number - 1) ? number - 1 : nil
+    }
+
+    // MARK: Recent-tab switching (⌃⇥)
+    //
+    // Like ⌘⇥ for apps: a quick ⌃⇥ jumps to the previously active tab. Keep ⌃ held and tap ⇥
+    // again to go further back; the tab you land on becomes current when ⌃ is released.
+
+    /// Modifier keys that, while held, keep a recent-tab switch going (⌃ by default).
+    private static var holdModifiers: NSEvent.ModifierFlags {
+        var held: NSEvent.ModifierFlags = []
+        for command in [Commands.recentTab, Commands.recentTabReverse] {
+            if let shortcut = ShortcutStore.shared.shortcut(for: command) { held.formUnion(shortcut.modifiers) }
+        }
+        return held.intersection([.command, .control, .option])
+    }
+
+    private func stepRecentSwitch(by step: Int) {
+        guard tabs.count > 1 else { return }
+        if recentSwitch == nil {
+            recentSwitch = (recentTabs, 0)
+            watchForModifierRelease()
+        }
+        guard var walk = recentSwitch else { return }
+        let count = walk.order.count
+        walk.position = ((walk.position + step) % count + count) % count
+        recentSwitch = walk
+        if let index = tabs.firstIndex(where: { $0 === walk.order[walk.position] }) { show(index) }
+
+        // Chosen from the menu, or a shortcut without a held modifier: commit right away.
+        let flags = NSApp.currentEvent?.modifierFlags ?? []
+        if NSApp.currentEvent?.type != .keyDown || flags.isDisjoint(with: Self.holdModifiers) {
+            finishRecentSwitch()
+        }
+    }
+
+    private func watchForModifierRelease() {
+        recentSwitchMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.flagsChanged, .leftMouseDown, .rightMouseDown, .otherMouseDown]
+        ) { [weak self] event in
+            let released = event.type != .flagsChanged
+                || event.modifierFlags.isDisjoint(with: MainActor.assumeIsolated { Self.holdModifiers })
+            if released {
+                MainActor.assumeIsolated { self?.finishRecentSwitch() }
+            }
+            return event
+        }
+    }
+
+    /// Ends a recent-tab switch: the tab on screen becomes the most recent one.
+    private func finishRecentSwitch() {
+        guard recentSwitch != nil else { return }
+        recentSwitch = nil
+        if let monitor = recentSwitchMonitor {
+            NSEvent.removeMonitor(monitor)
+            recentSwitchMonitor = nil
+        }
+        if let tab = selectedTab { markRecent(tab) }
+    }
+
+    // MARK: Menu actions (found through the responder chain)
+    //
+    // Tab commands act only when this window is the key window. When a panel such as About is in
+    // front, this window is still the "main" window and AppKit would route ⌘W / ⌘1 here.
+
+    private var isKey: Bool { window?.isKeyWindow == true }
+
+    @objc func closeTab(_ sender: Any?) {
+        guard isKey else {
+            NSApp.keyWindow?.performClose(sender)   // e.g. ⌘W dismisses the About panel
+            return
+        }
+        closeTab(at: selectedIndex)
+    }
+
+    @objc func selectNextTab(_ sender: Any?) {
+        guard isKey, tabs.count > 1 else { return }
+        selectTab(at: (selectedIndex + 1) % tabs.count)
+    }
+
+    @objc func selectPreviousTab(_ sender: Any?) {
+        guard isKey, tabs.count > 1 else { return }
+        selectTab(at: (selectedIndex - 1 + tabs.count) % tabs.count)
+    }
+
+    @objc func switchToRecentTab(_ sender: Any?) {
+        guard isKey else { return }
+        stepRecentSwitch(by: 1)
+    }
+
+    @objc func switchToRecentTabReverse(_ sender: Any?) {
+        guard isKey else { return }
+        stepRecentSwitch(by: -1)
+    }
+
+    @objc func selectTabByNumber(_ sender: NSMenuItem) {
+        guard isKey, let index = tabIndex(forNumber: sender.tag) else { return }
+        selectTab(at: index)
+    }
+
+    @objc private func closeTabFromMenu(_ sender: NSMenuItem) {
+        closeTab(at: sender.tag)
+    }
+
+    @objc private func closeOtherTabs(_ sender: NSMenuItem) {
+        guard tabs.indices.contains(sender.tag) else { return }
+        finishRecentSwitch()
+        let kept = tabs[sender.tag]
+        tabs = [kept]
+        recentTabs = [kept]
+        selectTab(at: 0)
+    }
+
+    @objc private func showInFinder(_ sender: NSMenuItem) {
+        guard tabs.indices.contains(sender.tag) else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([tabs[sender.tag].url])
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        guard let action = item.action else { return true }
+        switch action {
+        case #selector(closeTab(_:)):
+            return isKey ? selectedTab != nil : NSApp.keyWindow != nil
+        case #selector(selectNextTab(_:)), #selector(selectPreviousTab(_:)),
+             #selector(switchToRecentTab(_:)), #selector(switchToRecentTabReverse(_:)):
+            return isKey && tabs.count > 1
+        case #selector(selectTabByNumber(_:)):
+            return isKey && tabIndex(forNumber: item.tag) != nil
+        case #selector(closeOtherTabs(_:)):
+            return tabs.count > 1
+        default:
+            return true
+        }
+    }
+
+    // MARK: Preferences
+
+    @objc private func preferencesDidChange(_ notification: Notification) {
+        applyPreferences()
+    }
+
+    private func applyPreferences() {
+        readerView.setTabs(position: Preferences.tabPosition, hidden: Preferences.tabsHidden)
+    }
+
+    // MARK: Window
+
     func windowDidResize(_ notification: Notification) { saveFrame() }
     func windowDidMove(_ notification: Notification) { saveFrame() }
+    func windowDidResignKey(_ notification: Notification) { finishRecentSwitch() }
+    func windowDidEnterFullScreen(_ notification: Notification) { readerView.relayout() }
+    func windowDidExitFullScreen(_ notification: Notification) { readerView.relayout() }
 
     func windowWillClose(_ notification: Notification) {
+        finishRecentSwitch()
         saveFrame()
         onClose?()
     }
@@ -58,36 +337,30 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate {
     }
 }
 
-/// PDFView that also accepts PDFs dragged onto it.
-final class ReaderView: PDFView {
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        registerForDraggedTypes([.fileURL])
+extension ReaderWindowController: TabStripDelegate {
+    func tabStrip(_ strip: TabStripView, didSelectTabAt index: Int) {
+        selectTab(at: index)
     }
 
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("not used") }
-
-    private func droppedPDFs(_ info: NSDraggingInfo) -> [URL] {
-        let options: [NSPasteboard.ReadingOptionKey: Any] = [
-            .urlReadingFileURLsOnly: true,
-            .urlReadingContentsConformToTypes: [UTType.pdf.identifier],
-        ]
-        return info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: options) as? [URL] ?? []
+    func tabStrip(_ strip: TabStripView, didCloseTabAt index: Int) {
+        closeTab(at: index)
     }
 
-    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        droppedPDFs(sender).isEmpty ? [] : .copy
+    func tabStripDidRequestOpen(_ strip: TabStripView) {
+        (NSApp.delegate as? AppDelegate)?.runOpenPanel(into: self)
     }
 
-    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        droppedPDFs(sender).isEmpty ? [] : .copy
-    }
-
-    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        let urls = droppedPDFs(sender)
-        guard !urls.isEmpty else { return false }
-        (NSApp.delegate as? AppDelegate)?.open(urls)
-        return true
+    func tabStrip(_ strip: TabStripView, menuForTabAt index: Int) -> NSMenu? {
+        let menu = NSMenu()
+        for (title, action) in [("Close Tab", #selector(closeTabFromMenu(_:))),
+                                ("Close Other Tabs", #selector(closeOtherTabs(_:))),
+                                ("Show in Finder", #selector(showInFinder(_:)))] {
+            if action == #selector(showInFinder(_:)) { menu.addItem(.separator()) }
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            item.tag = index
+            menu.addItem(item)
+        }
+        return menu
     }
 }
