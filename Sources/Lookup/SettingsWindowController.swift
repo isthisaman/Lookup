@@ -24,6 +24,8 @@ private final class SettingsViewController: NSViewController {
     private let topButton = NSButton(radioButtonWithTitle: "On top (horizontal tabs)", target: nil, action: nil)
     private let edgeCheckbox = NSButton(checkboxWithTitle: "Show it when the pointer touches the left edge",
                                         target: nil, action: nil)
+    private let quitCheckbox = NSButton(checkboxWithTitle: "Ask before quitting while PDFs are open",
+                                        target: nil, action: nil)
     private let durationSlider = NSSlider(value: 0, minValue: 0, maxValue: 1, target: nil, action: nil)
     private let durationLabel = NSTextField(labelWithString: "")
     private let messageLabel = NSTextField(wrappingLabelWithString: "")
@@ -55,11 +57,15 @@ private final class SettingsViewController: NSViewController {
 
         edgeCheckbox.target = self
         edgeCheckbox.action = #selector(edgeRevealChanged(_:))
+        quitCheckbox.target = self
+        quitCheckbox.action = #selector(quitWarningChanged(_:))
+        quitCheckbox.toolTip = "Only ⌘Q and Lookup ▸ Quit ask. Quitting from the Dock, logging out and shutting down never wait."
 
         let general = NSGridView(views: [
             [NSTextField(labelWithString: "Tab bar:"), radios],
             [NSTextField(labelWithString: "Hidden sidebar:"), edgeCheckbox],
             [NSTextField(labelWithString: "Show/hide animation:"), durationRow],
+            [NSTextField(labelWithString: "Quitting:"), quitCheckbox],
         ])
         general.column(at: 0).xPlacement = .trailing
         general.rowAlignment = .firstBaseline
@@ -181,6 +187,7 @@ private final class SettingsViewController: NSViewController {
         topButton.state = Preferences.tabPosition == .top ? .on : .off
         edgeCheckbox.state = Preferences.showsSidebarAtLeftEdge ? .on : .off
         edgeCheckbox.isEnabled = Preferences.tabPosition == .side   // only a sidebar can peek in from the edge
+        quitCheckbox.state = Preferences.warnsBeforeQuitting ? .on : .off
         durationSlider.doubleValue = Preferences.tabBarAnimationDuration
         showDuration(Preferences.tabBarAnimationDuration)
         for (command, recorder) in recorders {
@@ -194,6 +201,10 @@ private final class SettingsViewController: NSViewController {
 
     @objc private func edgeRevealChanged(_ sender: NSButton) {
         Preferences.showsSidebarAtLeftEdge = sender.state == .on
+    }
+
+    @objc private func quitWarningChanged(_ sender: NSButton) {
+        Preferences.warnsBeforeQuitting = sender.state == .on
     }
 
     @objc private func durationChanged(_ sender: NSSlider) {

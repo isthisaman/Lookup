@@ -9,7 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var reportedTiming = false
 
     /// Reader windows that are open (a closed one leaves the list a moment later, with no tabs).
-    var readerControllers: [ReaderWindowController] { readers.filter { !$0.tabs.isEmpty } }
+    var readerControllers: [ReaderWindowController] { readers.filter { !$0.tabs.isEmpty && !$0.isClosed } }
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         NSWindow.allowsAutomaticWindowTabbing = false   // Lookup draws its own tabs
@@ -57,36 +57,136 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         for url in urls { open(url, in: reader) }
     }
 
-    private func open(_ url: URL, in target: ReaderWindowController?) {
+    /// Opens one PDF as a tab (at `position`, for a reopened tab) and returns the window it's in.
+    /// A PDF that's already open is just shown, where it is.
+    @discardableResult
+    private func open(_ url: URL, in target: ReaderWindowController?, position: ReadingPosition? = nil)
+        -> ReaderWindowController? {
         let url = url.standardizedFileURL
 
         // Already open? Switch to that tab.
-        for reader in readers {
+        for reader in readerControllers {
             if let index = reader.indexOfTab(for: url) {
                 reader.selectTab(at: index)
                 reader.showWindow(nil)
-                return
+                return reader
             }
         }
 
         guard let document = PDFDocument(url: url) else {
             let alert = NSAlert()
             alert.messageText = "Couldn’t open “\(url.lastPathComponent)”"
-            alert.informativeText = "The file isn’t a readable PDF."
+            alert.informativeText = FileManager.default.fileExists(atPath: url.path)
+                ? "The file isn’t a readable PDF." : "The file isn’t there any more (it may have been moved or deleted)."
             alert.runModal()
-            return
+            return nil
         }
 
         let reader = target ?? frontmostReader() ?? makeReader()
-        reader.addTab(url: url, document: document)
+        reader.addTab(url: url, document: document, position: position)
         reader.showWindow(nil)
         NSDocumentController.shared.noteNewRecentDocumentURL(url)
         reportTimingIfAsked(reader)
+        return reader
+    }
+
+    /// Whether `url` is open in some window.
+    private func isOpen(_ url: URL) -> Bool {
+        let url = url.standardizedFileURL
+        return readerControllers.contains { $0.indexOfTab(for: url) != nil }
+    }
+
+    // MARK: Reopening (⇧⌘T, ⌃⇧T)
+
+    /// Brings back the most recently closed tab (in the front window) or closed window (as a new window).
+    @objc func reopenClosedTab(_ sender: Any?) {
+        guard let item = RecentlyClosed.shared.popLast() else { NSSound.beep(); return }
+        switch item {
+        case .tab(let tab):
+            open(tab.url, in: nil, position: tab.position)
+        case .window(let window):
+            reopen(window)
+        }
+    }
+
+    /// Reopens the windows and tabs open when Lookup last quit. Tabs that are open already are left
+    /// where they are.
+    @objc func restoreLastSession(_ sender: Any?) {
+        let windows = Session.saved
+        guard !windows.isEmpty else { NSSound.beep(); return }
+        for window in windows.reversed() { reopen(window) }   // back to front, so the front one ends up in front
+    }
+
+    /// Opens a saved window's tabs in a new window with its frame, and selects the tab that was selected.
+    private func reopen(_ saved: SavedWindow) {
+        var reader: ReaderWindowController?
+        for tab in saved.tabs where !isOpen(tab.url) {
+            let target = reader ?? {
+                let made = makeReader()
+                if let frame = saved.frame { made.window?.setFrame(NSRectFromString(frame), display: false) }
+                reader = made
+                return made
+            }()
+            open(tab.url, in: target, position: tab.position)
+        }
+        guard let reader else {
+            // Everything was open already: show the tab that was selected.
+            if saved.tabs.indices.contains(saved.selected) { open(saved.tabs[saved.selected].url, in: nil) }
+            return
+        }
+        if reader.tabs.isEmpty {
+            readers.removeAll { $0 === reader }   // none of its files could be opened
+            return
+        }
+        if saved.tabs.indices.contains(saved.selected),
+           let index = reader.indexOfTab(for: saved.tabs[saved.selected].url.standardizedFileURL) {
+            reader.selectTab(at: index)
+        }
+        reader.showWindow(nil)
+    }
+
+    // MARK: Quitting
+
+    /// Asks before ⌘Q quits with PDFs open (if that's turned on in Settings), then saves the session
+    /// for ⌃⇧T.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let openTabs = readerControllers.reduce(0) { $0 + $1.tabs.count }
+        let fromAppleEvent = NSAppleEventManager.shared().currentAppleEvent != nil
+        if QuitWarning.shouldAsk(enabled: Preferences.warnsBeforeQuitting, openTabs: openTabs, fromAppleEvent: fromAppleEvent),
+           !confirmQuit(openTabs: openTabs) {
+            return .terminateCancel
+        }
+        saveSession()
+        return .terminateNow
+    }
+
+    /// The windows and their tabs, front to back.
+    func saveSession() {
+        let open = readerControllers   // a window that just closed can still be listed on screen a moment
+        let ordered = NSApp.orderedWindows.compactMap { window in open.first { $0.window === window } }
+        let rest = open.filter { reader in !ordered.contains { $0 === reader } }   // minimized
+        Session.save((ordered + rest).map(\.saved))
+    }
+
+    private func confirmQuit(openTabs: Int) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "Quit Lookup?"
+        alert.informativeText = QuitWarning.message(
+            openTabs: openTabs, restoreShortcut: ShortcutStore.shared.shortcut(for: Commands.restoreSession)?.displayString)
+        alert.addButton(withTitle: "Quit")
+        alert.addButton(withTitle: "Cancel")
+        alert.showsSuppressionButton = true
+        alert.suppressionButton?.title = "Don’t ask again"
+        let quit = alert.runModal() == .alertFirstButtonReturn
+        if quit, alert.suppressionButton?.state == .on {
+            Preferences.warnsBeforeQuitting = false   // can be turned back on in Settings
+        }
+        return quit
     }
 
     private func frontmostReader() -> ReaderWindowController? {
         NSApp.orderedWindows.lazy.compactMap { $0.windowController as? ReaderWindowController }.first
-            ?? readers.last { $0.window?.isVisible == true || $0.window?.isMiniaturized == true }
+            ?? readers.last { !$0.isClosed && ($0.window?.isVisible == true || $0.window?.isMiniaturized == true) }
     }
 
     private func makeReader() -> ReaderWindowController {
@@ -138,6 +238,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             item.title = (Preferences.contentsShown ? "Hide" : "Show") + " Table of Contents"
         case #selector(closeTab(_:)):
             return NSApp.keyWindow != nil
+        case #selector(reopenClosedTab(_:)):
+            return !RecentlyClosed.shared.items.isEmpty
+        case #selector(restoreLastSession(_:)):
+            return !Session.saved.isEmpty
         default:
             break
         }

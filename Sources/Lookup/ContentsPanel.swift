@@ -374,11 +374,15 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
     @objc private func rowClicked(_ sender: Any?) {
         let row = outlineView.clickedRow
         guard row >= 0, let item = outlineView.item(atRow: row) as? PDFOutline, let pdfView else { return }
-        if let destination = item.target {
-            pdfView.go(to: destination)
-        } else if let action = item.action {
-            pdfView.perform(action)
+        let jump = {
+            if let destination = item.target {
+                pdfView.go(to: destination)
+            } else if let action = item.action {
+                pdfView.perform(action)
+            }
         }
+        // A jump ⌘[ can go back from.
+        if let reader = pdfView as? ReaderView { reader.recordingJump(jump) } else { jump() }
         // Keep the clicked entry highlighted (it may share a page with others, or sit too near the end
         // to scroll to the top) until scrolling reaches a different entry.
         if let position = readingPosition() {

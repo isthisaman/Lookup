@@ -38,6 +38,22 @@ enum Commands {
         id: "searchTabs", title: "Search Tabs…", settingsTitle: "Search Tabs and Recent PDFs",
         action: #selector(ReaderWindowController.searchTabs(_:)), shortcut: Shortcut("k", .command))
 
+    /// Bring back the last closed tab (or window), or every window from when Lookup last quit.
+    static let reopenClosedTab = Command(
+        id: "reopenClosedTab", title: "Reopen Closed Tab",
+        action: #selector(AppDelegate.reopenClosedTab(_:)), shortcut: Shortcut("T", [.command, .shift]))
+    static let restoreSession = Command(
+        id: "restoreSession", title: "Restore Last Session", settingsTitle: "Restore Tabs From Last Quit",
+        action: #selector(AppDelegate.restoreLastSession(_:)), shortcut: Shortcut("T", [.control, .shift]))
+
+    /// Back to where a link or a table of contents entry jumped from, and forward again.
+    static let goBack = Command(
+        id: "goBack", title: "Back", settingsTitle: "Back (Before a Link or Contents Jump)",
+        action: #selector(ReaderWindowController.goBackInPDF(_:)), shortcut: Shortcut("[", .command))
+    static let goForward = Command(
+        id: "goForward", title: "Forward",
+        action: #selector(ReaderWindowController.goForwardInPDF(_:)), shortcut: Shortcut("]", .command))
+
     /// The find bar over the page: search the PDF's text.
     static let find = Command(
         id: "find", title: "Find…", settingsTitle: "Find in PDF",
@@ -90,7 +106,8 @@ enum Commands {
 
     /// Sections shown in Settings, in order.
     static let groups: [(title: String, commands: [Command])] = [
-        ("File", [open, closeTab, closeWindow]),
+        ("File", [open, reopenClosedTab, restoreSession, closeTab, closeWindow]),
+        ("Go", [goBack, goForward]),
         ("Find", [find, findNext, findPrevious, findWithSelection]),
         ("Tabs", [searchTabs, recentTab, recentTabReverse, nextTab, previousTab] + goToTab),
         ("View", [toggleTabPosition, toggleTabsHidden, toggleContents]),

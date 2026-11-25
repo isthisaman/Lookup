@@ -8,7 +8,11 @@ final class ReaderTab {
     let url: URL
     let document: PDFDocument
     private(set) var pdfView: ReaderView?
-    private var savedPosition: (destination: PDFDestination, scale: CGFloat?)?
+    /// Where to put the page when the view is (re)made: kept while the tab is unloaded, or given when a
+    /// closed tab or a session is reopened.
+    private var savedPosition: ReadingPosition?
+    /// Back / forward after jumps (⌘[ / ⌘]). Kept here, so it survives the view being unloaded.
+    var history = NavigationHistory()
     /// The table of contents and how the panel left it. Made the first time the panel shows this tab.
     private(set) lazy var contents = ContentsState(document: document)
     /// When this tab was last used, across all windows (larger = more recent). Orders the ⌘K results.
@@ -20,10 +24,17 @@ final class ReaderTab {
 
     var title: String { url.deletingPathExtension().lastPathComponent }
 
-    init(url: URL, document: PDFDocument) {
+    init(url: URL, document: PDFDocument, position: ReadingPosition? = nil) {
         self.url = url
         self.document = document
+        savedPosition = position
     }
+
+    /// Where the reader is in this tab, loaded or not.
+    var position: ReadingPosition? { pdfView?.readingPosition ?? savedPosition }
+
+    /// The tab as it's saved with a session or a closed window.
+    var saved: SavedTab { SavedTab(path: url.path, position: position) }
 
     /// The tab's page view, created if it was unloaded.
     func loadView() -> ReaderView {
@@ -34,6 +45,7 @@ final class ReaderTab {
         view.autoScales = true
         view.backgroundColor = Theme.content
         view.document = document
+        view.onJump = { [weak self] from in self?.history.recordJump(from: from) }
         pdfView = view
         return view
     }
@@ -42,20 +54,13 @@ final class ReaderTab {
     func restorePositionIfNeeded() {
         guard let view = pdfView, let saved = savedPosition else { return }
         savedPosition = nil
-        if let scale = saved.scale {
-            view.autoScales = false
-            view.scaleFactor = scale
-        }
-        view.layoutDocumentView()
-        view.go(to: saved.destination)
+        view.go(to: saved, applyingScale: true)
     }
 
     /// Frees the page view and its rendered pages, remembering the reading position.
     func unloadView() {
         guard let view = pdfView else { return }
-        if let destination = view.currentDestination {
-            savedPosition = (destination, view.autoScales ? nil : view.scaleFactor)
-        }
+        if let position = view.readingPosition { savedPosition = position }
         view.removeFromSuperview()
         view.document = nil
         pdfView = nil
@@ -69,6 +74,8 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
     private(set) var selectedIndex = -1
     var selectedTab: ReaderTab? { tabs.indices.contains(selectedIndex) ? tabs[selectedIndex] : nil }
     var onClose: (() -> Void)?
+    /// Set once the window closes. AppKit releases it a moment later; until then it mustn't count as open.
+    private(set) var isClosed = false
 
     /// Tabs in most-recently-used order; the first is the current tab. Drives ⌃⇥.
     private var recentTabs: [ReaderTab] = []
@@ -138,9 +145,15 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         tabs.firstIndex { $0.url == url }
     }
 
-    func addTab(url: URL, document: PDFDocument) {
-        tabs.append(ReaderTab(url: url, document: document))
+    /// Adds a tab and shows it, at `position` if given (a reopened tab), else at the start.
+    func addTab(url: URL, document: PDFDocument, position: ReadingPosition? = nil) {
+        tabs.append(ReaderTab(url: url, document: document, position: position))
         selectTab(at: tabs.count - 1)
+    }
+
+    /// The window as it's saved with a session or when it's closed.
+    var saved: SavedWindow {
+        SavedWindow(tabs: tabs.map(\.saved), selected: max(selectedIndex, 0), frame: window.map { NSStringFromRect($0.frame) })
     }
 
     func selectTab(at index: Int) {
@@ -156,6 +169,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         finishRecentSwitch()
         let closed = tabs.remove(at: index)
         recentTabs.removeAll { $0 === closed }
+        RecentlyClosed.shared.add(.tab(closed.saved))   // ⇧⌘T brings it back
         // Free its rendered pages now: a closed tab's page view is kept alive a while by AppKit/PDFKit,
         // and with its document it would hold ~35–50 MB until Lookup quits.
         closed.unloadView()
@@ -455,6 +469,27 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         return text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
     }
 
+    // MARK: Back and forward (⌘[ / ⌘])
+
+    @objc func goBackInPDF(_ sender: Any?) {
+        guard isKey else { return }
+        navigate(back: true)
+    }
+
+    @objc func goForwardInPDF(_ sender: Any?) {
+        guard isKey else { return }
+        navigate(back: false)
+    }
+
+    /// Goes back to where the selected tab was before its last jump, or forward again (no key-window
+    /// check: the checks call this directly).
+    func navigate(back: Bool) {
+        guard let tab = selectedTab, let view = tab.pdfView, let current = view.readingPosition else { return }
+        let target = back ? tab.history.goBack(from: current) : tab.history.goForward(from: current)
+        guard let target else { NSSound.beep(); return }
+        view.go(to: target, applyingScale: false)   // the zoom stays as it is
+    }
+
     @objc private func closeTabFromMenu(_ sender: NSMenuItem) {
         closeTab(at: sender.tag)
     }
@@ -463,7 +498,10 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         guard tabs.indices.contains(sender.tag) else { return }
         finishRecentSwitch()
         let kept = tabs[sender.tag]
-        for tab in tabs where tab !== kept { tab.unloadView() }   // free their pages, as closeTab(at:) does
+        for tab in tabs where tab !== kept {
+            RecentlyClosed.shared.add(.tab(tab.saved))   // each comes back with its own ⇧⌘T
+            tab.unloadView()                             // free their pages, as closeTab(at:) does
+        }
         tabs = [kept]
         recentTabs = [kept]
         selectTab(at: 0)
@@ -491,6 +529,10 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
             return isKey && selectedTab != nil
         case #selector(findWithSelection(_:)):
             return isKey && selectionForFind != nil
+        case #selector(goBackInPDF(_:)):
+            return isKey && selectedTab?.history.canGoBack == true
+        case #selector(goForwardInPDF(_:)):
+            return isKey && selectedTab?.history.canGoForward == true
         default:
             return true
         }
@@ -527,11 +569,18 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
     func windowDidExitFullScreen(_ notification: Notification) { readerView.relayout() }
 
     func windowWillClose(_ notification: Notification) {
+        isClosed = true
         closeTabSearch(restoreFocus: false)
         find?.close(restoreFocus: false)
         finishRecentSwitch()
         readerView.finishAnimations()   // a running slide would keep the view alive
         saveFrame()
+        // ⇧⌘T brings back a closed window whole (closing its last tab already recorded that tab).
+        if tabs.count == 1 {
+            RecentlyClosed.shared.add(.tab(tabs[0].saved))
+        } else if tabs.count > 1 {
+            RecentlyClosed.shared.add(.window(saved))
+        }
         tabs.forEach { $0.unloadView() } // free every tab's pages, as closeTab(at:) does
         onClose?()
     }

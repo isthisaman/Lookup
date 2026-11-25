@@ -530,8 +530,14 @@ private final class HoverZone: NSView {
     override func mouseExited(with event: NSEvent) { onExit?() }
 }
 
-/// PDFView that also accepts PDFs dragged onto the page.
+/// PDFView that also accepts PDFs dragged onto the page, and reports jumps (a click on a link inside the
+/// PDF, a table of contents entry) so ⌘[ can go back.
 final class ReaderView: PDFView {
+    /// Called with where the reader was when a jump moved the page.
+    var onJump: ((ReadingPosition) -> Void)?
+    /// Where the reader was when a link to somewhere in this PDF was clicked, until the page moves.
+    private var linkClickedFrom: ReadingPosition?
+
     override init(frame: NSRect) {
         super.init(frame: frame)
         registerForDraggedTypes([.fileURL])
@@ -539,6 +545,47 @@ final class ReaderView: PDFView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
+
+    /// Runs `move` (which scrolls the page) and, if the page ended up somewhere else, reports a jump.
+    func recordingJump(_ move: () -> Void) {
+        let from = readingPosition
+        move()
+        if let from, let now = readingPosition, now.isFar(from: from) { onJump?(from) }
+    }
+
+    // A click on a link: PDFKit follows it itself, during or right after the click. Rather than depend
+    // on how, remember where the reader was and report a jump once the page has moved.
+    override func mouseDown(with event: NSEvent) {
+        linkClickedFrom = isLinkInsidePDF(at: event) ? readingPosition : nil
+        super.mouseDown(with: event)
+        reportLinkJumpIfMoved()
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        super.mouseUp(with: event)
+        reportLinkJumpIfMoved()
+        guard linkClickedFrom != nil else { return }
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                self?.reportLinkJumpIfMoved()
+                self?.linkClickedFrom = nil   // the link went nowhere (or the click was a drag)
+            }
+        }
+    }
+
+    private func reportLinkJumpIfMoved() {
+        guard let from = linkClickedFrom, let now = readingPosition, now.isFar(from: from) else { return }
+        linkClickedFrom = nil
+        onJump?(from)
+    }
+
+    /// Whether the event is on a link to a place in this PDF (not a web link).
+    func isLinkInsidePDF(at event: NSEvent) -> Bool {
+        let point = convert(event.locationInWindow, from: nil)
+        guard let page = page(for: point, nearest: false),
+              let annotation = page.annotation(at: convert(point, to: page)) else { return false }
+        return annotation.destination != nil || annotation.action is PDFActionGoTo
+    }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { PDFDrop.operation(for: sender) }
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { PDFDrop.operation(for: sender) }

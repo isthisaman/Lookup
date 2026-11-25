@@ -21,6 +21,8 @@ enum MainMenu {
 
         let file = submenu("File", in: bar)
         add(Commands.open, to: file)
+        add(Commands.reopenClosedTab, to: file)
+        add(Commands.restoreSession, to: file)
         file.addItem(.separator())
         add(Commands.closeTab, to: file)
         add(Commands.closeWindow, to: file)
@@ -47,6 +49,10 @@ enum MainMenu {
         add(Commands.toggleTabsHidden, to: view)    // title switches between "Hide Sidebar" / "Show Sidebar"
         view.addItem(.separator())
         add(Commands.toggleContents, to: view)      // "Show / Hide Table of Contents"
+
+        let go = submenu("Go", in: bar)
+        add(Commands.goBack, to: go)
+        add(Commands.goForward, to: go)
 
         let window = submenu("Window", in: bar)
         window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")

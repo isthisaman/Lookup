@@ -53,6 +53,12 @@ enum Preferences {
         set { defaults.set(newValue, forKey: "contentsWidth") }
     }
 
+    /// Whether ⌘Q asks before quitting while PDFs are open.
+    static var warnsBeforeQuitting: Bool {
+        get { defaults.object(forKey: "warnsBeforeQuitting") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "warnsBeforeQuitting"); changed() }
+    }
+
     private static func changed() {
         NotificationCenter.default.post(name: didChange, object: nil)
     }

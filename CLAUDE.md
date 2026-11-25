@@ -38,8 +38,8 @@ abort and window teardown is delayed, so rerun them rather than trusting those r
 
 Run the quiet suite after changes; extend it when adding features. Each `Checks/<name>/main.swift` is compiled with
 `Sources/Lookup/*.swift` **minus `main.swift`** (it must define `launchStart`). Window-free ones (shortcuts,
-contents-index, search-matcher, search-titles, find-matcher) just run. Test apps (animation, contents, find, memory, peek,
-search, tabs) get their
+contents-index, search-matcher, search-titles, find-matcher, navigation) just run. Test apps (animation, contents, find,
+history, memory, peek, search, tabs) get their
 own bundle id `local.lookup.test.<id>` (`build/Lookup.app` shares UserDefaults with the owner's real app) and report
 `PASS` / `FAIL` / `SKIP` lines and a `RESULT` line. Test PDFs come from `Checks/tools` (made on first run). Everything
 generated goes to `Checks/out/`, which git ignores. Screen capture is blocked here.
@@ -162,12 +162,35 @@ Esc, ⌘W (closes only the bar) and window close, and each tab remembers its que
 - A new search makes current the first match on the reading page or later. A match is scrolled to a third of the way
   down only if it isn't already clear of the bar.
 
+**Back / forward, reopening, sessions** (Navigation.swift). A `ReadingPosition` is a page index plus the point at
+the view's top-left (`currentDestination`) and the zoom (nil = fit width); it's `Codable`, and `ReaderTab` stores its
+unloaded position as one.
+- **Back / forward (⌘[ / ⌘], Go menu):** each `ReaderTab` owns a `NavigationHistory` (browser-like back/forward
+  lists, capped at 50), so it survives unloading. Only *jumps* are recorded: a click on a link to a place in the PDF
+  (`ReaderView.mouseDown`/`mouseUp` remember the position when the click is on a link with a destination or a GoTo
+  action, and report a jump once the page has moved, so it doesn't matter how PDFKit follows the link) and a table of
+  contents click (`ReaderView.recordingJump`). Find, restoring a tab and scrolling aren't. PDFKit's own
+  `goBack`/`canGoBack` history is not used: it records every `go(to:)` (find, restore, contents) and dies with the
+  view. Going back keeps the zoom. The actions are named `goBackInPDF:`/`goForwardInPDF:` because `PDFView` itself
+  implements `goBack:` and would catch the menu action first. Synthetic clicks don't follow links in a window that
+  isn't key, so only the focus run clicks a real link.
+- **Reopen closed tab (⇧⌘T):** `RecentlyClosed` (app-wide, last 20, not saved across launches) gets a `.tab` from
+  `closeTab(at:)` and Close Other Tabs, and a `.window` (all its tabs, the selected one, the frame) from
+  `windowWillClose` when 2+ tabs were open. Reopening opens at the saved position (`addTab(…position:)`).
+- **Restore last session (⌃⇧T):** `applicationShouldTerminate` saves every open window front to back (`Session`,
+  JSON under `"lastSession"`); an empty session never overwrites a saved one. Restoring skips files that are open
+  already. A closed window's controller lingers until the next turn, so `ReaderWindowController.isClosed` keeps it
+  out of `readerControllers` (and of "already open" / session saving).
+- **Quit warning** (`Preferences.warnsBeforeQuitting`, default on, checkbox in Settings): only when the quit isn't an
+  Apple event, i.e. ⌘Q / the menu. Dock quit, `osascript … quit`, log out and shut down never ask. The alert's
+  "Don't ask again" turns the setting off.
+
 **Look.** `Theme` holds fixed dark colors and metrics measured from the owner's reference screenshot (sidebar #252525,
 black page area, #3B3B3B selected row, 28pt rows on a 30pt pitch). Reader windows force `.darkAqua`.
 
-**Preferences** (`UserDefaults`): `tabPosition`, `tabsHidden`, `contentsShown`, `showsSidebarAtLeftEdge` (changes
-post `Preferences.didChange`, and every window relayouts), `sidebarWidth`, `contentsWidth`, `tabBarAnimationDuration`
-(used by both bars and the peek).
+**Preferences** (`UserDefaults`): `tabPosition`, `tabsHidden`, `contentsShown`, `showsSidebarAtLeftEdge`,
+`warnsBeforeQuitting` (changes post `Preferences.didChange`, and every window relayouts), `sidebarWidth`,
+`contentsWidth`, `tabBarAnimationDuration` (used by both bars and the peek). The last session is under `"lastSession"`.
 
 **Commands and shortcuts** — the single source of truth is `Commands` (Commands.swift):
 - `MainMenu.add(_:to:)` creates a menu item for a `Command` and registers it with `ShortcutStore`, which applies the
