@@ -11,6 +11,19 @@ final class ReaderContentView: NSView {
     let tabStrip = TabStripView()
     let contentsPanel = ContentsPanelView()
 
+    /// The ⌘K search bar while it's open, on top of everything.
+    var overlay: TabSearchView? {
+        didSet {
+            guard overlay !== oldValue else { return }
+            oldValue?.removeFromSuperview()
+            if let overlay {
+                endPeek()
+                addSubview(overlay)
+            }
+            relayout()
+        }
+    }
+
     /// The PDF shown next to the tab bar (the selected tab's view).
     var pdfView: NSView? {
         didSet {
@@ -34,6 +47,7 @@ final class ReaderContentView: NSView {
     private let resizeHandle = ResizeHandle()
     private let contentsDivider = ColorView(color: Theme.divider)
     private let contentsResizeHandle = ResizeHandle()
+    private let edgeZone = HoverZone()
     private var position: Preferences.TabPosition = .side
     private var tabsHidden = false
     private var contentsShown = false
@@ -60,6 +74,7 @@ final class ReaderContentView: NSView {
         addSubview(divider)
         addSubview(resizeHandle)
         addSubview(contentsResizeHandle)
+        addSubview(edgeZone)   // clicks pass through it
 
         resizeHandle.onDrag = { [weak self] x in
             guard let self else { return }
@@ -80,6 +95,9 @@ final class ReaderContentView: NSView {
             guard let self else { return }
             Preferences.contentsWidth = Double(contentsWidth)
         }
+        // Resting the pointer on the left edge shows a hidden sidebar (see "Peeking").
+        edgeZone.onEnter = { [weak self] in self?.edgeEntered() }
+        edgeZone.onExit = { [weak self] in self?.edgeExited() }
         registerForDraggedTypes([.fileURL])
     }
 
@@ -93,8 +111,18 @@ final class ReaderContentView: NSView {
         let positionChanged = position != self.position
         self.position = position
         tabsHidden = hidden
+        if positionChanged || !hidden { dropPeek() }   // a real sidebar (or the top bar) takes over
         tabStrip.orientation = position == .side ? .vertical : .horizontal
-        slide(.tabs, to: hidden ? 0 : 1, animated: animated && !positionChanged)
+        slide(.tabs, to: tabsTarget, animated: animated && !positionChanged)
+    }
+
+    /// Whether touching the window's left edge with the pointer shows the hidden sidebar.
+    var revealsSidebarAtEdge = true {
+        didSet {
+            guard revealsSidebarAtEdge != oldValue else { return }
+            if !revealsSidebarAtEdge { endPeek() }
+            relayout()
+        }
     }
 
     /// Opens or closes the table of contents panel. With `animated`, it slides.
@@ -117,8 +145,116 @@ final class ReaderContentView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil { finishAnimations() }
+        if window == nil {
+            dropPeek()
+            finishAnimations()
+        }
         relayout()
+    }
+
+    // MARK: Peeking: the hidden sidebar shown at the left edge
+    //
+    // With the sidebar hidden, resting the pointer on the window's left edge slides the sidebar in
+    // over the page (the page doesn't move, so PDFKit doesn't re-render it). It slides away once the
+    // pointer has been off it for a moment.
+
+    /// The pointer is at the left edge or over the peeking sidebar.
+    private var peeking = false
+    /// The sidebar is laid out over the page rather than beside it: while peeking, and while it
+    /// slides away afterwards.
+    private var overlaying = false
+    private var unpeekPending = false
+    private var peekTracking: NSTrackingArea?
+    private static let edgeWidth: CGFloat = 6
+    private static let peekDelay: TimeInterval = 0.12     // passing over the edge on the way in doesn't count
+    private static let unpeekDelay: TimeInterval = 0.25
+
+    /// Where the tab bar wants to be: shown, or hidden unless it's peeking.
+    private var tabsTarget: CGFloat { tabsHidden && !peeking ? 0 : 1 }
+
+    private var canPeek: Bool {
+        revealsSidebarAtEdge && position == .side && tabsHidden && overlay == nil && window?.isKeyWindow == true
+    }
+
+    private func edgeEntered() {
+        guard canPeek, !peeking else { return }
+        perform(#selector(startPeek), with: nil, afterDelay: Self.peekDelay)
+    }
+
+    private func edgeExited() {
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(startPeek), object: nil)
+    }
+
+    @objc private func startPeek() {
+        guard canPeek, !peeking else { return }
+        peeking = true
+        overlaying = true
+        if peekTracking == nil {
+            // Follows the pointer anywhere in the window while peeking, to notice it leaving the sidebar.
+            // The pointer is already inside (at the edge) when this is added, hence assumeInside: without
+            // it, leaving the window straight away wouldn't be reported.
+            let area = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow,
+                                                             .inVisibleRect, .assumeInside],
+                                      owner: self)
+            addTrackingArea(area)
+            peekTracking = area
+        }
+        slide(.tabs, to: tabsTarget, animated: true)
+    }
+
+    /// Slides a peeking sidebar away again (e.g. when the window stops being key).
+    func endPeek() {
+        edgeExited()
+        cancelUnpeek()
+        guard peeking else { return }
+        peeking = false
+        removePeekTracking()
+        slide(.tabs, to: tabsTarget, animated: true)   // stays an overlay until it's gone (see relayout)
+    }
+
+    /// Forgets a peek on the spot: the sidebar is now shown for real, or the window is going away.
+    private func dropPeek() {
+        edgeExited()
+        cancelUnpeek()
+        peeking = false
+        overlaying = false
+        removePeekTracking()
+    }
+
+    private func removePeekTracking() {
+        if let peekTracking { removeTrackingArea(peekTracking) }
+        peekTracking = nil
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        guard peeking else { return super.mouseMoved(with: event) }
+        let x = convert(event.locationInWindow, from: nil).x
+        if x <= currentSidebarWidth + 1 { cancelUnpeek() } else { scheduleUnpeek() }
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        guard peeking, event.trackingArea === peekTracking else { return super.mouseExited(with: event) }
+        scheduleUnpeek()   // the pointer left the window
+    }
+
+    private func scheduleUnpeek() {
+        guard !unpeekPending else { return }
+        unpeekPending = true
+        perform(#selector(unpeekIfPointerLeft), with: nil, afterDelay: Self.unpeekDelay)
+    }
+
+    private func cancelUnpeek() {
+        guard unpeekPending else { return }
+        unpeekPending = false
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(unpeekIfPointerLeft), object: nil)
+    }
+
+    @objc private func unpeekIfPointerLeft() {
+        unpeekPending = false
+        guard peeking, let window else { return }
+        let pointer = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        if bounds.contains(pointer), pointer.x <= currentSidebarWidth + 1 { return }   // it came back
+        endPeek()
     }
 
     // MARK: Show/hide animation
@@ -225,20 +361,23 @@ final class ReaderContentView: NSView {
     }
 
     /// Where the contents panel's area starts: right of the sidebar and its divider when the sidebar
-    /// is `tabs` shown, else the window's left edge.
+    /// is `tabs` shown, else the window's left edge. A peeking sidebar lies over it and takes no room.
     private func contentsLeftEdge(tabs: CGFloat) -> CGFloat {
-        position == .side && tabs > 0 ? (currentSidebarWidth * tabs).rounded() + 1 : 0
+        position == .side && tabs > 0 && !overlaying ? (currentSidebarWidth * tabs).rounded() + 1 : 0
     }
 
     func relayout() {
         let bounds = self.bounds
         let top = titlebarHeight
         let belowTitlebar = max(0, bounds.height - top)
+        if overlaying, !peeking, tabsReveal == 0 { overlaying = false }   // a peek has finished sliding away
 
         let tabsShowing = tabsReveal > 0
         bar.isHidden = !tabsShowing
         divider.isHidden = !tabsShowing
-        resizeHandle.isHidden = !(position == .side && tabsReveal == 1)
+        resizeHandle.isHidden = !(position == .side && tabsReveal == 1) || overlaying
+        edgeZone.isHidden = !(revealsSidebarAtEdge && position == .side && tabsHidden && !overlaying)
+        edgeZone.frame = NSRect(x: 0, y: top, width: Self.edgeWidth, height: belowTitlebar)
         if tabsShowing {
             switch position {
             case .side:
@@ -279,6 +418,10 @@ final class ReaderContentView: NSView {
         }
 
         pdfView?.frame = currentPageFrame()
+        if let overlay {
+            overlay.frame = bounds
+            overlay.topInset = top
+        }
     }
 
     /// Where the page sits when the tab bar is `tabs` shown and the contents panel `contents` shown.
@@ -343,6 +486,26 @@ private final class ResizeHandle: NSView {
         onDrag?(superview.convert(event.locationInWindow, from: nil).x)
     }
     override func mouseUp(with event: NSEvent) { onDragEnd?() }
+}
+
+/// Invisible strip that reports the pointer entering and leaving it. Clicks pass through to what's below.
+@MainActor
+private final class HoverZone: NSView {
+    var onEnter: (() -> Void)?
+    var onExit: (() -> Void)?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                                       owner: self))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func mouseEntered(with event: NSEvent) { onEnter?() }
+    override func mouseExited(with event: NSEvent) { onExit?() }
 }
 
 /// PDFView that also accepts PDFs dragged onto the page.

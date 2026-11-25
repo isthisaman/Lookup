@@ -11,6 +11,8 @@ final class ReaderTab {
     private var savedPosition: (destination: PDFDestination, scale: CGFloat?)?
     /// The table of contents and how the panel left it. Made the first time the panel shows this tab.
     private(set) lazy var contents = ContentsState(document: document)
+    /// When this tab was last used, across all windows (larger = more recent). Orders the ⌘K results.
+    var lastUsed: UInt64 = 0
 
     var title: String { url.deletingPathExtension().lastPathComponent }
 
@@ -71,6 +73,19 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
     private var recentSwitchMonitor: Any?
     /// How many recently used tabs keep their page view loaded (instant switching).
     private static let loadedTabLimit = 3
+    /// Counts tab uses across all windows, for `ReaderTab.lastUsed`.
+    private static var useCount: UInt64 = 0
+
+    /// The ⌘K search bar (made on first use) and what each of its candidates refers to.
+    private var tabSearch: TabSearchView?
+    private var searchTargets: [SearchTarget] = []
+
+    /// A search result's destination. Weak, so an open search never keeps a closed tab alive.
+    private struct SearchTarget {
+        weak var tab: ReaderTab?
+        weak var reader: ReaderWindowController?
+        var recentURL: URL?
+    }
 
     private let readerView = ReaderContentView()
     private static let frameName = "ReaderWindow"
@@ -148,6 +163,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
 
     /// Displays a tab without touching the recent-tab order.
     private func show(_ index: Int) {
+        closeTabSearch(restoreFocus: false)   // any tab change ends a search; the new page takes focus below
         selectedIndex = index
         let tab = tabs[index]
         let view = tab.loadView()
@@ -173,6 +189,8 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
 
     /// Moves `tab` to the front of the recent list and frees page views of tabs not used lately.
     private func markRecent(_ tab: ReaderTab) {
+        Self.useCount += 1
+        tab.lastUsed = Self.useCount
         recentTabs.removeAll { $0 === tab }
         recentTabs.insert(tab, at: 0)
         for stale in recentTabs.dropFirst(Self.loadedTabLimit) { stale.unloadView() }
@@ -259,6 +277,10 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
             NSApp.keyWindow?.performClose(sender)   // e.g. ⌘W dismisses the About panel
             return
         }
+        if readerView.overlay != nil {
+            closeTabSearch(restoreFocus: true)      // ⌘W with the search bar open closes only the search bar
+            return
+        }
         closeTab(at: selectedIndex)
     }
 
@@ -285,6 +307,84 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
     @objc func selectTabByNumber(_ sender: NSMenuItem) {
         guard isKey, let index = tabIndex(forNumber: sender.tag) else { return }
         selectTab(at: index)
+    }
+
+    // MARK: Search bar (⌘K)
+
+    /// Opens the search bar over this window (or closes it when it's already open).
+    @objc func searchTabs(_ sender: Any?) {
+        guard isKey else { return }
+        if readerView.overlay != nil {
+            closeTabSearch(restoreFocus: true)
+            return
+        }
+        finishRecentSwitch()
+        let (candidates, targets) = searchCandidates()
+        let search = tabSearch ?? makeTabSearch()
+        searchTargets = targets
+        readerView.overlay = search
+        search.begin(candidates)
+        search.focusField()
+    }
+
+    private func makeTabSearch() -> TabSearchView {
+        let search = TabSearchView()
+        search.onChoose = { [weak self] index in self?.chooseSearchResult(index) }
+        search.onDismiss = { [weak self] in self?.closeTabSearch(restoreFocus: true) }
+        tabSearch = search
+        return search
+    }
+
+    /// Every open tab in every reader window, then recently opened PDFs that aren't open.
+    private func searchCandidates() -> ([TabSearchCandidate], [SearchTarget]) {
+        var candidates: [TabSearchCandidate] = []
+        var targets: [SearchTarget] = []
+        var openFiles = Set<String>()
+        let readers = (NSApp.delegate as? AppDelegate)?.readerControllers ?? [self]
+        for reader in readers {
+            for tab in reader.tabs {
+                openFiles.insert(tab.url.resolvingSymlinksInPath().path)
+                candidates.append(TabSearchCandidate(
+                    title: tab.title, folder: TabSearchCandidate.folder(of: tab.url), kind: .tab,
+                    recency: tab.lastUsed, isCurrent: reader === self && tab === selectedTab))
+                targets.append(SearchTarget(tab: tab, reader: reader))
+            }
+        }
+        let recents = NSDocumentController.shared.recentDocumentURLs   // newest first
+        for (age, url) in recents.enumerated() where url.isFileURL && url.pathExtension.lowercased() == "pdf" {
+            let path = url.resolvingSymlinksInPath().path
+            guard !openFiles.contains(path), FileManager.default.fileExists(atPath: path) else { continue }
+            openFiles.insert(path)
+            candidates.append(TabSearchCandidate(
+                title: url.deletingPathExtension().lastPathComponent, folder: TabSearchCandidate.folder(of: url),
+                kind: .recent, recency: UInt64(recents.count - age), isCurrent: false))
+            targets.append(SearchTarget(recentURL: url))
+        }
+        return (candidates, targets)
+    }
+
+    private func chooseSearchResult(_ index: Int) {
+        guard searchTargets.indices.contains(index) else { return }
+        let target = searchTargets[index]
+        closeTabSearch(restoreFocus: true)
+        if let url = target.recentURL {
+            (NSApp.delegate as? AppDelegate)?.open([url], in: self)
+            return
+        }
+        // The tab may have closed meanwhile; then there's nothing to do.
+        guard let tab = target.tab, let reader = target.reader,
+              let tabIndex = reader.tabs.firstIndex(where: { $0 === tab }) else { return }
+        reader.selectTab(at: tabIndex)
+        if reader !== self { reader.showWindow(nil) }
+    }
+
+    /// Takes the search bar away. With `restoreFocus`, keys go back to the page.
+    private func closeTabSearch(restoreFocus: Bool) {
+        guard readerView.overlay != nil else { return }
+        readerView.overlay = nil
+        tabSearch?.reset()
+        searchTargets = []
+        if restoreFocus, let view = selectedTab?.pdfView { window?.makeFirstResponder(view) }
     }
 
     @objc private func closeTabFromMenu(_ sender: NSMenuItem) {
@@ -317,6 +417,8 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
             return isKey && tabIndex(forNumber: item.tag) != nil
         case #selector(closeOtherTabs(_:)):
             return tabs.count > 1
+        case #selector(searchTabs(_:)):
+            return isKey
         default:
             return true
         }
@@ -329,6 +431,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
     }
 
     private func applyPreferences(animated: Bool = false) {
+        readerView.revealsSidebarAtEdge = Preferences.showsSidebarAtLeftEdge
         readerView.setTabs(position: Preferences.tabPosition, hidden: Preferences.tabsHidden, animated: animated)
         readerView.setContents(shown: Preferences.contentsShown, animated: animated)
         updateContentsPanel()
@@ -338,11 +441,21 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
 
     func windowDidResize(_ notification: Notification) { saveFrame() }
     func windowDidMove(_ notification: Notification) { saveFrame() }
-    func windowDidResignKey(_ notification: Notification) { finishRecentSwitch() }
+    func windowDidResignKey(_ notification: Notification) {
+        finishRecentSwitch()
+        readerView.endPeek()   // a sidebar shown at the left edge goes away with the window's focus
+        closeTabSearch(restoreFocus: true)
+        // The tab you leave in this window counts as just used, so ⌘K elsewhere lists it first.
+        if let tab = selectedTab {
+            Self.useCount += 1
+            tab.lastUsed = Self.useCount
+        }
+    }
     func windowDidEnterFullScreen(_ notification: Notification) { readerView.relayout() }
     func windowDidExitFullScreen(_ notification: Notification) { readerView.relayout() }
 
     func windowWillClose(_ notification: Notification) {
+        closeTabSearch(restoreFocus: false)
         finishRecentSwitch()
         readerView.finishAnimations()   // a running slide would keep the view alive
         saveFrame()

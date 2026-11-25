@@ -1,0 +1,402 @@
+import AppKit
+
+// Test driver: compiled together with Sources/Lookup/*.swift (minus main.swift).
+let launchStart = CFAbsoluteTimeGetCurrent()
+
+@MainActor
+final class Harness {
+    let outDir = ProcessInfo.processInfo.environment["HARNESS_OUT"] ?? "/tmp"
+    var failures = 0
+    var passes = 0
+    var skipped = 0
+    var focusLost = false
+
+    var delegate: AppDelegate { NSApp.delegate as! AppDelegate }
+    var readers: [ReaderWindowController] {
+        NSApp.windows.compactMap { $0.windowController as? ReaderWindowController }.filter { $0.window?.isVisible == true }
+    }
+    var reader: ReaderWindowController? { readers.first }
+    var selected: Int { reader?.selectedIndex ?? -99 }
+    var titles: [String] { reader?.tabs.map(\.title) ?? [] }
+    var selectedTitle: String { reader?.selectedTab?.title ?? "-" }
+
+    func check(_ name: String, _ ok: Bool, _ detail: String = "") {
+        if focusLost {   // a key press went nowhere because another app took focus: not a real result
+            focusLost = false
+            skipped += 1
+            print("SKIP  \(name)  — app lost focus to another app")
+            return
+        }
+        if ok { passes += 1 } else { failures += 1 }
+        print("\(ok ? "PASS" : "FAIL")  \(name)\(detail.isEmpty ? "" : "  — \(detail)")")
+        fflush(stdout)
+    }
+
+    func pause(_ ms: UInt64 = 150) async { try? await Task.sleep(nanoseconds: ms * 1_000_000) }
+
+    /// Queues a real-looking key press (down + up) in the app's event queue, like the keyboard would.
+    /// `holding: true` leaves the modifiers "held" (no flagsChanged release is sent).
+    func press(_ code: CGKeyCode, _ flags: CGEventFlags = [], holding: Bool = false) async {
+        for _ in 0..<20 where !(NSApp.isActive && NSApp.keyWindow != nil) {
+            NSApp.activate()
+            await pause(100)
+        }
+        if !(NSApp.isActive && NSApp.keyWindow != nil) { focusLost = true }
+        for down in [true, false] {
+            let cg = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)!
+            cg.flags = flags
+            NSApp.postEvent(NSEvent(cgEvent: cg)!, atStart: false)
+        }
+        await pause(60)
+        if !flags.isEmpty && !holding { await releaseModifiers() }
+    }
+
+    /// Queues a flagsChanged event with no modifiers held (the user let go of ⌃/⌘/⌥/⇧).
+    func releaseModifiers() async {
+        let event = NSEvent.keyEvent(with: .flagsChanged, location: .zero, modifierFlags: [], timestamp: 0,
+                                     windowNumber: NSApp.keyWindow?.windowNumber ?? 0, context: nil,
+                                     characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 59)!
+        NSApp.postEvent(event, atStart: false)
+        await pause(60)
+    }
+
+    func snapshot(_ view: NSView?, _ name: String) {
+        guard let view, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        let path = "\(outDir)/\(name).png"
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+        print("SNAP  \(path)")
+    }
+
+    /// Asks run.sh's helper to measure this process's memory footprint.
+    func memory(_ n: Int) async -> String {
+        try? "\(getpid())".write(toFile: "\(outDir)/mem-ready-\(n)", atomically: true, encoding: .utf8)
+        for _ in 0..<60 {
+            if let s = try? String(contentsOfFile: "\(outDir)/mem-result-\(n)", encoding: .utf8), !s.isEmpty {
+                return s.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            await pause(100)
+        }
+        return "n/a"
+    }
+
+    func allSubviews(of view: NSView?) -> [NSView] {
+        guard let view else { return [] }
+        return view.subviews + view.subviews.flatMap { allSubviews(of: $0) }
+    }
+
+    func run() async {
+        await pause(500)
+        for _ in 0..<40 where !(NSApp.isActive && NSApp.keyWindow != nil) {
+            NSApp.activate()
+            reader?.window?.makeKeyAndOrderFront(nil)
+            await pause(100)
+        }
+        guard NSApp.isActive, NSApp.keyWindow != nil else {
+            print("ABORT  harness could not become the active app (another app has focus)")
+            failures += 1
+            return
+        }
+
+        // Slides are checked by the animation harness; here layout must land at once.
+        Preferences.tabBarAnimationDuration = 0
+        await pause(400)
+        print("MEM baseline, 3 tabs opened, 1 shown: \(await memory(0))")
+
+        // --- Window and opening
+        let window = reader?.window
+        check("one reader window, three tabs, last selected", readers.count == 1 && titles == ["a", "b", "c"] && selected == 2,
+              "\(readers.count) \(titles) \(selected)")
+        check("window title/represented file follow tab", window?.title == "c.pdf" && window?.representedURL?.lastPathComponent == "c.pdf")
+        check("native window tabbing off", window?.tabbingMode == .disallowed && !NSWindow.allowsAutomaticWindowTabbing)
+        check("transparent titlebar, hidden title, dark", window?.titlebarAppearsTransparent == true
+              && window?.titleVisibility == .hidden && window?.appearance?.name == .darkAqua
+              && window?.styleMask.contains(.fullSizeContentView) == true)
+        check("page background is black", reader?.selectedTab?.pdfView?.backgroundColor == Theme.content)
+
+        // --- In-list next/previous: ⌥⌘↓ / ⌥⌘↑
+        await press(125, [.maskCommand, .maskAlternate]); check("⌥⌘↓ wraps to first tab", selected == 0, "\(selected)")
+        await press(125, [.maskCommand, .maskAlternate]); check("⌥⌘↓ next tab", selected == 1, "\(selected)")
+        await press(126, [.maskCommand, .maskAlternate]); check("⌥⌘↑ previous tab", selected == 0, "\(selected)")
+        await press(126, [.maskCommand, .maskAlternate]); check("⌥⌘↑ wraps to last tab", selected == 2, "\(selected)")
+        // Visited: c, a, b, a, c  → most recent first: c, a, b
+
+        // --- Recent-tab switching: ⌃⇥
+        await press(48, .maskControl)
+        check("quick ⌃⇥ goes to previously active tab", selectedTitle == "a", selectedTitle)
+        await press(48, .maskControl)
+        check("quick ⌃⇥ again toggles back", selectedTitle == "c", selectedTitle)
+        await press(48, .maskControl, holding: true)
+        check("hold ⌃, ⇥ once → previous (a)", selectedTitle == "a", selectedTitle)
+        await press(48, .maskControl, holding: true)
+        check("still holding, ⇥ again → further back (b)", selectedTitle == "b", selectedTitle)
+        await press(48, .maskControl, holding: true)
+        check("⇥ again wraps to the current tab (c)", selectedTitle == "c", selectedTitle)
+        await press(48, [.maskControl, .maskShift], holding: true)
+        check("⌃⇧⇥ while holding steps back (b)", selectedTitle == "b", selectedTitle)
+        await releaseModifiers()
+        check("release ⌃ keeps b", selectedTitle == "b", selectedTitle)
+        await press(48, .maskControl)
+        check("after landing on b, quick ⌃⇥ returns to c", selectedTitle == "c", selectedTitle)
+        await press(48, [.maskControl, .maskShift])
+        check("quick ⌃⇧⇥ goes to least recently used tab (a)", selectedTitle == "a", selectedTitle)
+        reader?.switchToRecentTab(nil)   // like choosing it from the menu: commits at once
+        check("menu Switch to Recent Tab goes back to c", selectedTitle == "c", selectedTitle)
+        reader?.switchToRecentTab(nil)
+        check("…and again toggles to a", selectedTitle == "a", selectedTitle)
+
+        // --- Go to tab N
+        await press(18, .maskCommand); check("⌘1 first tab", selected == 0, "\(selected)")
+        await press(19, .maskCommand); check("⌘2 second tab", selected == 1, "\(selected)")
+        await press(25, .maskCommand); check("⌘9 last tab", selected == 2, "\(selected)")
+        await press(23, .maskCommand); check("⌘5 with 3 tabs does nothing", selected == 2, "\(selected)")
+        check("PDF has focus after switching", window?.firstResponder === reader?.selectedTab?.pdfView)
+
+        // --- Layout
+        let content = window?.contentView
+        let titlebar = (content?.bounds.height ?? 0) - (window?.contentLayoutRect.height ?? 0)
+        let pdfFrame = { self.reader?.selectedTab?.pdfView?.frame ?? .zero }
+        check("titlebar overlaps content (full-size content view)", titlebar > 20, "\(titlebar)")
+        check("side: PDF right of sidebar, below titlebar", pdfFrame().minX >= 140 && pdfFrame().minY == titlebar, "\(pdfFrame())")
+        let openRow = allSubviews(of: content).compactMap { $0 as? TabItemView }.first { $0.style == .openButton }
+        check("'+ Open PDF…' row sits below the tabs", (openRow?.frame.minY ?? 0) > 3 * 28, "\(openRow?.frame ?? .zero)")
+        snapshot(content, "1-side")
+
+        let viewMenu = NSApp.mainMenu?.item(withTitle: "View")?.submenu
+        viewMenu?.update()
+        check("View menu: 'Hide Sidebar'", viewMenu?.item(at: 1)?.title == "Hide Sidebar", viewMenu?.item(at: 1)?.title ?? "nil")
+
+        await press(17, [.maskCommand, .maskAlternate])    // ⌥⌘T
+        check("⌥⌘T moves tabs to top", Preferences.tabPosition == .top)
+        check("top: PDF below titlebar + 36pt bar, full width",
+              pdfFrame().minY == titlebar + 37 && pdfFrame().minX == 0 && pdfFrame().width == content?.bounds.width, "\(pdfFrame())")
+        viewMenu?.update()
+        check("View menu in top mode: 'Hide Tab Bar'", viewMenu?.item(at: 1)?.title == "Hide Tab Bar", viewMenu?.item(at: 1)?.title ?? "nil")
+        snapshot(content, "2-top")
+
+        await press(1, [.maskCommand, .maskControl])       // ⌃⌘S
+        let fullBelowTitlebar = NSRect(x: 0, y: titlebar, width: content?.bounds.width ?? 0, height: (content?.bounds.height ?? 0) - titlebar)
+        check("⌃⌘S hides the bar", Preferences.tabsHidden && pdfFrame() == fullBelowTitlebar, "\(pdfFrame())")
+        await press(17, [.maskCommand, .maskAlternate])    // ⌥⌘T while hidden → side, shown
+        check("⌥⌘T while hidden shows tabs on side", Preferences.tabPosition == .side && !Preferences.tabsHidden)
+        await press(1, [.maskCommand, .maskControl])
+        snapshot(content, "3-hidden")
+        await press(1, [.maskCommand, .maskControl])
+        check("⌃⌘S twice restores the sidebar", !Preferences.tabsHidden && pdfFrame().minX >= 140)
+
+        // --- Re-open / close
+        delegate.open([URL(fileURLWithPath: "\(outDir)/a.pdf")])
+        check("re-open selects existing tab, no duplicate", selectedTitle == "a" && titles.count == 3, "\(selectedTitle) \(titles)")
+        await press(25, .maskCommand)          // ⌘9 → c
+        await press(13, .maskCommand)          // ⌘W
+        check("⌘W closes selected tab", titles == ["a", "b"] && selected == 1, "\(titles) sel \(selected)")
+        await press(48, .maskControl)
+        check("⌃⇥ after closing skips the closed tab", selectedTitle == "a", selectedTitle)
+        reader?.closeTab(at: 0)
+        check("closing tab keeps a valid selection", titles == ["b"] && selected == 0, "\(titles) sel \(selected)")
+        delegate.open([URL(fileURLWithPath: "\(outDir)/a.pdf"), URL(fileURLWithPath: "\(outDir)/c.pdf")])
+        check("opening more files adds tabs to the same window", titles == ["b", "a", "c"] && readers.count == 1, "\(titles)")
+
+        // --- Custom shortcuts
+        let store = ShortcutStore.shared
+        let shiftCmdBracket = Shortcut("}", [.command, .shift])
+        store.set(shiftCmdBracket, for: Commands.nextTab)
+        reader?.selectTab(at: 0)
+        await press(30, [.maskCommand, .maskShift])   // ⇧⌘]
+        check("custom ⇧⌘] now shows next tab", selected == 1, "\(selected)")
+        await press(125, [.maskCommand, .maskAlternate])
+        check("old ⌥⌘↓ no longer switches", selected == 1, "\(selected)")
+        let nextItem = NSApp.mainMenu?.item(withTitle: "Window")?.submenu?.item(withTitle: "Show Next Tab")
+        check("menu item shows new key equivalent", nextItem?.keyEquivalent == "}" && nextItem?.keyEquivalentModifierMask == [.command, .shift])
+        let displaced = store.set(shiftCmdBracket, for: Commands.previousTab)
+        check("conflict moves shortcut and reports the loser", displaced?.id == "nextTab"
+              && store.shortcut(for: Commands.nextTab) == nil && store.shortcut(for: Commands.previousTab) == shiftCmdBracket)
+        check("built-in conflicts detected (⌘Q, ⌘,)", store.builtInMenuTitle(using: Shortcut("q", .command)) == "Quit Lookup"
+              && store.builtInMenuTitle(using: Shortcut(",", .command)) == "Settings…")
+        check("no false built-in conflict for ⌥⌘N", store.builtInMenuTitle(using: Shortcut("n", [.command, .option])) == nil)
+
+        // Rebinding recent-tab to ⌥J : now ⌥ is the key to hold.
+        store.set(Shortcut("j", .option), for: Commands.recentTab)
+        reader?.selectTab(at: 0); reader?.selectTab(at: 1)          // most recent: a, then b, then c
+        await press(38, .maskAlternate, holding: true)              // ⌥J
+        check("rebound recent-tab (⌥J) jumps to previous tab", selectedTitle == "b", selectedTitle)
+        await press(38, .maskAlternate, holding: true)
+        check("…holding ⌥ and tapping again goes further back", selectedTitle == "c", selectedTitle)
+        await releaseModifiers()
+        store.restoreDefaults()
+        reader?.selectTab(at: 0)
+        await press(125, [.maskCommand, .maskAlternate])
+        check("restore defaults brings back ⌥⌘↓", selected == 1, "\(selected)")
+
+        // --- Review fixes
+        // About panel in front: ⌘W must close About, not a tab; ⌘1 must not switch tabs behind it.
+        reader?.selectTab(at: 2)
+        let tabsBeforeAbout = titles
+        NSApp.orderFrontStandardAboutPanel(nil)
+        await pause(300)
+        func windows(_ label: String) {
+            let list = NSApp.windows.map { "\(type(of: $0))[vis=\($0.isVisible) key=\($0.isKeyWindow) main=\($0.isMainWindow)]" }
+            print("DIAG \(label): active=\(NSApp.isActive) key=\(String(describing: NSApp.keyWindow.map { type(of: $0) })) windows=\(list)")
+        }
+        let about = NSApp.windows.first { $0 is NSPanel && $0.isVisible && !($0.windowController is ReaderWindowController) }
+        check("About panel is key, reader is main", about != nil && !(about?.windowController is ReaderWindowController)
+              && NSApp.mainWindow?.windowController is ReaderWindowController)
+        await press(18, .maskCommand)    // ⌘1
+        check("⌘1 with About in front leaves the tabs alone", selected == 2, "\(selected)")
+        await press(13, .maskCommand)    // ⌘W
+        await pause()
+        check("⌘W with About in front closes About, not a tab", about?.isVisible == false && titles == tabsBeforeAbout,
+              "\(titles) aboutVisible=\(about?.isVisible ?? false)")
+        about?.close()
+        reader?.window?.makeKeyAndOrderFront(nil)
+        await pause()
+
+        // Top bar with always-visible scroll bars and many tabs: rows keep their height.
+        for n in ["d", "e", "f", "g", "h"] { delegate.open([URL(fileURLWithPath: "\(outDir)/\(n).pdf")]) }
+        await press(17, [.maskCommand, .maskAlternate])     // ⌥⌘T → top
+        reader?.window?.setContentSize(NSSize(width: 700, height: 700))
+        await press(48, .maskControl)
+        let rows = allSubviews(of: reader?.window?.contentView).compactMap { $0 as? TabItemView }.filter { $0.style == .tab }
+        check("legacy scroll bars active in this run", NSScroller.preferredScrollerStyle == .legacy)
+        check("top bar rows stay 28pt tall with overflow", rows.count == 8 && rows.allSatisfy { $0.frame.height == 28 },
+              rows.map { "\(Int($0.frame.height))" }.joined(separator: ","))
+        snapshot(reader?.window?.contentView, "5-top-overflow")
+        await press(17, [.maskCommand, .maskAlternate])     // back to side
+        let sideScroll = allSubviews(of: reader?.window?.contentView).compactMap { $0 as? NSScrollView }
+            .first { $0.documentView?.subviews.contains { $0 is TabItemView } == true }
+        check("sidebar scroller stays overlay with legacy preference", sideScroll?.scrollerStyle == .overlay)
+        snapshot(reader?.window?.contentView, "6-side-8tabs")
+
+        // Only the 3 most recently used tabs keep a page view; others come back at the same page.
+        let loaded = reader?.tabs.filter { $0.pdfView != nil }.count ?? 0
+        check("at most 3 tabs keep a loaded page view", loaded <= 3, "\(loaded) of \(titles.count)")
+        reader?.selectTab(at: 0)
+        await pause(250)
+        if let view = reader?.selectedTab?.pdfView, let page = view.document?.page(at: 3) { view.go(to: page) }
+        await pause(250)
+        for i in [3, 4, 5] { reader?.selectTab(at: i); await pause(150) }
+        check("first tab unloaded after 3 others were used", reader?.tabs[0].pdfView == nil)
+        reader?.selectTab(at: 0)
+        await pause(250)
+        let pageIndex = reader?.selectedTab?.pdfView.flatMap { v in v.currentPage.flatMap { v.document?.index(for: $0) } } ?? -1
+        check("reloaded tab returns to the same page (4)", pageIndex == 3, "page \(pageIndex + 1)")
+        for i in 0..<titles.count { reader?.selectTab(at: i); await pause(400) }
+        print("MEM after showing all \(titles.count) tabs (3 kept loaded): \(await memory(1))")
+        for tab in reader?.tabs ?? [] where tab !== reader?.selectedTab { tab.unloadView() }
+        await pause(1500)
+        print("MEM after unloading every other tab's view: \(await memory(2))")
+
+        check("⌃F is not mistaken for Window ▸ Fill (fn⌃F)", store.builtInMenuTitle(using: Shortcut("f", .control)) == nil)
+        check("special key names", Shortcut("\u{F739}", .command).displayString == "⌘⌧"
+              && Shortcut("ß", .command).displayString == "⌘ß"
+              && Shortcut("\u{F701}", [.command, .option]).displayString == "⌥⌘↓")
+        let cyrillic = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.command, .option], timestamp: 0,
+                                        windowNumber: 0, context: nil, characters: "т", charactersIgnoringModifiers: "т",
+                                        isARepeat: false, keyCode: 45)!
+        check("recording on a Cyrillic layout stores the Latin key", Shortcut(event: cyrillic)?.key == "n",
+              String(describing: Shortcut(event: cyrillic)?.key))
+        let fileMenu = NSApp.mainMenu?.item(withTitle: "File")?.submenu
+        if let closeAll = fileMenu?.items.first(where: { $0.action == NSSelectorFromString("closeAll:") }) {
+            store.set(Shortcut("k", [.command, .option]), for: Commands.closeWindow)
+            check("Close All hides when Close Window uses ⌥", closeAll.isHidden)
+            store.set(Shortcut("x", .command), for: Commands.closeWindow)
+            check("Close All follows Close Window (⌥⌘X)", !closeAll.isHidden && closeAll.keyEquivalent == "x"
+                  && closeAll.keyEquivalentModifierMask == [.command, .option])
+            store.restoreDefaults()
+            check("Close All back to ⌥⇧⌘W", closeAll.keyEquivalent == "W"
+                  && closeAll.keyEquivalentModifierMask == [.command, .option, .shift])
+        } else {
+            print("NOTE  no Close All alternate in File menu; skipped")
+        }
+        let optionTab = NSEvent(cgEvent: { let c = CGEvent(keyboardEventSource: nil, virtualKey: 48, keyDown: true)!; c.flags = .maskAlternate; return c }())!
+        let shiftTab = NSEvent(cgEvent: { let c = CGEvent(keyboardEventSource: nil, virtualKey: 48, keyDown: true)!; c.flags = .maskShift; return c }())!
+        check("⌥⇥ / ⇧⇥ can't be recorded (they never reach menus)", Shortcut(event: optionTab) == nil && Shortcut(event: shiftTab) == nil)
+        check("tab rows accept the first click", TabItemView(style: .tab).acceptsFirstMouse(for: nil))
+
+        // --- Settings window + recorder
+        delegate.showSettings(nil)
+        await pause(300)
+        let settings = SettingsWindowController.shared.window
+        settings?.makeKeyAndOrderFront(nil)
+        await pause()
+        let recorders = allSubviews(of: settings?.contentView).compactMap { $0 as? ShortcutRecorderView }
+        check("settings: one recorder per command", recorders.count == Commands.all.count, "\(recorders.count) vs \(Commands.all.count)")
+        settings?.appearance = NSAppearance(named: .aqua)
+        settings?.contentView?.layoutSubtreeIfNeeded()
+        snapshot(settings?.contentView, "4-settings")
+        settings?.appearance = nil
+        check("recorder has a per-command VoiceOver label", recorders.first?.accessibilityLabel() == "Open… shortcut",
+              recorders.first?.accessibilityLabel() ?? "nil")
+        if let second = recorders.dropFirst().first {
+            settings?.makeFirstResponder(second)
+            await press(49)          // Space
+            check("Space starts recording from the keyboard", second.accessibilityValue() as? String == "Type shortcut…")
+            await press(53)          // Esc
+            check("Esc cancels", second.accessibilityValue() as? String != "Type shortcut…")
+            await press(49)          // arm again, then close Settings
+            settings?.performClose(nil)
+            await pause()
+            delegate.showSettings(nil)
+            await pause(300)
+            check("closing Settings disarms the field", second.accessibilityValue() as? String != "Type shortcut…",
+                  String(describing: second.accessibilityValue()))
+        }
+
+        if let first = recorders.first {
+            settings?.makeKeyAndOrderFront(nil)
+            await pause()
+                _ = first.accessibilityPerformPress()
+            await press(45, [.maskCommand, .maskAlternate])   // ⌥⌘N
+            check("recorder captured ⌥⌘N for Open…", store.shortcut(for: Commands.open) == Shortcut("n", [.command, .option]))
+            _ = first.accessibilityPerformPress()
+            await pause()
+            if first.accessibilityValue() as? String == "Type shortcut…", settings?.isKeyWindow == true {
+                await press(12, .maskCommand)                 // ⌘Q while recording: must NOT quit
+                check("⌘Q while recording is refused, app alive", store.shortcut(for: Commands.open) == Shortcut("n", [.command, .option]))
+            } else {
+                if settings?.isKeyWindow != true { focusLost = true }   // Settings lost key status to another app
+                check("recorder is recording before ⌘Q test", false)
+            }
+            _ = first.accessibilityPerformPress()
+            await press(51)                                   // Delete → remove
+            check("Delete removes the shortcut", store.shortcut(for: Commands.open) == nil)
+            store.restoreDefaults()
+        }
+        let tabCountBefore = titles.count
+        settings?.makeKeyAndOrderFront(nil)
+        await pause()
+        await press(13, .maskCommand)
+        await pause()
+        check("⌘W closes Settings, leaves tabs", settings?.isVisible == false && titles.count == tabCountBefore)
+
+        // --- Closing the last tab closes the window
+        reader?.window?.makeKeyAndOrderFront(nil)
+        await pause()
+        let frameBefore = reader?.window?.frame
+        for _ in 0..<titles.count { await press(13, .maskCommand) }
+        await pause(300)
+        check("closing last tab closes the window", readers.isEmpty, "\(readers.count)")
+        delegate.open([URL(fileURLWithPath: "\(outDir)/a.pdf")])
+        await pause(300)
+        check("reopened window comes back in the same place", reader?.window?.frame == frameBefore,
+              "\(String(describing: reader?.window?.frame)) vs \(String(describing: frameBefore))")
+        reader?.closeTab(at: 0)
+        await pause(200)
+
+        print("RESULT \(passes) passed, \(failures) failed, \(skipped) skipped (focus lost)")
+        fflush(stdout)
+    }
+}
+
+let app = NSApplication.shared
+let appDelegate = AppDelegate()
+app.delegate = appDelegate
+QuietMode.setUp()
+let harness = Harness()
+DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+    Task { @MainActor in
+        await harness.run()
+        exit(harness.failures == 0 ? 0 : 1)
+    }
+}
+app.run()

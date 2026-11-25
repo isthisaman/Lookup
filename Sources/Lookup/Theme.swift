@@ -14,6 +14,11 @@ enum Theme {
     static let dimText = gray(0x64)
     static let rowCornerRadius: CGFloat = 7
 
+    // Search bar (⌘K): the field and the results list float over a dimmed, blurred window.
+    static let searchPanel = gray(0x1C)
+    static let panelBorder = NSColor(white: 1, alpha: 0.10)
+    static let searchCornerRadius: CGFloat = 12
+
     private static func gray(_ value: Int) -> NSColor {
         let level = CGFloat(value) / 255
         return NSColor(srgbRed: level, green: level, blue: level, alpha: 1)

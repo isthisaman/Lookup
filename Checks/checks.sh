@@ -1,0 +1,128 @@
+#!/bin/bash
+# Lookup's checks. There's no Xcode here, so no test target: these are small window-free programs and test
+# apps, each compiled together with Sources/Lookup (minus main.swift).
+#
+# Quiet by default, because the owner works on this Mac while they run: the test apps are background helpers
+# (no Dock icon, never in front, invisible click-through windows; see QuietMode.swift).
+#
+#   Checks/checks.sh          window-free checks + test apps that need no keyboard focus
+#   Checks/checks.sh focus    everything, including keyboard/mouse checks: test apps come to the front and take
+#                             focus for a minute or two, so only when the owner says it's OK
+#
+# Everything it makes (test PDFs, binaries, app bundles, logs, snapshots) goes to Checks/out/, which git ignores.
+set -uo pipefail
+C=$(cd "$(dirname "$0")" && pwd)
+REPO=$(cd "$C/.." && pwd)
+MODE=${1:-quiet}
+QUIET=1; [ "$MODE" = focus ] && QUIET=0
+OUT=$C/out; BUILD=$OUT/build; P=$OUT/pdfs
+FAILED=0
+mkdir -p "$BUILD" "$P/toc"
+
+front() { [ -x "$BUILD/front" ] || swiftc -O "$C/tools/front.swift" -o "$BUILD/front" 2>/dev/null; "$BUILD/front"; }
+
+# Test PDFs, made on first run: a–c (5 pages), d–h and "extra" (8 pages), test-500, and two with a table of contents.
+make_pdfs() {
+  [ -f "$P/toc/toc-big.pdf" ] && return
+  echo "== making test PDFs"
+  swiftc -O "$C/tools/make_pdf.swift" -o "$BUILD/make_pdf" 2>/dev/null || { echo "make_pdf: COMPILE ERROR"; exit 1; }
+  for n in a b c; do "$BUILD/make_pdf" "$P/$n.pdf" 5 >/dev/null; done
+  for n in d e f g h extra; do "$BUILD/make_pdf" "$P/$n.pdf" 8 >/dev/null; done
+  "$BUILD/make_pdf" "$P/test-500.pdf" 500 >/dev/null
+  python3 "$C/tools/make_toc_pdf.py" "$P/toc/toc.pdf" 60 >/dev/null
+  python3 "$C/tools/make_toc_pdf.py" "$P/toc/toc-big.pdf" 60 big >/dev/null
+}
+
+cd "$REPO"
+SRCS=(); for f in Sources/Lookup/*.swift; do [[ "$f" == */main.swift ]] || SRCS+=("$f"); done
+
+echo "== build"
+if swift build -c release 2>&1 | grep -E "error|warning:" | grep -v "search path"; then FAILED=1; else echo "release build: clean"; fi
+make_pdfs
+
+# Window-free programs: the app's sources plus Checks/<name>/main.swift, run directly.
+unit() {
+  local name=$1; shift
+  local bin=$BUILD/$name
+  if ! swiftc -swift-version 6 -O -module-name Lookup "${SRCS[@]}" "$C/$name/main.swift" -o "$bin" 2> "$bin.log"; then
+    echo "$name: COMPILE ERROR"; grep -E "error" "$bin.log" | head -5; FAILED=1; return
+  fi
+  local log; log=$("$bin" "$@" 2>&1)
+  local fails; fails=$(echo "$log" | grep -c "^FAIL")
+  echo "$name: $(echo "$log" | grep -cE "^PASS") passed, $fails failed"
+  [ "$fails" -gt 0 ] && { echo "$log" | grep "^FAIL"; FAILED=1; }
+}
+
+# Test apps: the app's sources + QuietMode.swift + Checks/<name>/main.swift, in a bundle with its own id
+# (so its preferences never touch the owner's Lookup). Arguments: KEY=value sets an environment variable,
+# anything else is a file to open.
+ui() {
+  local name=$1 id=$2; shift 2
+  local envs=() files=()
+  for a in "$@"; do if [[ "$a" == *=* ]]; then envs+=(--env "$a"); else files+=("$a"); fi; done
+  local app=$BUILD/$id.app out=$OUT/$id
+  mkdir -p "$out"
+  if ! swiftc -swift-version 6 -O -module-name Lookup "${SRCS[@]}" "$C/QuietMode.swift" "$C/$name/main.swift" \
+       -o "$BUILD/$id" 2> "$BUILD/$id.log"; then
+    echo "$id: COMPILE ERROR"; grep -E "error" "$BUILD/$id.log" | head -5; FAILED=1; return
+  fi
+  rm -rf "${app:?}"; mkdir -p "$app/Contents/MacOS"; cp "$BUILD/$id" "$app/Contents/MacOS/Test"
+  sed -e 's/<string>Lookup<\/string>/<string>Test<\/string>/g' -e "s/local.lookup.reader/local.lookup.test.$id/" \
+      -e "s#</dict>#<key>LSUIElement</key><$([ $QUIET = 1 ] && echo true || echo false)/>\n</dict>#" \
+      Resources/Info.plist > "$app/Contents/Info.plist"
+  codesign --force --sign - "$app" >/dev/null 2>&1
+  defaults delete "local.lookup.test.$id" >/dev/null 2>&1
+  [ -n "${PREFS:-}" ] && defaults write "local.lookup.test.$id" $PREFS
+  rm -f "${out:?}"/*.png "${out:?}/log.txt" "${out:?}"/mem-ready-* "${out:?}"/mem-result-*
+  # Memory helper: a test app drops mem-ready-N (its pid); answer with its footprint.
+  ( shopt -s nullglob; for i in $(seq 1200); do for f in "$out"/mem-ready-*; do n=${f##*-}
+      footprint "$(cat "$f")" 2>/dev/null | grep -o 'Footprint: [0-9.]* [MK]B' | head -1 > "$out/mem-result-$n.tmp"
+      mv "$out/mem-result-$n.tmp" "$out/mem-result-$n"; rm -f "${f:?}"; done; perl -e 'select(undef,undef,undef,0.1)'; done ) &
+  local poller=$!
+  local background=(-g); [ $QUIET = 0 ] && background=()
+  open ${background[@]+"${background[@]}"} -W -n --env HARNESS_OUT="$out" --env HARNESS_QUIET=$QUIET ${envs[@]+"${envs[@]}"} \
+       --stdout "$out/log.txt" --stderr "$out/log.txt" -a "$app" ${files[@]+"${files[@]}"} --args -AppleShowScrollBars Always
+  kill $poller 2>/dev/null; wait $poller 2>/dev/null
+  local result; result=$(grep -E "^RESULT|^ABORT" "$out/log.txt" | tail -1)
+  echo "$id: ${result:-no result (see $out/log.txt)}"
+  grep -E "^FAIL" "$out/log.txt"
+  grep -qE "^FAIL|^ABORT" "$out/log.txt" && FAILED=1
+  [ -z "$result" ] && FAILED=1
+}
+
+needs_focus() { echo "$1: skipped in quiet mode (needs keyboard focus; run 'Checks/checks.sh focus' when allowed)"; }
+
+echo "== window-free"
+unit shortcuts
+unit contents-index "$P/toc"
+unit search-matcher
+mkdir -p "$OUT/search-titles"; unit search-titles "$OUT/search-titles"
+
+# Watch which app is in front while the test apps run: in quiet mode it must never be one of them.
+FRONT_LOG=$OUT/front.log; : > "$FRONT_LOG"
+( while true; do front >> "$FRONT_LOG"; perl -e 'select(undef,undef,undef,0.25)'; done ) &
+WATCHER=$!
+
+echo "== test apps ($([ $QUIET = 1 ] && echo quiet || echo 'focus: they come to the front'))"
+ui animation animation "$P/test-500.pdf"
+ui contents contents "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/toc/toc-big.pdf"
+PREFS="contentsShown -bool true" ui contents contents-at-launch "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/toc/toc-big.pdf"
+ui peek peek "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/toc/toc-big.pdf"
+if [ $QUIET = 1 ]; then
+  needs_focus search
+  needs_focus tabs
+else
+  ui search search "EXTRA_PDF=$P/extra.pdf" "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/toc/toc-big.pdf"
+  mkdir -p "$OUT/tabs"; cp "$P"/[a-h].pdf "$OUT/tabs/"   # this one opens more PDFs from its own folder
+  ui tabs tabs "$OUT/tabs/a.pdf" "$OUT/tabs/b.pdf" "$OUT/tabs/c.pdf"
+fi
+
+kill $WATCHER 2>/dev/null; wait $WATCHER 2>/dev/null
+echo "== in front while the test apps ran: $(sort -u "$FRONT_LOG" | tr '\n' ',' | sed 's/,$//; s/,/, /g')"
+if grep -qx "Test" "$FRONT_LOG"; then
+  echo "   a test app came to the front"; [ $QUIET = 1 ] && FAILED=1
+else
+  echo "   no test app ever came to the front"
+fi
+[ $FAILED = 0 ] && echo "ALL CHECKS PASSED (skips are listed above)" || echo "SOME CHECKS FAILED"
+exit $FAILED

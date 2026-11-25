@@ -1,6 +1,6 @@
 import AppKit
 
-/// The Settings window (⌘,): tab bar position and keyboard shortcuts.
+/// The Settings window (⌘,): tab bar position and behaviour, animation speed, keyboard shortcuts.
 @MainActor
 final class SettingsWindowController: NSWindowController {
     static let shared = SettingsWindowController()
@@ -22,6 +22,8 @@ final class SettingsWindowController: NSWindowController {
 private final class SettingsViewController: NSViewController {
     private let sideButton = NSButton(radioButtonWithTitle: "On the side (vertical tabs)", target: nil, action: nil)
     private let topButton = NSButton(radioButtonWithTitle: "On top (horizontal tabs)", target: nil, action: nil)
+    private let edgeCheckbox = NSButton(checkboxWithTitle: "Show it when the pointer touches the left edge",
+                                        target: nil, action: nil)
     private let durationSlider = NSSlider(value: 0, minValue: 0, maxValue: 1, target: nil, action: nil)
     private let durationLabel = NSTextField(labelWithString: "")
     private let messageLabel = NSTextField(wrappingLabelWithString: "")
@@ -51,14 +53,18 @@ private final class SettingsViewController: NSViewController {
         durationRow.alignment = .centerY
         durationRow.spacing = 8
 
+        edgeCheckbox.target = self
+        edgeCheckbox.action = #selector(edgeRevealChanged(_:))
+
         let general = NSGridView(views: [
             [NSTextField(labelWithString: "Tab bar:"), radios],
+            [NSTextField(labelWithString: "Hidden sidebar:"), edgeCheckbox],
             [NSTextField(labelWithString: "Show/hide animation:"), durationRow],
         ])
         general.column(at: 0).xPlacement = .trailing
         general.rowAlignment = .firstBaseline
-        general.row(at: 1).rowAlignment = .none
-        general.row(at: 1).yPlacement = .center
+        general.row(at: 2).rowAlignment = .none
+        general.row(at: 2).yPlacement = .center
         general.columnSpacing = 8
         general.rowSpacing = 14
 
@@ -173,6 +179,8 @@ private final class SettingsViewController: NSViewController {
     @objc private func refresh() {
         sideButton.state = Preferences.tabPosition == .side ? .on : .off
         topButton.state = Preferences.tabPosition == .top ? .on : .off
+        edgeCheckbox.state = Preferences.showsSidebarAtLeftEdge ? .on : .off
+        edgeCheckbox.isEnabled = Preferences.tabPosition == .side   // only a sidebar can peek in from the edge
         durationSlider.doubleValue = Preferences.tabBarAnimationDuration
         showDuration(Preferences.tabBarAnimationDuration)
         for (command, recorder) in recorders {
@@ -182,6 +190,10 @@ private final class SettingsViewController: NSViewController {
 
     @objc private func tabPositionChosen(_ sender: NSButton) {
         Preferences.tabPosition = sender === sideButton ? .side : .top
+    }
+
+    @objc private func edgeRevealChanged(_ sender: NSButton) {
+        Preferences.showsSidebarAtLeftEdge = sender.state == .on
     }
 
     @objc private func durationChanged(_ sender: NSSlider) {

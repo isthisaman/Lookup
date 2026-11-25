@@ -8,6 +8,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var readers: [ReaderWindowController] = []
     private var reportedTiming = false
 
+    /// Reader windows that are open (a closed one leaves the list a moment later, with no tabs).
+    var readerControllers: [ReaderWindowController] { readers.filter { !$0.tabs.isEmpty } }
+
     func applicationWillFinishLaunching(_ notification: Notification) {
         NSWindow.allowsAutomaticWindowTabbing = false   // Lookup draws its own tabs
         NSApp.mainMenu = MainMenu.build()

@@ -7,7 +7,7 @@ enum Preferences {
         case side, top
     }
 
-    /// Posted when `tabPosition`, `tabsHidden` or `contentsShown` changes.
+    /// Posted when `tabPosition`, `tabsHidden`, `showsSidebarAtLeftEdge` or `contentsShown` changes.
     static let didChange = Notification.Name("LookupPreferencesDidChange")
 
     private static var defaults: UserDefaults { .standard }
@@ -21,6 +21,12 @@ enum Preferences {
     static var tabsHidden: Bool {
         get { defaults.bool(forKey: "tabsHidden") }
         set { defaults.set(newValue, forKey: "tabsHidden"); changed() }
+    }
+
+    /// Whether resting the pointer on a window's left edge shows the hidden sidebar (over the page).
+    static var showsSidebarAtLeftEdge: Bool {
+        get { defaults.object(forKey: "showsSidebarAtLeftEdge") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "showsSidebarAtLeftEdge"); changed() }
     }
 
     /// Whether the table of contents panel is open (between the tab sidebar and the page).

@@ -5,3 +5,6 @@ build/
 
 # macOS
 .DS_Store
+
+# What Checks/checks.sh makes: test PDFs, test apps, logs
+Checks/out/

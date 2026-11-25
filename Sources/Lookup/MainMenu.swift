@@ -25,8 +25,15 @@ enum MainMenu {
         add(Commands.closeTab, to: file)
         add(Commands.closeWindow, to: file)
 
+        // Text fields (the ⌘K search bar) need these items for ⌘Z / ⌘X / ⌘V to work.
         let edit = submenu("Edit", in: bar)
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+            .keyEquivalentModifierMask = [.command, .shift]
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
         edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
 
         let view = submenu("View", in: bar)
@@ -39,6 +46,7 @@ enum MainMenu {
         window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         window.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
         window.addItem(.separator())
+        add(Commands.searchTabs, to: window)
         add(Commands.recentTab, to: window)
         add(Commands.recentTabReverse, to: window)
         add(Commands.nextTab, to: window)

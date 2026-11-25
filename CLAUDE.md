@@ -25,12 +25,32 @@ Running the binary directly with a file argument no longer opens the file on thi
 The `ld: warning: search path ... not found` lines come from the missing Xcode test libraries and are harmless.
 For memory, use `footprint <pid>` (phys_footprint); RSS overstates it.
 
-## Verifying UI changes (no test target)
+## Checks (no test target)
 
-Screen capture is blocked for this environment, and `build/Lookup.app` shares UserDefaults with the owner's real app.
-The approach that works: compile `Sources/Lookup/*.swift` **minus `main.swift`** together with a driver `main.swift`
-(it must define `launchStart`), wrap it in a bundle with a **different bundle id** (keeps prefs separate), launch with
-`open -W -n --stdout log ... --args -AppleShowScrollBars Always`, and have the driver:
+```bash
+Checks/checks.sh          # build, window-free checks, and the test apps that need no keyboard focus (quiet)
+Checks/checks.sh focus    # also the keyboard/mouse checks — they take focus, so only when the owner says it's OK
+```
+
+Run the quiet suite after changes; extend it when adding features. Each `Checks/<name>/main.swift` is compiled with
+`Sources/Lookup/*.swift` **minus `main.swift`** (it must define `launchStart`). Window-free ones (shortcuts,
+contents-index, search-matcher, search-titles) just run. Test apps (animation, contents, peek, search, tabs) get their
+own bundle id `local.lookup.test.<id>` (`build/Lookup.app` shares UserDefaults with the owner's real app) and report
+`PASS` / `FAIL` / `SKIP` lines and a `RESULT` line. Test PDFs come from `Checks/tools` (made on first run). Everything
+generated goes to `Checks/out/`, which git ignores. Screen capture is blocked here.
+
+**Quiet by default — the owner works on this Mac while checks run.** Test apps must never appear or take focus:
+- `LSUIElement`, activation policy `.accessory`, launched with `open -g`;
+- `Checks/QuietMode.swift`, compiled into each test app, swizzles `NSWindow`'s `orderFront:` / `makeKeyAndOrderFront:` /
+  `orderFrontRegardless` / `orderWindow:relativeTo:`. Before a window shows, it becomes transparent, click-through,
+  `.statusBar` level and on all Spaces, so it's never "covered" and slide animations keep running. It also makes
+  `NSApplication.activate` a no-op.
+- `checks.sh` samples the front app throughout and fails if a test app ever got there.
+- A quiet window can't be key, so keyboard checks, posted mouse events and anything guarded by `isKey` (⌘K, peek,
+  Settings recorder) are skipped. `checks.sh focus` (`HARNESS_QUIET=0`) runs them, in one batch, when the owner allows.
+- A separate desktop doesn't help: activating an app whose window is on another Space switches the owner there.
+
+Test apps that need focus should have the driver:
 - send keys as CGEvent-derived NSEvents via `NSApp.postEvent` (needed so `NSApp.currentEvent` is right for ⌃⇥ hold
   logic); simulate releasing modifiers with a `.flagsChanged` event that has no flags;
 - wait until `NSApp.isActive && keyWindow != nil` first. Key events, and posted mouse events too, go nowhere while
@@ -40,10 +60,9 @@ The approach that works: compile `Sources/Lookup/*.swift` **minus `main.swift`**
 - snapshot views with `cacheDisplay`. PDFKit page content doesn't render this way, and dark-mode labels come out
   white on transparent, so force `.aqua` on windows you want to inspect.
 
-Avoid dead keys (⌥\`, ⌥E, ⌥N…) in tests. Logic that needs no key focus (Shortcut parsing, `Commands`, view
-construction) can be checked window-free the same way: compile the sources with a small `main.swift` and run it directly.
-For PDFs with a table of contents, write the file by hand (catalog `/Outlines` + items with `/Dest`): PDFKit's
-`write(to:)` silently drops an outline set through `outlineRoot` here.
+Avoid dead keys (⌥\`, ⌥E, ⌥N…) in tests. Prefer window-free checks for logic that needs no window (Shortcut
+parsing, `Commands`, matchers, view construction and layout). PDFs with a table of contents are written by hand
+(`Checks/tools/make_toc_pdf.py`): PDFKit's `write(to:)` silently drops an outline set through `outlineRoot` here.
 
 ## Architecture
 
@@ -71,6 +90,17 @@ the PDF view takes its final size once and then only moves, its left edge stuck 
 along with the sidebar's edge the same way). The owner asked for
 this: resizing it every frame makes PDFKit re-render the page. Position changes (side ↔ top) never animate. Width
 clamps keep at least 200pt for the page.
+
+**Peeking** (hidden sidebar at the left edge, side position only, `Preferences.showsSidebarAtLeftEdge`). A 6pt
+`HoverZone` (tracking area, `hitTest` → nil so clicks pass through) sits on the left edge below the title bar. Resting
+the pointer there for 0.12 s slides the sidebar in *over* the panel and page (`overlaying`: `contentsLeftEdge` treats
+the bar as taking no room, so nothing else moves or re-renders). A window-wide `.mouseMoved` tracking area, added only
+while peeking (`.assumeInside`, since the pointer is already inside), slides it away 0.25 s after the pointer is right
+of the sidebar or out of the window, re-checking the real pointer first. `overlaying` stays true until the bar is
+fully gone. Showing the sidebar for real (⌃⌘S) or moving tabs to the top drops the peek on the spot; losing key
+status ends it. Testing: posted mouse events don't reliably drive tracking areas (AppKit uses the real pointer), so
+call the zone's `mouseEntered`/`mouseExited` and the view's `mouseMoved` directly, and skip checks if the real
+pointer crossed the test window.
 `TabStripView` is a single view with vertical/horizontal orientation. Rows are sized from `bounds` and the scroller is
 forced to overlay, because legacy scroll bars otherwise crush the 36pt top bar.
 
@@ -85,11 +115,30 @@ their index, from a zero-delay timer, which fires after the window has drawn (`D
 before it). Making ~26 rows costs ~10 ms, which is why. Rows mimic the tab list (`frameOfCell` / `frameOfOutlineCell`
 inset by 10pt, rounded selection). The list refuses first responder so keys keep scrolling the page.
 
+**Search bar** (⌘K, TabSearch.swift). Finds open tabs in every reader window plus recent PDFs
+(`NSDocumentController.recentDocumentURLs`, which `AppDelegate.open` feeds). `TabSearchMatcher` is pure and
+window-free. Every word must match the title (prefix > word start > contiguous > scattered letters) or the folder
+(word start or contiguous only). Ties go to tabs before recents, then `ReaderTab.lastUsed`, a cross-window counter
+bumped in `markRecent` and when a window resigns key; the current tab comes last. Text is folded one `Character` at a
+time so the bold ranges map back to the original UTF-16 (é, decomposed accents, ß→ss). `TabSearchView` is the
+overlay `ReaderContentView.overlay`:
+- **Look:** a `.withinWindow` `NSVisualEffectView` at 0.7 alpha plus a 30% black dim (50% dim only with Reduce
+  Transparency). The field panel has a white layer-shadow glow. The panels are siblings of the effect view, so its
+  vibrancy doesn't wash out the text. Every tunable value (blur, dim, glow, width, vertical position, font and
+  icon sizes, rows) is in the file-level `Look` enum in TabSearch.swift; keep new ones there.
+- **Keys:** the field keeps focus (the table refuses first responder). `control(_:textView:doCommandBy:)` maps
+  ↑↓/⌃P⌃N/⇥/page keys, Return and Esc, and does nothing while text is being composed (`hasMarkedText`).
+- **Closing:** `ReaderWindowController.closeTabSearch` runs at the top of `show(_:)` (any tab change), on ⌘W (which
+  then closes only the bar), on resign key and on close. Results keep only weak `SearchTarget`s.
+- **Edit menu:** it now has Undo/Redo/Cut/Paste so ⌘Z/⌘X/⌘V work in the field.
+- **Testing:** blur and PDF pages don't show in `cacheDisplay`.
+
 **Look.** `Theme` holds fixed dark colors and metrics measured from the owner's reference screenshot (sidebar #252525,
 black page area, #3B3B3B selected row, 28pt rows on a 30pt pitch). Reader windows force `.darkAqua`.
 
-**Preferences** (`UserDefaults`): `tabPosition`, `tabsHidden`, `contentsShown` (changes post `Preferences.didChange`,
-and every window relayouts), `sidebarWidth`, `contentsWidth`, `tabBarAnimationDuration` (used by both bars).
+**Preferences** (`UserDefaults`): `tabPosition`, `tabsHidden`, `contentsShown`, `showsSidebarAtLeftEdge` (changes
+post `Preferences.didChange`, and every window relayouts), `sidebarWidth`, `contentsWidth`, `tabBarAnimationDuration`
+(used by both bars and the peek).
 
 **Commands and shortcuts** — the single source of truth is `Commands` (Commands.swift):
 - `MainMenu.add(_:to:)` creates a menu item for a `Command` and registers it with `ShortcutStore`, which applies the

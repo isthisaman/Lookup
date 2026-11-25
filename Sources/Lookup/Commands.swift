@@ -33,6 +33,11 @@ enum Commands {
         id: "closeWindow", title: "Close Window",
         action: #selector(NSWindow.performClose(_:)), shortcut: Shortcut("W", [.command, .shift]))
 
+    /// The search bar over the window: find an open tab or a recent PDF.
+    static let searchTabs = Command(
+        id: "searchTabs", title: "Search Tabs…", settingsTitle: "Search Tabs and Recent PDFs",
+        action: #selector(ReaderWindowController.searchTabs(_:)), shortcut: Shortcut("k", .command))
+
     /// Tap: previously active tab. Hold the modifier and tap again to go further back.
     static let recentTab = Command(
         id: "recentTab", title: "Switch to Recent Tab", settingsTitle: "Previously Active Tab",
@@ -72,7 +77,7 @@ enum Commands {
     /// Sections shown in Settings, in order.
     static let groups: [(title: String, commands: [Command])] = [
         ("File", [open, closeTab, closeWindow]),
-        ("Tabs", [recentTab, recentTabReverse, nextTab, previousTab] + goToTab),
+        ("Tabs", [searchTabs, recentTab, recentTabReverse, nextTab, previousTab] + goToTab),
         ("View", [toggleTabPosition, toggleTabsHidden, toggleContents]),
     ]
 
