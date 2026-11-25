@@ -113,7 +113,8 @@ private final class SettingsViewController: NSViewController, NSTableViewDataSou
         header.font = .boldSystemFont(ofSize: 13)
         let hint = NSTextField(wrappingLabelWithString:
             "Click a shortcut, then press the new keys. Delete removes it, Esc cancels.\n"
-            + "Previously Active Tab: tap it to jump back to the last tab; keep the modifier held and tap again to go further back.")
+            + "Previous Tab: a quick tap jumps back to the last tab you used. Keep the modifier held and it goes down the sidebar "
+            + "instead; tap again for each next tab (with ⇧, up), and let go to stay.")
         hint.font = .systemFont(ofSize: 11)
         hint.textColor = .secondaryLabelColor
 

@@ -80,7 +80,12 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
     /// Tabs in most-recently-used order; the first is the current tab. Drives ⌃⇥.
     private var recentTabs: [ReaderTab] = []
     /// While the user holds ⌃ and taps ⇥, the order being walked and how far along we are.
-    private var recentSwitch: (order: [ReaderTab], position: Int)?
+    /// A ⌃⇥ in progress: the tab it started from, how many tabs down (+) or up (−) the sidebar it has gone,
+    /// and whether it's still waiting to see if ⌃ is let go quickly (then it goes to the previous tab instead).
+    private var recentSwitch: (start: ReaderTab, steps: Int, pending: Bool)?
+    /// Let go of ⌃ sooner than this after ⌃⇥ and it's a quick tap (previous tab); hold it longer and it walks
+    /// the sidebar.
+    private static let quickTapTime: TimeInterval = 0.3
     private var recentSwitchMonitor: Any?
     /// How many recently used tabs keep their page view loaded (instant switching).
     private static let loadedTabLimit = 5
@@ -331,8 +336,10 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
 
     // MARK: Recent-tab switching (⌃⇥)
     //
-    // Like ⌘⇥ for apps: a quick ⌃⇥ jumps to the previously active tab. Keep ⌃ held and tap ⇥
-    // again to go further back; the tab you land on becomes current when ⌃ is released.
+    // A quick ⌃⇥ (⌃ let go right away) jumps to the previously active tab, so tapping it toggles between two
+    // tabs. Keep ⌃ held and, after a moment, it goes to the next tab down the sidebar instead; each further ⇥
+    // goes one more down (⌃⇧⇥ one up), wrapping around, and the tab you're on when ⌃ is let go stays.
+    // ⇥ pressed again before the moment is up counts as walking too (two taps = two tabs down).
 
     /// Modifier keys that, while held, keep a recent-tab switch going (⌃ by default).
     private static var holdModifiers: NSEvent.ModifierFlags {
@@ -344,45 +351,77 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
     }
 
     private func stepRecentSwitch(by step: Int) {
-        guard tabs.count > 1 else { return }
-        if recentSwitch == nil {
-            recentSwitch = (recentTabs, 0)
-            watchForModifierRelease()
-        }
-        guard var walk = recentSwitch else { return }
-        let count = walk.order.count
-        walk.position = ((walk.position + step) % count + count) % count
-        recentSwitch = walk
-        if let index = tabs.firstIndex(where: { $0 === walk.order[walk.position] }) { show(index) }
-
-        // Chosen from the menu, or a shortcut without a held modifier: commit right away.
+        guard tabs.count > 1, let current = selectedTab else { return }
+        // Chosen from the menu, or a shortcut without a held modifier: the previous tab, at once.
         let flags = NSApp.currentEvent?.modifierFlags ?? []
-        if NSApp.currentEvent?.type != .keyDown || flags.isDisjoint(with: Self.holdModifiers) {
+        guard NSApp.currentEvent?.type == .keyDown, !flags.isDisjoint(with: Self.holdModifiers) else {
             finishRecentSwitch()
+            showPreviousTab()
+            if let tab = selectedTab { markRecent(tab) }
+            return
         }
+        guard var walk = recentSwitch else {
+            // The first ⇥: wait to see whether ⌃ is let go quickly.
+            recentSwitch = (current, step, true)
+            watchForModifierRelease()
+            perform(#selector(startSidebarWalk), with: nil, afterDelay: Self.quickTapTime)
+            return
+        }
+        walk.steps += step          // a ⇥ while still waiting starts the walk too (two taps = two tabs)
+        walk.pending = false
+        recentSwitch = walk
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(startSidebarWalk), object: nil)
+        showWalk()
+    }
+
+    /// ⌃ is still held after the quick-tap time: go down (or up) the sidebar.
+    @objc private func startSidebarWalk() {
+        guard var walk = recentSwitch, walk.pending else { return }
+        walk.pending = false
+        recentSwitch = walk
+        showWalk()
+    }
+
+    /// Shows the tab `steps` places down the sidebar from where the walk started (wrapping around).
+    private func showWalk() {
+        guard let walk = recentSwitch, let start = tabs.firstIndex(where: { $0 === walk.start }) else { return }
+        let count = tabs.count
+        show(((start + walk.steps) % count + count) % count)
+    }
+
+    /// Shows the previously active tab (the most recent one that isn't on screen).
+    private func showPreviousTab() {
+        guard let current = selectedTab, let previous = recentTabs.first(where: { $0 !== current }),
+              let index = tabs.firstIndex(where: { $0 === previous }) else { return }
+        show(index)
     }
 
     private func watchForModifierRelease() {
         recentSwitchMonitor = NSEvent.addLocalMonitorForEvents(
             matching: [.flagsChanged, .leftMouseDown, .rightMouseDown, .otherMouseDown]
         ) { [weak self] event in
-            let released = event.type != .flagsChanged
-                || event.modifierFlags.isDisjoint(with: MainActor.assumeIsolated { Self.holdModifiers })
+            let released = event.type == .flagsChanged
+                && event.modifierFlags.isDisjoint(with: MainActor.assumeIsolated { Self.holdModifiers })
             if released {
-                MainActor.assumeIsolated { self?.finishRecentSwitch() }
+                MainActor.assumeIsolated { self?.finishRecentSwitch(letGo: true) }   // a quick tap goes back
+            } else if event.type != .flagsChanged {
+                MainActor.assumeIsolated { self?.finishRecentSwitch() }              // a click: just stop
             }
             return event
         }
     }
 
-    /// Ends a recent-tab switch: the tab on screen becomes the most recent one.
-    private func finishRecentSwitch() {
-        guard recentSwitch != nil else { return }
+    /// Ends a ⌃⇥: the tab on screen becomes the most recent one. `letGo` (⌃ released) while still waiting means
+    /// it was a quick tap: go to the previous tab first. Anything else (a click, a tab closing) just stops.
+    private func finishRecentSwitch(letGo: Bool = false) {
+        guard let walk = recentSwitch else { return }
         recentSwitch = nil
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(startSidebarWalk), object: nil)
         if let monitor = recentSwitchMonitor {
             NSEvent.removeMonitor(monitor)
             recentSwitchMonitor = nil
         }
+        if letGo, walk.pending { showPreviousTab() }
         if let tab = selectedTab { markRecent(tab) }
     }
 

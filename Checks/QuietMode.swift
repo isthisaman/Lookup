@@ -12,6 +12,10 @@ enum QuietMode {
 
     /// Call right after `NSApplication.shared`, before any window exists.
     static func setUp() {
+        // Test apps never search the owner's real folders (~/Downloads is privacy-protected: scanning it makes
+        // macOS put up an access prompt for the test app, which also steals focus). A check that tests folder
+        // search turns it on with its own folder.
+        UserDefaults.standard.register(defaults: ["searchesFolders": false])
         guard isOn else {
             NSApp.setActivationPolicy(.regular)
             return

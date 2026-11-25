@@ -250,8 +250,9 @@ final class LibraryHarness {
         let order = titles
         let row = rows[0], step = rows[1].frame.minY - rows[0].frame.minY
         let start = row.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), to: nil)
-        for (type, dy) in [(NSEvent.EventType.leftMouseDown, 0.0), (.leftMouseDragged, step * 0.5), (.leftMouseDragged, step * 1.2),
-                           (.leftMouseDragged, step * 1.6), (.leftMouseUp, step * 1.6)] {
+        // 1.2 rows down: the tab's middle is then over the second slot.
+        for (type, dy) in [(NSEvent.EventType.leftMouseDown, 0.0), (.leftMouseDragged, step * 0.5), (.leftMouseDragged, step * 0.9),
+                           (.leftMouseDragged, step * 1.2), (.leftMouseUp, step * 1.2)] {
             NSApp.postEvent(mouse(type, at: start, by: NSPoint(x: 0, y: dy)), atStart: false)
             await pause(60)
         }

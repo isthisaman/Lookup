@@ -54,6 +54,10 @@ generated goes to `Checks/out/`, which git ignores. Screen capture is blocked he
 - A quiet window can't be key, so keyboard checks, posted mouse events and anything guarded by `isKey` (⌘K, peek,
   Settings recorder) are skipped. `checks.sh focus` (`HARNESS_QUIET=0`) runs them, in one batch, when the owner allows.
 - A separate desktop doesn't help: activating an app whose window is on another Space switches the owner there.
+- `QuietMode.setUp` (in focus runs too) registers `searchesFolders = false`: a test app scanning the default
+  ~/Downloads makes macOS show a Downloads-access prompt for "Test", which also steals focus. Only `library` turns
+  folder search on, with its own folder tree. Test apps' recent PDFs survive runs (only their settings are wiped), so
+  a test that depends on what's "recent" clears them first (`clearRecentDocuments`).
 
 Test apps that need focus should have the driver:
 - send keys as CGEvent-derived NSEvents via `NSApp.postEvent` (needed so `NSApp.currentEvent` is right for ⌃⇥ hold
@@ -81,9 +85,13 @@ parsing, `Commands`, matchers, view construction and layout). PDFs with a table 
 - Closing tabs (`closeTab(at:)`, Close Other Tabs, closing the window) must call `unloadView()` too. AppKit/PDFKit keep
   a closed tab's `PDFView` alive, and with its document still set it holds its pages until Lookup quits.
   `Checks/memory` measures this.
-- ⌃⇥ "recent tab": the first keyDown starts a walk and installs a local `.flagsChanged` monitor. The walk commits when
-  the hold modifiers (⌘/⌃/⌥ of the current recentTab shortcuts) are released, or on mouse down, resign key, close,
-  or when invoked without a held modifier (menu click).
+- ⌃⇥ "recent tab": a quick tap (hold modifiers — ⌘/⌃/⌥ of the current recentTab shortcuts — released within
+  `quickTapTime`, 0.3 s) goes to the previously used tab (`recentTabs`), so tapping toggles two tabs. Still holding
+  after 0.3 s, or another ⇥ before then, walks the *sidebar order* from the tab it started on (`recentSwitch.start` +
+  `steps`, wrapping; ⌃⇧⇥ goes up; two quick taps = two tabs down). The first keyDown only records a pending walk,
+  installs a local `.flagsChanged` monitor and schedules `startSidebarWalk`. Releasing the modifiers commits
+  (`finishRecentSwitch(letGo: true)`: a still-pending walk goes to the previous tab); a click, resign key or close just
+  stops. The menu item (no held modifier) goes to the previous tab at once. Checks: the tabs test (focus only).
 
 **Layout** is manual frame layout (`resizeSubviews` / `relayout()`), not Auto Layout (the Settings window is the
 exception). `ReaderContentView` places, left to right, the tab sidebar, the contents panel and the selected PDF (the

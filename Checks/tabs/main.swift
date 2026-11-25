@@ -128,29 +128,36 @@ final class Harness {
         await press(126, [.maskCommand, .maskAlternate]); check("⌥⌘↑ wraps to last tab", selected == 2, "\(selected)")
         // Visited: c, a, b, a, c  → most recent first: c, a, b
 
-        // --- Recent-tab switching: ⌃⇥
+        // --- ⌃⇥: a quick tap goes to the previous tab; holding ⌃ walks down the sidebar (a, b, c)
         await press(48, .maskControl)
         check("quick ⌃⇥ goes to previously active tab", selectedTitle == "a", selectedTitle)
         await press(48, .maskControl)
         check("quick ⌃⇥ again toggles back", selectedTitle == "c", selectedTitle)
         await press(48, .maskControl, holding: true)
-        check("hold ⌃, ⇥ once → previous (a)", selectedTitle == "a", selectedTitle)
+        check("hold ⌃, ⇥: nothing changes for a moment", selectedTitle == "c", selectedTitle)
+        await pause(400)
+        check("still holding: the next tab down the sidebar (wraps to a)", selectedTitle == "a", selectedTitle)
         await press(48, .maskControl, holding: true)
-        check("still holding, ⇥ again → further back (b)", selectedTitle == "b", selectedTitle)
-        await press(48, .maskControl, holding: true)
-        check("⇥ again wraps to the current tab (c)", selectedTitle == "c", selectedTitle)
+        check("⇥ again: one more down (b)", selectedTitle == "b", selectedTitle)
         await press(48, [.maskControl, .maskShift], holding: true)
-        check("⌃⇧⇥ while holding steps back (b)", selectedTitle == "b", selectedTitle)
+        check("⌃⇧⇥ while holding: one up (a)", selectedTitle == "a", selectedTitle)
+        await press(48, [.maskControl, .maskShift], holding: true)
+        check("up past the top wraps to the last (c)", selectedTitle == "c", selectedTitle)
+        await press(48, .maskControl, holding: true)
         await releaseModifiers()
-        check("release ⌃ keeps b", selectedTitle == "b", selectedTitle)
+        check("let go: stays where the walk is (a)", selectedTitle == "a", selectedTitle)
         await press(48, .maskControl)
-        check("after landing on b, quick ⌃⇥ returns to c", selectedTitle == "c", selectedTitle)
+        check("after the walk, quick ⌃⇥ goes back to the previous tab (c)", selectedTitle == "c", selectedTitle)
+        await press(48, .maskControl, holding: true)
+        await press(48, .maskControl, holding: true)
+        check("⇥⇥ quickly while holding: two tabs down (from c: b)", selectedTitle == "b", selectedTitle)
+        await releaseModifiers()
         await press(48, [.maskControl, .maskShift])
-        check("quick ⌃⇧⇥ goes to least recently used tab (a)", selectedTitle == "a", selectedTitle)
-        reader?.switchToRecentTab(nil)   // like choosing it from the menu: commits at once
-        check("menu Switch to Recent Tab goes back to c", selectedTitle == "c", selectedTitle)
+        check("quick ⌃⇧⇥ also goes to the previous tab (c)", selectedTitle == "c", selectedTitle)
+        reader?.switchToRecentTab(nil)   // like choosing it from the menu: at once
+        check("menu Switch to Recent Tab goes to the previous tab (b)", selectedTitle == "b", selectedTitle)
         reader?.switchToRecentTab(nil)
-        check("…and again toggles to a", selectedTitle == "a", selectedTitle)
+        check("…and again toggles back (c)", selectedTitle == "c", selectedTitle)
 
         // --- Go to tab N
         await press(18, .maskCommand); check("⌘1 first tab", selected == 0, "\(selected)")
@@ -222,13 +229,16 @@ final class Harness {
               && store.builtInMenuTitle(using: Shortcut(",", .command)) == "Settings…")
         check("no false built-in conflict for ⌥⌘N", store.builtInMenuTitle(using: Shortcut("n", [.command, .option])) == nil)
 
-        // Rebinding recent-tab to ⌥J : now ⌥ is the key to hold.
+        // Rebinding recent-tab to ⌥J : now ⌥ is the key to hold. Tabs here: b, a, c.
         store.set(Shortcut("j", .option), for: Commands.recentTab)
-        reader?.selectTab(at: 0); reader?.selectTab(at: 1)          // most recent: a, then b, then c
-        await press(38, .maskAlternate, holding: true)              // ⌥J
-        check("rebound recent-tab (⌥J) jumps to previous tab", selectedTitle == "b", selectedTitle)
+        reader?.selectTab(at: 0); reader?.selectTab(at: 1)          // on a; used b just before
+        await press(38, .maskAlternate)                              // a quick ⌥J
+        check("rebound recent-tab (⌥J): a quick tap goes to the previous tab (b)", selectedTitle == "b", selectedTitle)
+        await press(38, .maskAlternate, holding: true)              // holding ⌥ this time
+        await pause(400)
+        check("…holding ⌥: down the sidebar from b (a)", selectedTitle == "a", selectedTitle)
         await press(38, .maskAlternate, holding: true)
-        check("…holding ⌥ and tapping again goes further back", selectedTitle == "c", selectedTitle)
+        check("…tapping again while holding ⌥: one more down (c)", selectedTitle == "c", selectedTitle)
         await releaseModifiers()
         store.restoreDefaults()
         reader?.selectTab(at: 0)
