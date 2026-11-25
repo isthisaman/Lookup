@@ -133,8 +133,8 @@ overlay `ReaderContentView.overlay`:
 - **Look:** a `.withinWindow` `NSVisualEffectView` at 0.7 alpha plus a 30% black dim (50% dim only with Reduce
   Transparency). The field panel has a white glow, set through `NSView.shadow` with `clipsToBounds = false`: on a
   layer-backed view AppKit keeps the layer's `shadowOpacity` at 0 unless the view has a `shadow`, so a shadow set
-  straight on the layer draws nothing (it never showed until this was found). `search-matcher` renders the overlay
-  and checks the glow pixels. The panels are siblings of the effect view, so its vibrancy doesn't wash out the text. Every tunable value (blur, dim, glow, width, vertical position, font and
+  straight on the layer draws nothing (it never showed until this was found). The panels are siblings of the effect
+  view, so its vibrancy doesn't wash out the text. Every tunable value (blur, dim, glow, width, vertical position, font and
   icon sizes, rows) is in the file-level `Look` enum in TabSearch.swift; keep new ones there.
 - **Keys:** the field keeps focus (the table refuses first responder). `control(_:textView:doCommandBy:)` maps
   ↑↓/⌃P⌃N/⇥/page keys, Return and Esc, and does nothing while text is being composed (`hasMarkedText`).
