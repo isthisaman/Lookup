@@ -5,16 +5,27 @@
 # Quiet by default, because the owner works on this Mac while they run: the test apps are background helpers
 # (no Dock icon, never in front, invisible click-through windows; see QuietMode.swift).
 #
-#   Checks/checks.sh          window-free checks + test apps that need no keyboard focus
-#   Checks/checks.sh focus    everything, including keyboard/mouse checks: test apps come to the front and take
-#                             focus for a minute or two, so only when the owner says it's OK
+#   Checks/checks.sh                window-free checks + test apps that need no keyboard focus
+#   Checks/checks.sh focus          everything, including keyboard/mouse checks: test apps come to the front and
+#                                   take focus for a few minutes, so only when the owner says it's OK. Keeps the
+#                                   display awake meanwhile (a locked screen stops any app from taking focus).
+#   Checks/checks.sh focus search tabs     only the named checks (any of the names below), in either mode
 #
 # Everything it makes (test PDFs, binaries, app bundles, logs, snapshots) goes to Checks/out/, which git ignores.
 set -uo pipefail
 C=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$C/.." && pwd)
-MODE=${1:-quiet}
+MODE=quiet
+if [ $# -gt 0 ] && { [ "$1" = quiet ] || [ "$1" = focus ]; }; then MODE=$1; shift; fi
+ONLY=("$@")   # names of the checks to run; empty = all
 QUIET=1; [ "$MODE" = focus ] && QUIET=0
+wanted() {
+  [ ${#ONLY[@]} -eq 0 ] && return 0
+  for name in "${ONLY[@]}"; do [ "$name" = "$1" ] && return 0; done
+  return 1
+}
+# Keep the display awake during a focus run: if the screen locks, nothing can take focus.
+[ $QUIET = 0 ] && { caffeinate -d -i -w $$ & }
 OUT=$C/out; BUILD=$OUT/build; P=$OUT/pdfs
 FAILED=0
 mkdir -p "$BUILD" "$P/toc"
@@ -93,10 +104,10 @@ ui() {
 needs_focus() { echo "$1: skipped in quiet mode (needs keyboard focus; run 'Checks/checks.sh focus' when allowed)"; }
 
 echo "== window-free"
-unit shortcuts
-unit contents-index "$P/toc"
-unit search-matcher
-mkdir -p "$OUT/search-titles"; unit search-titles "$OUT/search-titles"
+wanted shortcuts && unit shortcuts
+wanted contents-index && unit contents-index "$P/toc"
+wanted search-matcher && unit search-matcher
+wanted search-titles && { mkdir -p "$OUT/search-titles"; unit search-titles "$OUT/search-titles"; }
 
 # Watch which app is in front while the test apps run: in quiet mode it must never be one of them.
 FRONT_LOG=$OUT/front.log; : > "$FRONT_LOG"
@@ -104,20 +115,25 @@ FRONT_LOG=$OUT/front.log; : > "$FRONT_LOG"
 WATCHER=$!
 
 echo "== test apps ($([ $QUIET = 1 ] && echo quiet || echo 'focus: they come to the front'))"
-ui animation animation "$P/test-500.pdf"
-ui contents contents "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/toc/toc-big.pdf"
-PREFS="contentsShown -bool true" ui contents contents-at-launch "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/toc/toc-big.pdf"
-ui peek peek "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/toc/toc-big.pdf"
-mkdir -p "$OUT/memory-pdfs"; for n in book1 book2 book3; do cp "$P/test-500.pdf" "$OUT/memory-pdfs/$n.pdf"; done
-ui memory memory "$P/d.pdf" "$P/e.pdf" "$P/f.pdf" "$P/g.pdf" "$P/h.pdf" \
-   "$OUT/memory-pdfs/book1.pdf" "$OUT/memory-pdfs/book2.pdf" "$OUT/memory-pdfs/book3.pdf"
+wanted animation && ui animation animation "$P/test-500.pdf"
+wanted contents && ui contents contents "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/toc/toc-big.pdf"
+wanted contents-at-launch && PREFS="contentsShown -bool true" ui contents contents-at-launch \
+   "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/toc/toc-big.pdf"
+wanted peek && ui peek peek "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/toc/toc-big.pdf"
+if wanted memory; then
+  mkdir -p "$OUT/memory-pdfs"; for n in book1 book2 book3; do cp "$P/test-500.pdf" "$OUT/memory-pdfs/$n.pdf"; done
+  ui memory memory "$P/d.pdf" "$P/e.pdf" "$P/f.pdf" "$P/g.pdf" "$P/h.pdf" \
+     "$OUT/memory-pdfs/book1.pdf" "$OUT/memory-pdfs/book2.pdf" "$OUT/memory-pdfs/book3.pdf"
+fi
 if [ $QUIET = 1 ]; then
-  needs_focus search
-  needs_focus tabs
+  wanted search && needs_focus search
+  wanted tabs && needs_focus tabs
 else
-  ui search search "EXTRA_PDF=$P/extra.pdf" "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/toc/toc-big.pdf"
-  mkdir -p "$OUT/tabs"; cp "$P"/[a-h].pdf "$OUT/tabs/"   # this one opens more PDFs from its own folder
-  ui tabs tabs "$OUT/tabs/a.pdf" "$OUT/tabs/b.pdf" "$OUT/tabs/c.pdf"
+  wanted search && ui search search "EXTRA_PDF=$P/extra.pdf" "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/toc/toc-big.pdf"
+  if wanted tabs; then
+    mkdir -p "$OUT/tabs"; cp "$P"/[a-h].pdf "$OUT/tabs/"   # this one opens more PDFs from its own folder
+    ui tabs tabs "$OUT/tabs/a.pdf" "$OUT/tabs/b.pdf" "$OUT/tabs/c.pdf"
+  fi
 fi
 
 kill $WATCHER 2>/dev/null; wait $WATCHER 2>/dev/null

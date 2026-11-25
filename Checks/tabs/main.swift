@@ -115,7 +115,14 @@ final class Harness {
         check("page background is black", reader?.selectedTab?.pdfView?.backgroundColor == Theme.content)
 
         // --- In-list next/previous: ⌥⌘↓ / ⌥⌘↑
+        let allReaders = NSApp.windows.compactMap { $0.windowController as? ReaderWindowController }
+        print("DIAG before keys: active=\(NSApp.isActive) keyWindow=\(NSApp.keyWindow.map { "\(type(of: $0)) '\($0.title)'" } ?? "nil") "
+              + "reader key=\(reader?.window?.isKeyWindow == true) main=\(reader?.window?.isMainWindow == true) "
+              + "reader windows=\(allReaders.count) visible=\(readers.count) "
+              + "first responder=\(String(describing: reader?.window?.firstResponder.map { type(of: $0) }))")
         await press(125, [.maskCommand, .maskAlternate]); check("⌥⌘↓ wraps to first tab", selected == 0, "\(selected)")
+        print("DIAG after ⌥⌘↓: keyWindow=\(NSApp.keyWindow.map { "\(type(of: $0)) '\($0.title)'" } ?? "nil") "
+              + "reader key=\(reader?.window?.isKeyWindow == true) menu enabled=\(NSApp.mainMenu?.item(withTitle: "Window")?.submenu?.items.first { $0.action == #selector(ReaderWindowController.selectNextTab(_:)) }?.isEnabled == true)")
         await press(125, [.maskCommand, .maskAlternate]); check("⌥⌘↓ next tab", selected == 1, "\(selected)")
         await press(126, [.maskCommand, .maskAlternate]); check("⌥⌘↑ previous tab", selected == 0, "\(selected)")
         await press(126, [.maskCommand, .maskAlternate]); check("⌥⌘↑ wraps to last tab", selected == 2, "\(selected)")

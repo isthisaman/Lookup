@@ -30,7 +30,11 @@ For memory, use `footprint <pid>` (phys_footprint); RSS overstates it.
 ```bash
 Checks/checks.sh          # build, window-free checks, and the test apps that need no keyboard focus (quiet)
 Checks/checks.sh focus    # also the keyboard/mouse checks — they take focus, so only when the owner says it's OK
+Checks/checks.sh focus search tabs    # only the named checks (either mode)
 ```
+
+A focus run keeps the display awake (`caffeinate`). If the screen locks anyway (`loginwindow` in front), focus checks
+abort and window teardown is delayed, so rerun them rather than trusting those results.
 
 Run the quiet suite after changes; extend it when adding features. Each `Checks/<name>/main.swift` is compiled with
 `Sources/Lookup/*.swift` **minus `main.swift`** (it must define `launchStart`). Window-free ones (shortcuts,
