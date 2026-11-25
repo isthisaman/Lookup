@@ -75,10 +75,10 @@ enum Commands {
 
     /// Tap: previously active tab. Hold the modifier and tap again to go further back.
     static let recentTab = Command(
-        id: "recentTab", title: "Switch to Recent Tab", settingsTitle: "Previous Tab (Hold: Down the Sidebar)",
+        id: "recentTab", title: "Switch to Recent Tab", settingsTitle: "Switch Tab (Quick Tap: Last Active)",
         action: #selector(ReaderWindowController.switchToRecentTab(_:)), shortcut: Shortcut("\t", .control))
     static let recentTabReverse = Command(
-        id: "recentTabReverse", title: "Switch to Recent Tab (Reverse)", settingsTitle: "Previous Tab (Hold: Up the Sidebar)",
+        id: "recentTabReverse", title: "Switch to Recent Tab (Reverse)", settingsTitle: "Switch Tab, Upward",
         action: #selector(ReaderWindowController.switchToRecentTabReverse(_:)),
         shortcut: Shortcut("\u{19}", [.control, .shift]))   // ⌃⇧⇥ arrives as "backtab"
     static let nextTab = Command(

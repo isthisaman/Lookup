@@ -159,6 +159,45 @@ final class Harness {
         reader?.switchToRecentTab(nil)
         check("…and again toggles back (c)", selectedTitle == "c", selectedTitle)
 
+        // --- Quick tap off (Settings): every ⌃⇥ goes straight down the sidebar, no waiting.
+        Preferences.quickTapGoesBack = false
+        await press(48, .maskControl)
+        check("quick tap off: ⌃⇥ goes down the sidebar at once (c → a, wrapping)", selectedTitle == "a", selectedTitle)
+        await press(48, .maskControl)
+        check("…and again (b)", selectedTitle == "b", selectedTitle)
+        await press(48, [.maskControl, .maskShift])
+        check("…⌃⇧⇥ goes up (a)", selectedTitle == "a", selectedTitle)
+        await press(48, .maskControl, holding: true)
+        check("…holding: goes down at once, no waiting (b)", selectedTitle == "b", selectedTitle)
+        await press(48, .maskControl, holding: true)
+        check("…tapping again while holding (c)", selectedTitle == "c", selectedTitle)
+        await releaseModifiers()
+        check("…let go: stays (c)", selectedTitle == "c", selectedTitle)
+        reader?.switchToRecentTab(nil)
+        check("…the menu item cycles too (a)", selectedTitle == "a", selectedTitle)
+        if let item = NSApp.mainMenu.flatMap({ menu in
+            menu.items.compactMap(\.submenu).flatMap(\.items).first { $0.action == #selector(ReaderWindowController.switchToRecentTab(_:)) }
+        }) {
+            _ = reader?.validateMenuItem(item)
+            check("…and is called Cycle to Next Tab", item.title == "Cycle to Next Tab", item.title)
+            Preferences.quickTapGoesBack = true
+            _ = reader?.validateMenuItem(item)
+            check("back on: Switch to Recent Tab", item.title == "Switch to Recent Tab", item.title)
+        }
+        Preferences.quickTapGoesBack = true
+
+        // --- A longer quick-tap time (Settings): 800 ms.
+        Preferences.quickTapMilliseconds = 800
+        await press(48, .maskControl, holding: true)        // on a; used c just before
+        await pause(400)
+        check("800 ms: still waiting at 400 ms", selectedTitle == "a", selectedTitle)
+        await pause(600)
+        check("800 ms: walks down the sidebar once the time is up (b)", selectedTitle == "b", selectedTitle)
+        await releaseModifiers()
+        await press(48, .maskControl)
+        check("800 ms: a quick tap still goes to the last active tab (a)", selectedTitle == "a", selectedTitle)
+        Preferences.quickTapMilliseconds = 200
+
         // --- Go to tab N
         await press(18, .maskCommand); check("⌘1 first tab", selected == 0, "\(selected)")
         await press(19, .maskCommand); check("⌘2 second tab", selected == 1, "\(selected)")

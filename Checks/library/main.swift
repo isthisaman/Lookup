@@ -153,11 +153,38 @@ final class LibraryHarness {
         await pause(200)
 
         await folderChecks(reader)
+        settingsChecks()
 
         if !QuietMode.isOn { await mouseChecks() } else {
             skips += 1; print("SKIP  a real mouse drag: needs focus")
         }
         print("RESULT \(passes) passed, \(failures) failed, \(skips) skipped"); fflush(stdout)
+    }
+
+    // MARK: Settings ▸ Switching tabs (the window is built, never shown)
+
+    func settingsChecks() {
+        guard let view = SettingsWindowController.shared.window?.contentViewController?.view else {
+            check("Settings window builds", false); return
+        }
+        let boxes = all(NSButton.self, in: view).filter { $0.title.hasPrefix("A quick") }
+        check("Settings has the quick-tap checkbox, ticked, naming the key", boxes.count == 1 && boxes.first?.state == .on
+              && boxes.first?.title.contains("⌃⇥") == true, boxes.first?.title ?? "none")
+        let field = all(NSTextField.self, in: view).first { $0.accessibilityLabel() == "Quick tap time in milliseconds" }
+        let stepper = all(NSStepper.self, in: view).first
+        check("…and the time, 200 ms", field?.integerValue == 200 && stepper?.integerValue == 200)
+        Preferences.quickTapGoesBack = false
+        check("unticked: the time is greyed out", field?.isEnabled == false && stepper?.isEnabled == false
+              && boxes.first?.state == .off)
+        Preferences.quickTapGoesBack = true
+        if let stepper {
+            stepper.integerValue = 250
+            _ = stepper.sendAction(stepper.action, to: stepper.target)
+            check("the arrows change the time", Preferences.quickTapMilliseconds == 250 && field?.integerValue == 250)
+        }
+        Preferences.quickTapMilliseconds = 5000
+        check("times are kept within 50…1000 ms", Preferences.quickTapMilliseconds == 1000 && field?.integerValue == 1000)
+        Preferences.quickTapMilliseconds = 200
     }
 
     // MARK: Search folders

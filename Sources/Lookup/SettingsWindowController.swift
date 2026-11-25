@@ -33,6 +33,11 @@ private final class SettingsViewController: NSViewController, NSTableViewDataSou
     private let addFolderButton = NSButton()
     private let removeFolderButton = NSButton()
     private var folders: [String] = []
+    private let quickTapCheckbox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+    private let quickTapField = NSTextField()
+    private let quickTapStepper = NSStepper()
+    private let quickTapLabel = NSTextField(labelWithString: "Counts as quick if let go within")
+    private let quickTapUnit = NSTextField(labelWithString: "ms")
     private let durationSlider = NSSlider(value: 0, minValue: 0, maxValue: 1, target: nil, action: nil)
     private let durationLabel = NSTextField(labelWithString: "")
     private let messageLabel = NSTextField(wrappingLabelWithString: "")
@@ -68,16 +73,52 @@ private final class SettingsViewController: NSViewController, NSTableViewDataSou
         quitCheckbox.action = #selector(quitWarningChanged(_:))
         quitCheckbox.toolTip = "Only ⌘Q and Lookup ▸ Quit ask. Quitting from the Dock, logging out and shutting down never wait."
 
+        // Switching tabs: a quick ⌃⇥ goes to the last active tab (and how quick counts), or ⌃⇥ just cycles.
+        quickTapCheckbox.target = self
+        quickTapCheckbox.action = #selector(quickTapToggled(_:))
+        quickTapCheckbox.toolTip = "On: a quick tap goes to the last active tab, holding goes down the sidebar. "
+            + "Off: every tap goes to the next tab down the sidebar."
+        let range = Preferences.quickTapRange
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .none
+        formatter.minimum = NSNumber(value: range.lowerBound)
+        formatter.maximum = NSNumber(value: range.upperBound)
+        formatter.allowsFloats = false
+        quickTapField.formatter = formatter
+        quickTapField.alignment = .right
+        quickTapField.target = self
+        quickTapField.action = #selector(quickTapTimeTyped(_:))
+        quickTapField.setAccessibilityLabel("Quick tap time in milliseconds")
+        quickTapField.widthAnchor.constraint(equalToConstant: 52).isActive = true
+        quickTapStepper.minValue = Double(range.lowerBound)
+        quickTapStepper.maxValue = Double(range.upperBound)
+        quickTapStepper.increment = 50
+        quickTapStepper.valueWraps = false
+        quickTapStepper.target = self
+        quickTapStepper.action = #selector(quickTapTimeStepped(_:))
+        quickTapStepper.setAccessibilityLabel("Quick tap time")
+        quickTapLabel.textColor = .secondaryLabelColor
+        quickTapUnit.textColor = .secondaryLabelColor
+        let quickTapTimeRow = NSStackView(views: [quickTapLabel, quickTapField, quickTapStepper, quickTapUnit])
+        quickTapTimeRow.spacing = 4
+        quickTapTimeRow.alignment = .centerY
+        let quickTapBox = NSStackView(views: [quickTapCheckbox, quickTapTimeRow])
+        quickTapBox.orientation = .vertical
+        quickTapBox.alignment = .leading
+        quickTapBox.spacing = 6
+        quickTapTimeRow.edgeInsets = NSEdgeInsets(top: 0, left: 20, bottom: 0, right: 0)   // under the checkbox's text
+
         let general = NSGridView(views: [
             [NSTextField(labelWithString: "Tab bar:"), radios],
             [NSTextField(labelWithString: "Hidden sidebar:"), edgeCheckbox],
+            [NSTextField(labelWithString: "Switching tabs:"), quickTapBox],
             [NSTextField(labelWithString: "Show/hide animation:"), durationRow],
             [NSTextField(labelWithString: "Quitting:"), quitCheckbox],
         ])
         general.column(at: 0).xPlacement = .trailing
         general.rowAlignment = .firstBaseline
-        general.row(at: 2).rowAlignment = .none
-        general.row(at: 2).yPlacement = .center
+        general.row(at: 3).rowAlignment = .none
+        general.row(at: 3).yPlacement = .center
         general.columnSpacing = 8
         general.rowSpacing = 14
 
@@ -113,8 +154,8 @@ private final class SettingsViewController: NSViewController, NSTableViewDataSou
         header.font = .boldSystemFont(ofSize: 13)
         let hint = NSTextField(wrappingLabelWithString:
             "Click a shortcut, then press the new keys. Delete removes it, Esc cancels.\n"
-            + "Previous Tab: a quick tap jumps back to the last tab you used. Keep the modifier held and it goes down the sidebar "
-            + "instead; tap again for each next tab (with ⇧, up), and let go to stay.")
+            + "Switch Tab: see “Switching tabs” above. While the modifier is held, tap again for each next tab down the sidebar "
+            + "(Upward goes up), and let go to stay.")
         hint.font = .systemFont(ofSize: 11)
         hint.textColor = .secondaryLabelColor
 
@@ -315,6 +356,16 @@ private final class SettingsViewController: NSViewController, NSTableViewDataSou
         edgeCheckbox.state = Preferences.showsSidebarAtLeftEdge ? .on : .off
         edgeCheckbox.isEnabled = Preferences.tabPosition == .side   // only a sidebar can peek in from the edge
         quitCheckbox.state = Preferences.warnsBeforeQuitting ? .on : .off
+        // The tab-switching key as it's set now (⌃⇥ unless changed below).
+        let key = ShortcutStore.shared.shortcut(for: Commands.recentTab)?.displayString ?? "the tab-switching shortcut"
+        quickTapCheckbox.title = "A quick \(key) goes to the last active tab (holding goes down the sidebar)"
+        quickTapCheckbox.state = Preferences.quickTapGoesBack ? .on : .off
+        quickTapField.integerValue = Preferences.quickTapMilliseconds
+        quickTapStepper.integerValue = Preferences.quickTapMilliseconds
+        for control in [quickTapField, quickTapStepper] as [NSControl] { control.isEnabled = Preferences.quickTapGoesBack }
+        for label in [quickTapLabel, quickTapUnit] {
+            label.textColor = Preferences.quickTapGoesBack ? .secondaryLabelColor : .tertiaryLabelColor
+        }
         folderCheckbox.state = Preferences.searchesFolders ? .on : .off
         if folders != Preferences.searchFolders {
             folders = Preferences.searchFolders
@@ -334,6 +385,18 @@ private final class SettingsViewController: NSViewController, NSTableViewDataSou
 
     @objc private func edgeRevealChanged(_ sender: NSButton) {
         Preferences.showsSidebarAtLeftEdge = sender.state == .on
+    }
+
+    @objc private func quickTapToggled(_ sender: NSButton) {
+        Preferences.quickTapGoesBack = sender.state == .on
+    }
+
+    @objc private func quickTapTimeTyped(_ sender: NSTextField) {
+        Preferences.quickTapMilliseconds = sender.integerValue
+    }
+
+    @objc private func quickTapTimeStepped(_ sender: NSStepper) {
+        Preferences.quickTapMilliseconds = Int(sender.doubleValue)
     }
 
     @objc private func quitWarningChanged(_ sender: NSButton) {

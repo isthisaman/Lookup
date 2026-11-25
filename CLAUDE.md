@@ -85,9 +85,11 @@ parsing, `Commands`, matchers, view construction and layout). PDFs with a table 
 - Closing tabs (`closeTab(at:)`, Close Other Tabs, closing the window) must call `unloadView()` too. AppKit/PDFKit keep
   a closed tab's `PDFView` alive, and with its document still set it holds its pages until Lookup quits.
   `Checks/memory` measures this.
-- ⌃⇥ "recent tab": a quick tap (hold modifiers — ⌘/⌃/⌥ of the current recentTab shortcuts — released within
-  `quickTapTime`, 0.3 s) goes to the previously used tab (`recentTabs`), so tapping toggles two tabs. Still holding
-  after 0.3 s, or another ⇥ before then, walks the *sidebar order* from the tab it started on (`recentSwitch.start` +
+- ⌃⇥ "recent tab", Settings ▸ Switching tabs: with `Preferences.quickTapGoesBack` off, every ⌃⇥ (⌃⇧⇥) goes straight
+  to the next (previous) tab in sidebar order, held or not, and the menu items read "Cycle to Next/Previous Tab". On
+  (default): a quick tap (hold modifiers — ⌘/⌃/⌥ of the current recentTab shortcuts — released within
+  `Preferences.quickTapMilliseconds`, default 200, clamped 50…1000) goes to the previously used tab (`recentTabs`), so
+  tapping toggles two tabs. Still holding after that, or another ⇥ before then, walks the *sidebar order* from the tab it started on (`recentSwitch.start` +
   `steps`, wrapping; ⌃⇧⇥ goes up; two quick taps = two tabs down). The first keyDown only records a pending walk,
   installs a local `.flagsChanged` monitor and schedules `startSidebarWalk`. Releasing the modifiers commits
   (`finishRecentSwitch(letGo: true)`: a still-pending walk goes to the previous tab); a click, resign key or close just
@@ -272,7 +274,8 @@ window title) follows the current half with no extra code.
 black page area, #3B3B3B selected row, 28pt rows on a 30pt pitch). Reader windows force `.darkAqua`.
 
 **Preferences** (`UserDefaults`): `tabPosition`, `tabsHidden`, `contentsShown`, `showsSidebarAtLeftEdge`,
-`warnsBeforeQuitting`, `splitStacked`, `searchesFolders`, `searchFolders` (changes post `Preferences.didChange`, and every window relayouts), `splitRatio`, `sidebarWidth`,
+`warnsBeforeQuitting`, `splitStacked`, `searchesFolders`, `searchFolders`, `quickTapGoesBack`, `quickTapMilliseconds`
+(changes post `Preferences.didChange`, and every window relayouts), `splitRatio`, `sidebarWidth`,
 `contentsWidth`, `tabBarAnimationDuration` (used by both bars and the peek). The last session is under `"lastSession"`.
 
 **Commands and shortcuts** — the single source of truth is `Commands` (Commands.swift):

@@ -65,6 +65,24 @@ enum Preferences {
         set { defaults.set(newValue, forKey: "splitRatio") }
     }
 
+    /// ⌃⇥: whether a quick tap goes to the last active tab (holding then walks the sidebar). Off, every ⌃⇥ goes
+    /// straight to the next tab down the sidebar.
+    static var quickTapGoesBack: Bool {
+        get { defaults.object(forKey: "quickTapGoesBack") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "quickTapGoesBack"); changed() }
+    }
+
+    /// ⌃⇥ counts as a quick tap if the keys are let go within this many milliseconds.
+    nonisolated static let quickTapRange = 50...1000
+    static var quickTapMilliseconds: Int {
+        get { (defaults.object(forKey: "quickTapMilliseconds") as? Int).map(clampQuickTap) ?? 200 }
+        set { defaults.set(clampQuickTap(newValue), forKey: "quickTapMilliseconds"); changed() }
+    }
+
+    nonisolated static func clampQuickTap(_ milliseconds: Int) -> Int {
+        min(max(milliseconds, quickTapRange.lowerBound), quickTapRange.upperBound)
+    }
+
     /// Whether the search bar (⌘K) also finds PDFs in `searchFolders` and their subfolders.
     static var searchesFolders: Bool {
         get { defaults.object(forKey: "searchesFolders") as? Bool ?? true }

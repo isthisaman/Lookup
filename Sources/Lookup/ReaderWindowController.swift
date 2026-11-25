@@ -84,8 +84,8 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
     /// and whether it's still waiting to see if ⌃ is let go quickly (then it goes to the previous tab instead).
     private var recentSwitch: (start: ReaderTab, steps: Int, pending: Bool)?
     /// Let go of ⌃ sooner than this after ⌃⇥ and it's a quick tap (previous tab); hold it longer and it walks
-    /// the sidebar.
-    private static let quickTapTime: TimeInterval = 0.3
+    /// the sidebar. Set in Settings (milliseconds).
+    private static var quickTapTime: TimeInterval { Double(Preferences.quickTapMilliseconds) / 1000 }
     private var recentSwitchMonitor: Any?
     /// How many recently used tabs keep their page view loaded (instant switching).
     private static let loadedTabLimit = 5
@@ -336,10 +336,12 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
 
     // MARK: Recent-tab switching (⌃⇥)
     //
-    // A quick ⌃⇥ (⌃ let go right away) jumps to the previously active tab, so tapping it toggles between two
-    // tabs. Keep ⌃ held and, after a moment, it goes to the next tab down the sidebar instead; each further ⇥
-    // goes one more down (⌃⇧⇥ one up), wrapping around, and the tab you're on when ⌃ is let go stays.
-    // ⇥ pressed again before the moment is up counts as walking too (two taps = two tabs down).
+    // With "quick tap goes to the last active tab" on (Settings, default): a quick ⌃⇥ (⌃ let go within the set
+    // time, 200 ms by default) jumps to the previously active tab, so tapping toggles between two tabs. Keep ⌃
+    // held past that and it goes to the next tab down the sidebar instead; each further ⇥ goes one more down
+    // (⌃⇧⇥ one up), wrapping around, and the tab you're on when ⌃ is let go stays. ⇥ pressed again before the
+    // time is up counts as walking too (two taps = two tabs down).
+    // With it off: every ⌃⇥ goes straight to the next tab down the sidebar (⌃⇧⇥ up), no waiting.
 
     /// Modifier keys that, while held, keep a recent-tab switch going (⌃ by default).
     private static var holdModifiers: NSEvent.ModifierFlags {
@@ -352,19 +354,30 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
 
     private func stepRecentSwitch(by step: Int) {
         guard tabs.count > 1, let current = selectedTab else { return }
-        // Chosen from the menu, or a shortcut without a held modifier: the previous tab, at once.
+        let quickTapGoesBack = Preferences.quickTapGoesBack
+        // Chosen from the menu, or a shortcut without a held modifier: at once (the previous tab, or the next
+        // one down the sidebar with quick taps off).
         let flags = NSApp.currentEvent?.modifierFlags ?? []
         guard NSApp.currentEvent?.type == .keyDown, !flags.isDisjoint(with: Self.holdModifiers) else {
             finishRecentSwitch()
-            showPreviousTab()
+            if quickTapGoesBack {
+                showPreviousTab()
+            } else if let index = tabs.firstIndex(where: { $0 === current }) {
+                show(((index + step) % tabs.count + tabs.count) % tabs.count)
+            }
             if let tab = selectedTab { markRecent(tab) }
             return
         }
         guard var walk = recentSwitch else {
-            // The first ⇥: wait to see whether ⌃ is let go quickly.
-            recentSwitch = (current, step, true)
             watchForModifierRelease()
-            perform(#selector(startSidebarWalk), with: nil, afterDelay: Self.quickTapTime)
+            if quickTapGoesBack {
+                // The first ⇥: wait to see whether ⌃ is let go quickly.
+                recentSwitch = (current, step, true)
+                perform(#selector(startSidebarWalk), with: nil, afterDelay: Self.quickTapTime)
+            } else {
+                recentSwitch = (current, step, false)   // straight down the sidebar
+                showWalk()
+            }
             return
         }
         walk.steps += step          // a ⇥ while still waiting starts the walk too (two taps = two tabs)
@@ -796,8 +809,13 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         switch action {
         case #selector(closeTab(_:)):
             return isKey ? selectedTab != nil : NSApp.keyWindow != nil
-        case #selector(selectNextTab(_:)), #selector(selectPreviousTab(_:)),
-             #selector(switchToRecentTab(_:)), #selector(switchToRecentTabReverse(_:)):
+        case #selector(switchToRecentTab(_:)), #selector(switchToRecentTabReverse(_:)):
+            let reverse = action == #selector(switchToRecentTabReverse(_:))
+            item.title = Preferences.quickTapGoesBack
+                ? (reverse ? "Switch to Recent Tab (Reverse)" : "Switch to Recent Tab")
+                : (reverse ? "Cycle to Previous Tab" : "Cycle to Next Tab")
+            return isKey && tabs.count > 1
+        case #selector(selectNextTab(_:)), #selector(selectPreviousTab(_:)):
             return isKey && tabs.count > 1
         case #selector(selectTabByNumber(_:)):
             return isKey && tabIndex(forNumber: item.tag) != nil

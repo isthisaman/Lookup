@@ -62,6 +62,12 @@ MainActor.assumeIsolated {
     check("closed list is capped", closed.items.count == RecentlyClosed.limit)
     check("reopens the most recent first", closed.popLast() == .tab(SavedTab(path: "/tmp/\(RecentlyClosed.limit + 4).pdf", position: nil)))
 
+    // ⌃⇥'s quick tap: on by default, 200 ms, kept within 50…1000 ms.
+    check("quick tap goes to the last active tab by default", Preferences.quickTapGoesBack)
+    check("quick tap time defaults to 200 ms", Preferences.quickTapMilliseconds == 200)
+    check("quick tap time kept within 50…1000 ms", Preferences.clampQuickTap(10) == 50 && Preferences.clampQuickTap(5000) == 1000
+          && Preferences.clampQuickTap(350) == 350)
+
     // Shortcuts, in the encoding menus match (see CLAUDE.md).
     check("⌘[ goes back", Commands.goBack.defaultShortcut == Shortcut("[", .command))
     check("⌘] goes forward", Commands.goForward.defaultShortcut == Shortcut("]", .command))
