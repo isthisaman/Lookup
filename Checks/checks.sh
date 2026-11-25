@@ -94,6 +94,9 @@ ui() {
   open ${background[@]+"${background[@]}"} -W -n --env HARNESS_OUT="$out" --env HARNESS_QUIET=$QUIET ${envs[@]+"${envs[@]}"} \
        --stdout "$out/log.txt" --stderr "$out/log.txt" -a "$app" ${files[@]+"${files[@]}"} --args -AppleShowScrollBars Always
   kill $poller 2>/dev/null; wait $poller 2>/dev/null
+  # Leave no preferences behind in ~/Library/Preferences (the test app's own, never the owner's Lookup's).
+  defaults delete "local.lookup.test.$id" >/dev/null 2>&1
+  rm -f "${HOME:?}/Library/Preferences/local.lookup.test.${id:?}.plist"
   local result; result=$(grep -E "^RESULT|^ABORT" "$out/log.txt" | tail -1)
   echo "$id: ${result:-no result (see $out/log.txt)}"
   grep -E "^FAIL" "$out/log.txt"
