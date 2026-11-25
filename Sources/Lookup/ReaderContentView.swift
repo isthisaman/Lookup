@@ -24,6 +24,18 @@ final class ReaderContentView: NSView {
         }
     }
 
+    /// The find bar (⌘F) while it's open, over the page's top-right corner and under the ⌘K bar.
+    var findBar: NSView? {
+        didSet {
+            guard findBar !== oldValue else { return }
+            oldValue?.removeFromSuperview()
+            if let findBar {
+                if let overlay { addSubview(findBar, positioned: .below, relativeTo: overlay) } else { addSubview(findBar) }
+            }
+            relayout()
+        }
+    }
+
     /// The PDF shown next to the tab bar (the selected tab's view).
     var pdfView: NSView? {
         didSet {
@@ -417,7 +429,17 @@ final class ReaderContentView: NSView {
             contentsResizeHandle.frame = NSRect(x: edge - 3, y: handleTop, width: 7, height: max(0, bounds.height - handleTop))
         }
 
-        pdfView?.frame = currentPageFrame()
+        let pageFrame = currentPageFrame()
+        pdfView?.frame = pageFrame
+        if let findBar {
+            // Against the window's right edge (where the page always ends once a slide is over), clear of a
+            // legacy scroll bar, so it doesn't drift while a bar slides.
+            let scroller = NSScroller.preferredScrollerStyle == .legacy
+                ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
+            let right = bounds.width - scroller - FindLook.margin
+            let width = max(0, min(FindLook.width, right - pageFrame.minX - FindLook.margin))
+            findBar.frame = NSRect(x: right - width, y: pageFrame.minY + FindLook.margin, width: width, height: FindLook.height)
+        }
         if let overlay {
             overlay.frame = bounds
             overlay.topInset = top

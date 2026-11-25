@@ -13,6 +13,10 @@ final class ReaderTab {
     private(set) lazy var contents = ContentsState(document: document)
     /// When this tab was last used, across all windows (larger = more recent). Orders the ⌘K results.
     var lastUsed: UInt64 = 0
+    /// What the find bar last looked for in this tab; ⌘F brings it back.
+    var findQuery = ""
+    /// Every page's plain text, for the find bar. Read the first time this tab is searched.
+    private(set) lazy var pageText = PageText(url: url, document: document)
 
     var title: String { url.deletingPathExtension().lastPathComponent }
 
@@ -79,6 +83,8 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
     /// The ⌘K search bar (made on first use) and what each of its candidates refers to.
     private var tabSearch: TabSearchView?
     private var searchTargets: [SearchTarget] = []
+    /// The find bar (⌘F), made on first use.
+    private(set) var find: FindController?
 
     /// A search result's destination. Weak, so an open search never keeps a closed tab alive.
     private struct SearchTarget {
@@ -169,6 +175,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         closeTabSearch(restoreFocus: false)   // any tab change ends a search; the new page takes focus below
         selectedIndex = index
         let tab = tabs[index]
+        if find?.tab !== tab { find?.close(restoreFocus: false) }   // the find bar belongs to the tab it searched
         let view = tab.loadView()
         readerView.pdfView = view                   // gives the view its frame
         tab.restorePositionIfNeeded()
@@ -284,6 +291,10 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
             closeTabSearch(restoreFocus: true)      // ⌘W with the search bar open closes only the search bar
             return
         }
+        if find?.isOpen == true {
+            find?.close(restoreFocus: true)         // …and with the find bar open, only the find bar
+            return
+        }
         closeTab(at: selectedIndex)
     }
 
@@ -390,6 +401,60 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         if restoreFocus, let view = selectedTab?.pdfView { window?.makeFirstResponder(view) }
     }
 
+    // MARK: Find in the PDF (⌘F)
+
+    @objc func findInPDF(_ sender: Any?) {
+        guard isKey else { return }
+        openFind(focus: true)
+    }
+
+    /// ⌘G / ⇧⌘G. With the bar closed, the first press opens it on the tab's last query, which already
+    /// picks the first match from the reading position on.
+    @objc func findNextMatch(_ sender: Any?) {
+        guard isKey else { return }
+        stepFind(by: 1)
+    }
+
+    @objc func findPreviousMatch(_ sender: Any?) {
+        guard isKey else { return }
+        stepFind(by: -1)
+    }
+
+    /// ⌘E: searches for the text selected on the page.
+    @objc func findWithSelection(_ sender: Any?) {
+        guard isKey, let text = selectionForFind else { return }
+        selectedTab?.findQuery = text
+        if let find, find.isOpen {
+            find.setQuery(text)
+        } else {
+            openFind(focus: false)
+        }
+    }
+
+    /// Shows the find bar over the selected tab (no key-window check: the checks call this directly).
+    func openFind(focus: Bool) {
+        guard let tab = selectedTab else { return }
+        closeTabSearch(restoreFocus: false)
+        let find = find ?? FindController(host: readerView)
+        self.find = find
+        find.open(tab, focus: focus)
+    }
+
+    private func stepFind(by delta: Int) {
+        guard let tab = selectedTab else { return }
+        if find?.isOpen == true {
+            find?.step(by: delta)
+        } else {
+            openFind(focus: tab.findQuery.isEmpty)
+        }
+    }
+
+    private var selectionForFind: String? {
+        let text = selectedTab?.pdfView?.currentSelection?.string?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let text, !text.isEmpty else { return nil }
+        return text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    }
+
     @objc private func closeTabFromMenu(_ sender: NSMenuItem) {
         closeTab(at: sender.tag)
     }
@@ -421,8 +486,11 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
             return isKey && tabIndex(forNumber: item.tag) != nil
         case #selector(closeOtherTabs(_:)):
             return tabs.count > 1
-        case #selector(searchTabs(_:)):
-            return isKey
+        case #selector(searchTabs(_:)), #selector(findInPDF(_:)), #selector(findNextMatch(_:)),
+             #selector(findPreviousMatch(_:)):
+            return isKey && selectedTab != nil
+        case #selector(findWithSelection(_:)):
+            return isKey && selectionForFind != nil
         default:
             return true
         }
@@ -460,6 +528,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
 
     func windowWillClose(_ notification: Notification) {
         closeTabSearch(restoreFocus: false)
+        find?.close(restoreFocus: false)
         finishRecentSwitch()
         readerView.finishAnimations()   // a running slide would keep the view alive
         saveFrame()

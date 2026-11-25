@@ -35,6 +35,12 @@ enum MainMenu {
         edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        edit.addItem(.separator())
+        let find = submenu("Find", in: edit)
+        add(Commands.find, to: find)
+        add(Commands.findNext, to: find)
+        add(Commands.findPrevious, to: find)
+        add(Commands.findWithSelection, to: find)
 
         let view = submenu("View", in: bar)
         add(Commands.toggleTabPosition, to: view)   // title switches between "…to Top" / "…to Side"

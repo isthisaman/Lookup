@@ -38,7 +38,8 @@ abort and window teardown is delayed, so rerun them rather than trusting those r
 
 Run the quiet suite after changes; extend it when adding features. Each `Checks/<name>/main.swift` is compiled with
 `Sources/Lookup/*.swift` **minus `main.swift`** (it must define `launchStart`). Window-free ones (shortcuts,
-contents-index, search-matcher, search-titles) just run. Test apps (animation, contents, memory, peek, search, tabs) get their
+contents-index, search-matcher, search-titles, find-matcher) just run. Test apps (animation, contents, find, memory, peek,
+search, tabs) get their
 own bundle id `local.lookup.test.<id>` (`build/Lookup.app` shares UserDefaults with the owner's real app) and report
 `PASS` / `FAIL` / `SKIP` lines and a `RESULT` line. Test PDFs come from `Checks/tools` (made on first run). Everything
 generated goes to `Checks/out/`, which git ignores. Screen capture is blocked here.
@@ -142,6 +143,25 @@ overlay `ReaderContentView.overlay`:
 
 **Look.** `Theme` holds fixed dark colors and metrics measured from the owner's reference screenshot (sidebar #252525,
 black page area, #3B3B3B selected row, 28pt rows on a 30pt pitch). Reader windows force `.darkAqua`.
+**Find in the PDF** (⌘F, Find.swift). A small bar (`FindBarView`) over the page's top-right corner, placed by
+`ReaderContentView.findBar` against the window's right edge (so it doesn't drift during slides) and under the ⌘K bar.
+`FindController` (one per window, made on first ⌘F) searches the selected tab; the bar closes when the tab changes, on
+Esc, ⌘W (closes only the bar) and window close, and each tab remembers its query (`ReaderTab.findQuery`).
+- **No PDFKit find:** `findString`/`beginFindString` make the document lay out every page's text and keep it (~300 MB
+  for a 500-page book, until the tab closes). `ReaderTab.pageText` (`PageText`) instead reads each page's `string` once,
+  on a background queue, from a *separate* `PDFDocument` of the same file, reopened every 20 pages (that caps the peak
+  at ~20 MB; one copy for the whole book peaks near 200 MB). Batches of 10 pages reach the main thread in order;
+  `FindMatcher` (pure, window-free) searches them in milliseconds. Matches are `(page, NSRange)` in `PDFPage.string`
+  coordinates, which `page.selection(for:)` maps back exactly.
+- **Matching:** case and accents ignored (`NSString` options); whitespace between query words matches any run of
+  whitespace or none, so phrases broken across lines are found (PDFKit's own find misses those).
+- **Highlights** only for matches on the pages in view (a selection lays out its page's text): rebuilt when the pages
+  in view or the current match change (clip-view bounds observer), or when new matches land on screen.
+  `PDFView.visiblePages` is empty right after a long `go(to:)` and its notice fires then, so the pages in view come
+  from `page(for:nearest:)` at the view's top and bottom edges.
+- A new search makes current the first match on the reading page or later. A match is scrolled to a third of the way
+  down only if it isn't already clear of the bar.
+
 
 **Preferences** (`UserDefaults`): `tabPosition`, `tabsHidden`, `contentsShown`, `showsSidebarAtLeftEdge` (changes
 post `Preferences.didChange`, and every window relayouts), `sidebarWidth`, `contentsWidth`, `tabBarAnimationDuration`

@@ -38,6 +38,20 @@ enum Commands {
         id: "searchTabs", title: "Search Tabs…", settingsTitle: "Search Tabs and Recent PDFs",
         action: #selector(ReaderWindowController.searchTabs(_:)), shortcut: Shortcut("k", .command))
 
+    /// The find bar over the page: search the PDF's text.
+    static let find = Command(
+        id: "find", title: "Find…", settingsTitle: "Find in PDF",
+        action: #selector(ReaderWindowController.findInPDF(_:)), shortcut: Shortcut("f", .command))
+    static let findNext = Command(
+        id: "findNext", title: "Find Next", settingsTitle: "Next Match",
+        action: #selector(ReaderWindowController.findNextMatch(_:)), shortcut: Shortcut("g", .command))
+    static let findPrevious = Command(
+        id: "findPrevious", title: "Find Previous", settingsTitle: "Previous Match",
+        action: #selector(ReaderWindowController.findPreviousMatch(_:)), shortcut: Shortcut("G", [.command, .shift]))
+    static let findWithSelection = Command(
+        id: "findWithSelection", title: "Use Selection for Find", settingsTitle: "Find Selected Text",
+        action: #selector(ReaderWindowController.findWithSelection(_:)), shortcut: Shortcut("e", .command))
+
     /// Tap: previously active tab. Hold the modifier and tap again to go further back.
     static let recentTab = Command(
         id: "recentTab", title: "Switch to Recent Tab", settingsTitle: "Previously Active Tab",
@@ -77,6 +91,7 @@ enum Commands {
     /// Sections shown in Settings, in order.
     static let groups: [(title: String, commands: [Command])] = [
         ("File", [open, closeTab, closeWindow]),
+        ("Find", [find, findNext, findPrevious, findWithSelection]),
         ("Tabs", [searchTabs, recentTab, recentTabReverse, nextTab, previousTab] + goToTab),
         ("View", [toggleTabPosition, toggleTabsHidden, toggleContents]),
     ]

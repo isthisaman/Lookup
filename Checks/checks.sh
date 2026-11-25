@@ -111,6 +111,7 @@ wanted shortcuts && unit shortcuts
 wanted contents-index && unit contents-index "$P/toc"
 wanted search-matcher && unit search-matcher
 wanted search-titles && { mkdir -p "$OUT/search-titles"; unit search-titles "$OUT/search-titles"; }
+wanted find-matcher && unit find-matcher
 
 # Watch which app is in front while the test apps run: in quiet mode it must never be one of them.
 FRONT_LOG=$OUT/front.log; : > "$FRONT_LOG"
@@ -122,6 +123,7 @@ wanted animation && ui animation animation "$P/test-500.pdf"
 wanted contents && ui contents contents "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/toc/toc-big.pdf"
 wanted contents-at-launch && PREFS="contentsShown -bool true" ui contents contents-at-launch \
    "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/toc/toc-big.pdf"
+wanted find && ui find find "$P/toc/toc.pdf" "$P/test-500.pdf"
 wanted peek && ui peek peek "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/toc/toc-big.pdf"
 if wanted memory; then
   mkdir -p "$OUT/memory-pdfs"; for n in book1 book2 book3; do cp "$P/test-500.pdf" "$OUT/memory-pdfs/$n.pdf"; done
