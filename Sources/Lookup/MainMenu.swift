@@ -32,6 +32,8 @@ enum MainMenu {
         let view = submenu("View", in: bar)
         add(Commands.toggleTabPosition, to: view)   // title switches between "…to Top" / "…to Side"
         add(Commands.toggleTabsHidden, to: view)    // title switches between "Hide Sidebar" / "Show Sidebar"
+        view.addItem(.separator())
+        add(Commands.toggleContents, to: view)      // "Show / Hide Table of Contents"
 
         let window = submenu("Window", in: bar)
         window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")

@@ -9,6 +9,8 @@ final class ReaderTab {
     let document: PDFDocument
     private(set) var pdfView: ReaderView?
     private var savedPosition: (destination: PDFDestination, scale: CGFloat?)?
+    /// The table of contents and how the panel left it. Made the first time the panel shows this tab.
+    private(set) lazy var contents = ContentsState(document: document)
 
     var title: String { url.deletingPathExtension().lastPathComponent }
 
@@ -155,6 +157,18 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         window?.representedURL = tab.url
         window?.makeFirstResponder(view)            // so arrow keys / space scroll the page
         reloadTabStrip()
+        updateContentsPanel()
+    }
+
+    /// Points the contents panel at the selected tab. A closed panel stops following the page,
+    /// so it costs nothing while hidden.
+    private func updateContentsPanel() {
+        let panel = readerView.contentsPanel
+        if Preferences.contentsShown, let tab = selectedTab {
+            panel.show(tab.contents, in: tab.pdfView)
+        } else {
+            panel.stopTracking()
+        }
     }
 
     /// Moves `tab` to the front of the recent list and frees page views of tabs not used lately.
@@ -316,6 +330,8 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
 
     private func applyPreferences(animated: Bool = false) {
         readerView.setTabs(position: Preferences.tabPosition, hidden: Preferences.tabsHidden, animated: animated)
+        readerView.setContents(shown: Preferences.contentsShown, animated: animated)
+        updateContentsPanel()
     }
 
     // MARK: Window

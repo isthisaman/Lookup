@@ -7,7 +7,7 @@ enum Preferences {
         case side, top
     }
 
-    /// Posted when `tabPosition` or `tabsHidden` changes.
+    /// Posted when `tabPosition`, `tabsHidden` or `contentsShown` changes.
     static let didChange = Notification.Name("LookupPreferencesDidChange")
 
     private static var defaults: UserDefaults { .standard }
@@ -23,7 +23,13 @@ enum Preferences {
         set { defaults.set(newValue, forKey: "tabsHidden"); changed() }
     }
 
-    /// Seconds the sidebar / tab bar takes to slide in or out when shown or hidden (0 = instant).
+    /// Whether the table of contents panel is open (between the tab sidebar and the page).
+    static var contentsShown: Bool {
+        get { defaults.bool(forKey: "contentsShown") }
+        set { defaults.set(newValue, forKey: "contentsShown"); changed() }
+    }
+
+    /// Seconds the sidebar / tab bar / contents panel take to slide in or out (0 = instant).
     static var tabBarAnimationDuration: Double {
         get { defaults.object(forKey: "tabBarAnimationDuration") as? Double ?? 0.25 }
         set { defaults.set(newValue, forKey: "tabBarAnimationDuration") }
@@ -33,6 +39,12 @@ enum Preferences {
     static var sidebarWidth: Double {
         get { let width = defaults.double(forKey: "sidebarWidth"); return width > 0 ? width : 220 }
         set { defaults.set(newValue, forKey: "sidebarWidth") }
+    }
+
+    /// Width of the table of contents panel, in points.
+    static var contentsWidth: Double {
+        get { let width = defaults.double(forKey: "contentsWidth"); return width > 0 ? width : 260 }
+        set { defaults.set(newValue, forKey: "contentsWidth") }
     }
 
     private static func changed() {

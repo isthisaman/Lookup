@@ -113,6 +113,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         Preferences.tabsHidden.toggle()
     }
 
+    @objc func toggleContents(_ sender: Any?) {
+        Preferences.contentsShown.toggle()
+    }
+
     /// ⌘W in a window without tabs (e.g. Settings) closes that window.
     /// Reader windows handle `closeTab(_:)` themselves before it gets here.
     @objc func closeTab(_ sender: Any?) {
@@ -127,6 +131,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(toggleTabsHidden(_:)):
             let bar = Preferences.tabPosition == .side ? "Sidebar" : "Tab Bar"
             item.title = (Preferences.tabsHidden ? "Show " : "Hide ") + bar
+        case #selector(toggleContents(_:)):
+            item.title = (Preferences.contentsShown ? "Hide" : "Show") + " Table of Contents"
         case #selector(closeTab(_:)):
             return NSApp.keyWindow != nil
         default:

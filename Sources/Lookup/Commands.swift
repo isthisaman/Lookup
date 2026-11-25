@@ -65,12 +65,15 @@ enum Commands {
     static let toggleTabsHidden = Command(
         id: "toggleTabsHidden", title: "Hide Sidebar", settingsTitle: "Show or Hide Sidebar",
         action: #selector(AppDelegate.toggleTabsHidden(_:)), shortcut: Shortcut("s", [.command, .control]))
+    static let toggleContents = Command(
+        id: "toggleContents", title: "Show Table of Contents", settingsTitle: "Show or Hide Table of Contents",
+        action: #selector(AppDelegate.toggleContents(_:)), shortcut: Shortcut("c", [.command, .control]))
 
     /// Sections shown in Settings, in order.
     static let groups: [(title: String, commands: [Command])] = [
         ("File", [open, closeTab, closeWindow]),
         ("Tabs", [recentTab, recentTabReverse, nextTab, previousTab] + goToTab),
-        ("View", [toggleTabPosition, toggleTabsHidden]),
+        ("View", [toggleTabPosition, toggleTabsHidden, toggleContents]),
     ]
 
     static let all: [Command] = groups.flatMap(\.commands)

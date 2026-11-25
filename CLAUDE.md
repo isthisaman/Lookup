@@ -17,8 +17,10 @@ swift build -c release   # compile check (Swift 6 language mode; fix all warning
 ./build.sh               # build + bundle into build/Lookup.app (Info.plist from Resources/, ad-hoc signed)
 ./build.sh open          # same, then launch
 open -a "$PWD/build/Lookup.app" file.pdf          # open -a needs an absolute app path
-LOOKUP_TIMING=1 build/Lookup.app/Contents/MacOS/Lookup file.pdf   # prints ms to first window, and frames/cost of each tab-bar slide
+open -n --env LOOKUP_TIMING=1 --stdout /tmp/t.txt -a "$PWD/build/Lookup.app" file.pdf   # ms to first window, frames/cost of each bar slide
 ```
+
+Running the binary directly with a file argument no longer opens the file on this macOS; go through `open` as above.
 
 The `ld: warning: search path ... not found` lines come from the missing Xcode test libraries and are harmless.
 For memory, use `footprint <pid>` (phys_footprint); RSS overstates it.
@@ -31,13 +33,17 @@ The approach that works: compile `Sources/Lookup/*.swift` **minus `main.swift`**
 `open -W -n --stdout log ... --args -AppleShowScrollBars Always`, and have the driver:
 - send keys as CGEvent-derived NSEvents via `NSApp.postEvent` (needed so `NSApp.currentEvent` is right for ⌃⇥ hold
   logic); simulate releasing modifiers with a `.flagsChanged` event that has no flags;
-- wait until `NSApp.isActive && keyWindow != nil` first. Key events go nowhere while another app has focus, so the
-  owner using the Mac makes key-driven checks flaky. Treat focus loss as "skipped", not as a failure;
+- wait until `NSApp.isActive && keyWindow != nil` first. Key events, and posted mouse events too, go nowhere while
+  another app has focus, so the owner using the Mac makes such checks flaky. Treat focus loss as "skipped", not as a
+  failure. A covered window (`occlusionState` without `.visible`) gets no slide animations and its teardown after
+  close is delayed, so skip those checks as well;
 - snapshot views with `cacheDisplay`. PDFKit page content doesn't render this way, and dark-mode labels come out
   white on transparent, so force `.aqua` on windows you want to inspect.
 
 Avoid dead keys (⌥\`, ⌥E, ⌥N…) in tests. Logic that needs no key focus (Shortcut parsing, `Commands`, view
 construction) can be checked window-free the same way: compile the sources with a small `main.swift` and run it directly.
+For PDFs with a table of contents, write the file by hand (catalog `/Outlines` + items with `/Dest`): PDFKit's
+`write(to:)` silently drops an outline set through `outlineRoot` here.
 
 ## Architecture
 
@@ -53,21 +59,37 @@ construction) can be checked window-free the same way: compile the sources with 
   or when invoked without a held modifier (menu click).
 
 **Layout** is manual frame layout (`resizeSubviews` / `relayout()`), not Auto Layout (the Settings window is the
-exception). `ReaderContentView` places the tab bar (side / top / hidden) and the selected PDF. The window uses
+exception). `ReaderContentView` places, left to right, the tab sidebar, the contents panel and the selected PDF (the
+owner wants this order; with the sidebar hidden the panel sits at the window's left edge, and with tabs on top it sits
+below the bar). The panel is layered under the sidebar and slides out from under its edge. The window uses
 `.fullSizeContentView` with a transparent, hidden titlebar, so layout offsets by the titlebar height
 (`bounds.height - window.contentLayoutRect.height`, which is 0 in full screen; relayout on full-screen enter/exit).
-Hiding/showing the bar animates a `reveal` value (0…1) from a `CADisplayLink`. Each frame re-runs the same
-`relayout()`, and the duration comes from `Preferences.tabBarAnimationDuration` (0 = instant; Reduce Motion and
-occluded windows also skip it). During a slide the PDF view takes its final size once and then only moves. The owner
-asked for this: resizing it every frame makes PDFKit re-render the page. Position changes (side ↔ top) never animate.
+Hiding/showing either bar animates its reveal value (`tabsReveal` / `contentsReveal`, 0…1) from one shared
+`CADisplayLink` (`slides`). Each frame re-runs the same `relayout()`, and the duration comes from
+`Preferences.tabBarAnimationDuration` (0 = instant; Reduce Motion and occluded windows also skip it). During a slide
+the PDF view takes its final size once and then only moves, its left edge stuck to the moving bar (the panel rides
+along with the sidebar's edge the same way). The owner asked for
+this: resizing it every frame makes PDFKit re-render the page. Position changes (side ↔ top) never animate. Width
+clamps keep at least 200pt for the page.
 `TabStripView` is a single view with vertical/horizontal orientation. Rows are sized from `bounds` and the scroller is
 forced to overlay, because legacy scroll bars otherwise crush the 36pt top bar.
+
+**Table of contents** (ContentsPanel.swift). The PDF's outline in an `NSOutlineView` whose items are the
+`PDFOutline` objects themselves (PDFKit keeps them identical across calls). Each tab has a lazy `ContentsState`
+(outline root, expanded items, scroll offset, `ContentsIndex` of entries sorted by page/top for "which chapter is on
+screen"); the panel saves into it when switching tabs. While open, the panel observes the selected `PDFView`'s
+clip-view bounds and page changes; the reading position is a line 15% below the top of the view (the bottom edge
+once scrolled to the very end). A clicked entry stays highlighted until scrolling reaches a different entry. Closed,
+it observes nothing. Launch cost is kept off the first frame: a new window fills the list, and long outlines build
+their index, from a zero-delay timer, which fires after the window has drawn (`DispatchQueue.main.async` would run
+before it). Making ~26 rows costs ~10 ms, which is why. Rows mimic the tab list (`frameOfCell` / `frameOfOutlineCell`
+inset by 10pt, rounded selection). The list refuses first responder so keys keep scrolling the page.
 
 **Look.** `Theme` holds fixed dark colors and metrics measured from the owner's reference screenshot (sidebar #252525,
 black page area, #3B3B3B selected row, 28pt rows on a 30pt pitch). Reader windows force `.darkAqua`.
 
-**Preferences** (`UserDefaults`): `tabPosition`, `tabsHidden` (changes post `Preferences.didChange`, and every
-window relayouts), `sidebarWidth`, `tabBarAnimationDuration`.
+**Preferences** (`UserDefaults`): `tabPosition`, `tabsHidden`, `contentsShown` (changes post `Preferences.didChange`,
+and every window relayouts), `sidebarWidth`, `contentsWidth`, `tabBarAnimationDuration` (used by both bars).
 
 **Commands and shortcuts** — the single source of truth is `Commands` (Commands.swift):
 - `MainMenu.add(_:to:)` creates a menu item for a `Command` and registers it with `ShortcutStore`, which applies the
@@ -82,7 +104,8 @@ window relayouts), `sidebarWidth`, `tabBarAnimationDuration`.
   Non-Latin layouts are mapped to the Latin key via `UCKeyTranslate`. Tab without ⌘/⌃ is rejected because focus
   navigation consumes it before menus. Other ⌥-only shortcuts do work.
 
-**Action routing.** Menu actions are nil-targeted. App-wide actions (open, settings, tab position, hide sidebar) live
+**Action routing.** Menu actions are nil-targeted. App-wide actions (open, settings, tab position, hide sidebar,
+table of contents) live
 on `AppDelegate`; tab actions live on `ReaderWindowController` and guard `isKey`. A panel like About is key but not
 main, and AppKit would otherwise route ⌘W/⌘1 to the reader behind it. `AppDelegate.closeTab(_:)` is the ⌘W fallback
 that closes non-reader windows such as Settings.
