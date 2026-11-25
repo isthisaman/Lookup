@@ -196,7 +196,7 @@ private enum Look {
 
     // Glow around the search field
     static let glowColor = NSColor.white
-    static let glowOpacity: Float = 0.3         // strength: 0 = none, 1 = bright
+    static let glowOpacity: CGFloat = 0.1       // strength: 0 = none, 1 = bright
     static let glowRadius: CGFloat = 14          // how far it spreads, in points
 
     // Size
@@ -270,11 +270,16 @@ final class TabSearchView: NSView, NSTextFieldDelegate, NSTableViewDataSource, N
         addSubview(dim)
 
         configurePanel(fieldPanel)
-        // The soft glow around the search field.
-        fieldPanel.layer?.shadowColor = Look.glowColor.cgColor
-        fieldPanel.layer?.shadowOpacity = Look.glowOpacity
-        fieldPanel.layer?.shadowRadius = Look.glowRadius
-        fieldPanel.layer?.shadowOffset = .zero
+        // The soft glow around the search field. It goes through the view's `shadow`: AppKit manages the
+        // layer of a layer-backed view and keeps its shadow opacity at 0 unless the view has a shadow, so
+        // setting the layer's shadow directly draws nothing. The glow lies outside the panel, so the panel
+        // mustn't clip to its bounds either.
+        let glow = NSShadow()
+        glow.shadowColor = Look.glowColor.withAlphaComponent(Look.glowOpacity)
+        glow.shadowBlurRadius = Look.glowRadius
+        glow.shadowOffset = .zero
+        fieldPanel.shadow = glow
+        fieldPanel.clipsToBounds = false
         addSubview(fieldPanel)
 
         magnifier.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)

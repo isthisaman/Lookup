@@ -105,6 +105,35 @@ MainActor.assumeIsolated {
     let hidden = make(NSSize(width: 1000, height: 800), 3)
     hidden.reset()
     check("reset drops the results", hidden.results.isEmpty)
+
+    // The glow around the field, as drawn: render the overlay (in a window that is never shown) over a white
+    // page and compare the brightness just below the field with the same height far to the left. A shadow
+    // set straight on the panel's layer drew nothing: AppKit kept its opacity at 0, and the panel clipped it.
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 700), styleMask: [.titled],
+                          backing: .buffered, defer: false)
+    let root = ReaderContentView()
+    window.contentView = root
+    let glowing = make(NSSize(width: 900, height: 700), 3)
+    root.overlay = glowing
+    window.displayIfNeeded()
+    CATransaction.flush()
+    let size = glowing.bounds.size
+    if let layer = glowing.layer,
+       let ctx = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0,
+                           space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
+        ctx.setFillColor(NSColor(white: 0.9, alpha: 1).cgColor)
+        ctx.fill(CGRect(origin: .zero, size: size))
+        layer.render(in: ctx)
+        let rep = NSBitmapImageRep(cgImage: ctx.makeImage()!)
+        func gray(_ x: CGFloat, _ y: CGFloat) -> Int {   // y from the top, like the flipped overlay
+            Int((rep.colorAt(x: Int(x), y: Int(y))?.usingColorSpace(.sRGB)?.redComponent ?? -1) * 255)
+        }
+        let field = panels(glowing).field
+        let near = gray(field.midX, field.maxY + 3), beside = gray(20, field.maxY + 3)
+        check("the field has a visible glow", near >= beside + 15, "brightness \(near) below the field, \(beside) away from it")
+    } else {
+        check("the field has a visible glow", false, "overlay has no layer to render")
+    }
 }
 
 print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")

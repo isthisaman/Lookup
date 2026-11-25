@@ -131,8 +131,10 @@ bumped in `markRecent` and when a window resigns key; the current tab comes last
 time so the bold ranges map back to the original UTF-16 (é, decomposed accents, ß→ss). `TabSearchView` is the
 overlay `ReaderContentView.overlay`:
 - **Look:** a `.withinWindow` `NSVisualEffectView` at 0.7 alpha plus a 30% black dim (50% dim only with Reduce
-  Transparency). The field panel has a white layer-shadow glow. The panels are siblings of the effect view, so its
-  vibrancy doesn't wash out the text. Every tunable value (blur, dim, glow, width, vertical position, font and
+  Transparency). The field panel has a white glow, set through `NSView.shadow` with `clipsToBounds = false`: on a
+  layer-backed view AppKit keeps the layer's `shadowOpacity` at 0 unless the view has a `shadow`, so a shadow set
+  straight on the layer draws nothing (it never showed until this was found). `search-matcher` renders the overlay
+  and checks the glow pixels. The panels are siblings of the effect view, so its vibrancy doesn't wash out the text. Every tunable value (blur, dim, glow, width, vertical position, font and
   icon sizes, rows) is in the file-level `Look` enum in TabSearch.swift; keep new ones there.
 - **Keys:** the field keeps focus (the table refuses first responder). `control(_:textView:doCommandBy:)` maps
   ↑↓/⌃P⌃N/⇥/page keys, Return and Esc, and does nothing while text is being composed (`hasMarkedText`).
@@ -141,8 +143,6 @@ overlay `ReaderContentView.overlay`:
 - **Edit menu:** it now has Undo/Redo/Cut/Paste so ⌘Z/⌘X/⌘V work in the field.
 - **Testing:** blur and PDF pages don't show in `cacheDisplay`.
 
-**Look.** `Theme` holds fixed dark colors and metrics measured from the owner's reference screenshot (sidebar #252525,
-black page area, #3B3B3B selected row, 28pt rows on a 30pt pitch). Reader windows force `.darkAqua`.
 **Find in the PDF** (⌘F, Find.swift). A small bar (`FindBarView`) over the page's top-right corner, placed by
 `ReaderContentView.findBar` against the window's right edge (so it doesn't drift during slides) and under the ⌘K bar.
 `FindController` (one per window, made on first ⌘F) searches the selected tab; the bar closes when the tab changes, on
@@ -162,6 +162,8 @@ Esc, ⌘W (closes only the bar) and window close, and each tab remembers its que
 - A new search makes current the first match on the reading page or later. A match is scrolled to a third of the way
   down only if it isn't already clear of the bar.
 
+**Look.** `Theme` holds fixed dark colors and metrics measured from the owner's reference screenshot (sidebar #252525,
+black page area, #3B3B3B selected row, 28pt rows on a 30pt pitch). Reader windows force `.darkAqua`.
 
 **Preferences** (`UserDefaults`): `tabPosition`, `tabsHidden`, `contentsShown`, `showsSidebarAtLeftEdge` (changes
 post `Preferences.didChange`, and every window relayouts), `sidebarWidth`, `contentsWidth`, `tabBarAnimationDuration`
