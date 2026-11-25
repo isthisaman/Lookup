@@ -34,7 +34,7 @@ Checks/checks.sh focus    # also the keyboard/mouse checks — they take focus, 
 
 Run the quiet suite after changes; extend it when adding features. Each `Checks/<name>/main.swift` is compiled with
 `Sources/Lookup/*.swift` **minus `main.swift`** (it must define `launchStart`). Window-free ones (shortcuts,
-contents-index, search-matcher, search-titles) just run. Test apps (animation, contents, peek, search, tabs) get their
+contents-index, search-matcher, search-titles) just run. Test apps (animation, contents, memory, peek, search, tabs) get their
 own bundle id `local.lookup.test.<id>` (`build/Lookup.app` shares UserDefaults with the owner's real app) and report
 `PASS` / `FAIL` / `SKIP` lines and a `RESULT` line. Test PDFs come from `Checks/tools` (made on first run). Everything
 generated goes to `Checks/out/`, which git ignores. Screen capture is blocked here.
@@ -70,9 +70,12 @@ parsing, `Commands`, matchers, view construction and layout). PDFs with a table 
 `tabbingMode = .disallowed`). `ReaderWindowController` owns `tabs: [ReaderTab]`, `selectedIndex`, and an MRU list
 `recentTabs`. It is the window delegate, so its `@objc` actions are found through the responder chain.
 - `selectTab(at:)` = `show(_:)` + mark most-recent. `show` alone is used while walking recent tabs.
-- Only the `loadedTabLimit` (3) most recently used tabs keep a `PDFView`, because each one holds ~35–50 MB of rendered
-  tiles. Others `unloadView()` (saving the `PDFDestination` and scale) and `loadView()` + `restorePositionIfNeeded()`
-  on return. `ReaderTab.pdfView` is therefore optional.
+- Only the `loadedTabLimit` (5, the owner's choice) most recently used tabs keep a `PDFView`, because each one holds
+  ~35–50 MB of rendered tiles. Others `unloadView()` (saving the `PDFDestination` and scale) and `loadView()` +
+  `restorePositionIfNeeded()` on return. `ReaderTab.pdfView` is therefore optional.
+- Closing tabs (`closeTab(at:)`, Close Other Tabs, closing the window) must call `unloadView()` too. AppKit/PDFKit keep
+  a closed tab's `PDFView` alive, and with its document still set it holds its pages until Lookup quits.
+  `Checks/memory` measures this.
 - ⌃⇥ "recent tab": the first keyDown starts a walk and installs a local `.flagsChanged` monitor. The walk commits when
   the hold modifiers (⌘/⌃/⌥ of the current recentTab shortcuts) are released, or on mouse down, resign key, close,
   or when invoked without a held modifier (menu click).

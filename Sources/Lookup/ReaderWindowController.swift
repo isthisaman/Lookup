@@ -72,7 +72,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
     private var recentSwitch: (order: [ReaderTab], position: Int)?
     private var recentSwitchMonitor: Any?
     /// How many recently used tabs keep their page view loaded (instant switching).
-    private static let loadedTabLimit = 3
+    private static let loadedTabLimit = 5
     /// Counts tab uses across all windows, for `ReaderTab.lastUsed`.
     private static var useCount: UInt64 = 0
 
@@ -150,6 +150,9 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         finishRecentSwitch()
         let closed = tabs.remove(at: index)
         recentTabs.removeAll { $0 === closed }
+        // Free its rendered pages now: a closed tab's page view is kept alive a while by AppKit/PDFKit,
+        // and with its document it would hold ~35–50 MB until Lookup quits.
+        closed.unloadView()
         guard !tabs.isEmpty else {
             selectedIndex = -1
             readerView.pdfView = nil
@@ -395,6 +398,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         guard tabs.indices.contains(sender.tag) else { return }
         finishRecentSwitch()
         let kept = tabs[sender.tag]
+        for tab in tabs where tab !== kept { tab.unloadView() }   // free their pages, as closeTab(at:) does
         tabs = [kept]
         recentTabs = [kept]
         selectTab(at: 0)
@@ -459,6 +463,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         finishRecentSwitch()
         readerView.finishAnimations()   // a running slide would keep the view alive
         saveFrame()
+        tabs.forEach { $0.unloadView() } // free every tab's pages, as closeTab(at:) does
         onClose?()
     }
 

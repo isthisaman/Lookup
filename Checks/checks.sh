@@ -108,6 +108,9 @@ ui animation animation "$P/test-500.pdf"
 ui contents contents "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/toc/toc-big.pdf"
 PREFS="contentsShown -bool true" ui contents contents-at-launch "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/toc/toc-big.pdf"
 ui peek peek "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/toc/toc-big.pdf"
+mkdir -p "$OUT/memory-pdfs"; for n in book1 book2 book3; do cp "$P/test-500.pdf" "$OUT/memory-pdfs/$n.pdf"; done
+ui memory memory "$P/d.pdf" "$P/e.pdf" "$P/f.pdf" "$P/g.pdf" "$P/h.pdf" \
+   "$OUT/memory-pdfs/book1.pdf" "$OUT/memory-pdfs/book2.pdf" "$OUT/memory-pdfs/book3.pdf"
 if [ $QUIET = 1 ]; then
   needs_focus search
   needs_focus tabs

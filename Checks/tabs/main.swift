@@ -267,21 +267,21 @@ final class Harness {
         check("sidebar scroller stays overlay with legacy preference", sideScroll?.scrollerStyle == .overlay)
         snapshot(reader?.window?.contentView, "6-side-8tabs")
 
-        // Only the 3 most recently used tabs keep a page view; others come back at the same page.
+        // Only the 5 most recently used tabs keep a page view; others come back at the same page.
         let loaded = reader?.tabs.filter { $0.pdfView != nil }.count ?? 0
-        check("at most 3 tabs keep a loaded page view", loaded <= 3, "\(loaded) of \(titles.count)")
+        check("at most 5 tabs keep a loaded page view", loaded <= 5, "\(loaded) of \(titles.count)")
         reader?.selectTab(at: 0)
         await pause(250)
         if let view = reader?.selectedTab?.pdfView, let page = view.document?.page(at: 3) { view.go(to: page) }
         await pause(250)
-        for i in [3, 4, 5] { reader?.selectTab(at: i); await pause(150) }
-        check("first tab unloaded after 3 others were used", reader?.tabs[0].pdfView == nil)
+        for i in [1, 2, 3, 4, 5] { reader?.selectTab(at: i); await pause(150) }
+        check("first tab unloaded after 5 others were used", reader?.tabs[0].pdfView == nil)
         reader?.selectTab(at: 0)
         await pause(250)
         let pageIndex = reader?.selectedTab?.pdfView.flatMap { v in v.currentPage.flatMap { v.document?.index(for: $0) } } ?? -1
         check("reloaded tab returns to the same page (4)", pageIndex == 3, "page \(pageIndex + 1)")
         for i in 0..<titles.count { reader?.selectTab(at: i); await pause(400) }
-        print("MEM after showing all \(titles.count) tabs (3 kept loaded): \(await memory(1))")
+        print("MEM after showing all \(titles.count) tabs (5 kept loaded): \(await memory(1))")
         for tab in reader?.tabs ?? [] where tab !== reader?.selectedTab { tab.unloadView() }
         await pause(1500)
         print("MEM after unloading every other tab's view: \(await memory(2))")
