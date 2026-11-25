@@ -38,8 +38,8 @@ abort and window teardown is delayed, so rerun them rather than trusting those r
 
 Run the quiet suite after changes; extend it when adding features. Each `Checks/<name>/main.swift` is compiled with
 `Sources/Lookup/*.swift` **minus `main.swift`** (it must define `launchStart`). Window-free ones (shortcuts,
-contents-index, search-matcher, search-titles, find-matcher, navigation, split-layout) just run. Test apps (animation,
-contents, find, history, memory, peek, search, split, tabs) get their
+contents-index, search-matcher, search-titles, find-matcher, navigation, split-layout, page-numbers) just run. Test apps
+(animation, contents, find, history, memory, pagebox, peek, search, split, tabs) get their
 own bundle id `local.lookup.test.<id>` (`build/Lookup.app` shares UserDefaults with the owner's real app) and report
 `PASS` / `FAIL` / `SKIP` lines and a `RESULT` line. Test PDFs come from `Checks/tools` (made on first run). Everything
 generated goes to `Checks/out/`, which git ignores. Screen capture is blocked here.
@@ -187,6 +187,24 @@ unloaded position as one.
 - **Quit warning** (`Preferences.warnsBeforeQuitting`, default on, checkbox in Settings): only when the quit isn't an
   Apple event, i.e. ⌘Q / the menu. Dock quit, `osascript … quit`, log out and shut down never ask. The alert's
   "Don't ask again" turns the setting off.
+
+**Page box** (PageBox.swift, `ReaderView` "Page box"). "10 / 120" at the bottom right of each page view (each half of
+a split has its own), with the find bar's height, colour, border and shadow. It's a subview of the `PDFView` kept on
+top of PDFKit's own views (`didAddSubview`), faded out (alpha 0, `hitTest` → nil) when not shown, but its tracking
+area still works, so resting the pointer there shows it.
+- **When it shows:** the clip view's bounds observer counts only real movement (scrolling, jumps): not a page's first
+  layout, not sub-point nudges (PDFKit moves the origin by ~1e-9 when a view goes back on screen), and not the 0.3 s
+  after the view's size or zoom changes (PDFKit re-fits the page in several steps after a resize or split). It fades
+  1.2 s after movement stops, 0.6 s after the pointer leaves; it stays while hovered or while typing.
+- **Printed page numbers:** `PDFPage.label` (PDFKit returns "N" for files without labels). `PageNumbers.text` shows
+  the label, plus "· file page / count" when they differ; `PageNumbers.page(for:)` takes a typed label first
+  (case-insensitive, nearest to the current page if repeated), else a plain number as the file's page.
+- **Typing:** click the number or ⌥⌘G (`goToPageNumber:` → `beginPageEntry`); Return → `goToTypedPage` (a bad page
+  beeps and stays open), wrapped in `recordingJump`, so ⌘[ undoes it; Esc / clicking away cancels. ⌘G stays Find Next.
+- Scrolling over the box (and over the find bar) is forwarded to the PDFView's inner scroll view: `PDFView` itself
+  never handles `scrollWheel:`. `ReaderView.mouseMoved` leaves the pointer to the box while over it.
+- `Checks/out/pdfs/labels.pdf` (i–iv, then 1…) comes from `make_toc_pdf.py … labels`, outside `pdfs/toc/` (the
+  contents-index check reads every PDF there).
 
 **Split view** (Split.swift, ReaderWindowController "Split view"). Two tabs of one window at once, side by side or
 stacked (`Preferences.splitStacked`, ⌃⌘\; divider ratio `Preferences.splitRatio`). The half the reader is in shows

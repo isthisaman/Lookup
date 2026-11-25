@@ -54,6 +54,11 @@ enum Commands {
         id: "goForward", title: "Forward",
         action: #selector(ReaderWindowController.goForwardInPDF(_:)), shortcut: Shortcut("]", .command))
 
+    /// Type a page number to go to (the page box at the bottom right). ⌘G stays Find Next.
+    static let goToPage = Command(
+        id: "goToPage", title: "Go to Page…",
+        action: #selector(ReaderWindowController.goToPageNumber(_:)), shortcut: Shortcut("g", [.command, .option]))
+
     /// The find bar over the page: search the PDF's text.
     static let find = Command(
         id: "find", title: "Find…", settingsTitle: "Find in PDF",
@@ -125,7 +130,7 @@ enum Commands {
     /// Sections shown in Settings, in order.
     static let groups: [(title: String, commands: [Command])] = [
         ("File", [open, reopenClosedTab, restoreSession, closeTab, closeWindow]),
-        ("Go", [goBack, goForward]),
+        ("Go", [goBack, goForward, goToPage]),
         ("Find", [find, findNext, findPrevious, findWithSelection]),
         ("Tabs", [searchTabs, recentTab, recentTabReverse, nextTab, previousTab] + goToTab),
         ("View", [toggleTabPosition, toggleTabsHidden, toggleContents]),

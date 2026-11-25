@@ -316,7 +316,12 @@ final class FindBarView: NSView {
     override func cursorUpdate(with event: NSEvent) { NSCursor.arrow.set() }
     override func mouseDown(with event: NSEvent) {}   // a click on the bar doesn't reach the page
     override func scrollWheel(with event: NSEvent) {
-        if let pageView { pageView.scrollWheel(with: event) } else { super.scrollWheel(with: event) }
+        // The page's own scroll view (a PDFView keeps it inside and never handles scrolling itself).
+        if let scroller = (pageView as? PDFView)?.documentView?.enclosingScrollView {
+            scroller.scrollWheel(with: event)
+        } else {
+            super.scrollWheel(with: event)
+        }
     }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }

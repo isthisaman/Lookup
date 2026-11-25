@@ -1,7 +1,9 @@
 # Writes a plain PDF (Helvetica text) with an outline, by hand.
-# Usage: python3 make_toc_pdf.py out.pdf pages [big]
+# Usage: python3 make_toc_pdf.py out.pdf pages [big] [labels]
+#   big: a long outline (a chapter per page, 50 sections each)
+#   labels: printed page numbers like a book: the first 4 pages are i–iv, then 1, 2, 3…
 import sys
-out, pages = sys.argv[1], int(sys.argv[2]); big = len(sys.argv) > 3
+out, pages = sys.argv[1], int(sys.argv[2]); big = "big" in sys.argv[3:]; labels = "labels" in sys.argv[3:]
 objs = {}   # num -> bytes
 def setobj(n, s): objs[n] = s if isinstance(s, bytes) else s.encode('latin-1')
 def esc(t): return t.replace('\\', '\\\\').replace('(', '\\(').replace(')', '\\)')
@@ -61,7 +63,8 @@ def emit(nodes, parent):
         emit(kids, num)
 emit(tree, OUTROOT)
 setobj(OUTROOT, f"<< /Type /Outlines /First {tree[0][5]} 0 R /Last {tree[-1][5]} 0 R /Count {visible_count(tree)} >>")
-setobj(1, f"<< /Type /Catalog /Pages 2 0 R /Outlines {OUTROOT} 0 R /PageMode /UseOutlines >>")
+page_labels = " /PageLabels << /Nums [0 << /S /r >> 4 << /S /D >>] >>" if labels else ""
+setobj(1, f"<< /Type /Catalog /Pages 2 0 R /Outlines {OUTROOT} 0 R /PageMode /UseOutlines{page_labels} >>")
 
 data = bytearray(b"%PDF-1.4\n")
 offsets = {}

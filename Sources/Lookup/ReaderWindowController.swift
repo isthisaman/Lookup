@@ -685,6 +685,12 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         navigate(back: false)
     }
 
+    /// ⌥⌘G: type a page number to go to (in the half you're in).
+    @objc func goToPageNumber(_ sender: Any?) {
+        guard isKey else { return }
+        selectedTab?.pdfView?.beginPageEntry()
+    }
+
     /// Goes back to where the selected tab was before its last jump, or forward again (no key-window
     /// check: the checks call this directly).
     func navigate(back: Bool) {
@@ -741,6 +747,8 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
             return isKey && selectedTab != nil
         case #selector(switchSplitHalf(_:)), #selector(swapSplitHalves(_:)):
             return isKey && splitPartner != nil
+        case #selector(goToPageNumber(_:)):
+            return isKey && selectedTab?.pdfView != nil
         case #selector(goBackInPDF(_:)):
             return isKey && selectedTab?.history.canGoBack == true
         case #selector(goForwardInPDF(_:)):

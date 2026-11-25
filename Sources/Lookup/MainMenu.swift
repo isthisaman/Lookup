@@ -59,6 +59,8 @@ enum MainMenu {
         let go = submenu("Go", in: bar)
         add(Commands.goBack, to: go)
         add(Commands.goForward, to: go)
+        go.addItem(.separator())
+        add(Commands.goToPage, to: go)
 
         let window = submenu("Window", in: bar)
         window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")

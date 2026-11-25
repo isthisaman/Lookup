@@ -761,15 +761,193 @@ final class ReaderView: PDFView {
     }
 
     // PDFKit sets its own pointer (arrow, text I-beam, hand) on every mouse move over the page. Where a resize
-    // strip lies over the page's edge, show the strip's pointer instead, so the whole strip shows it.
+    // strip lies over the page's edge, show the strip's pointer instead, so the whole strip shows it; over the
+    // page box, leave the pointer to the box.
     override func mouseMoved(with event: NSEvent) {
         if let cursor = resizeCursor(for: event) { cursor.set(); return }
+        if isOverPageBox(event) { return }
         super.mouseMoved(with: event)
     }
 
     override func cursorUpdate(with event: NSEvent) {
         if let cursor = resizeCursor(for: event) { cursor.set(); return }
+        if isOverPageBox(event) { return }
         super.cursorUpdate(with: event)
+    }
+
+    private func isOverPageBox(_ event: NSEvent) -> Bool {
+        pageBox.isShown && pageBox.frame.contains(convert(event.locationInWindow, from: nil))
+    }
+
+    // MARK: Page box ("10 / 120" at the bottom right; see PageBox.swift)
+
+    let pageBox = PageBoxView()
+    private var pageBoxHovered = false
+    private var watchedClip: NSClipView?
+    private var lastScrollOrigin: NSPoint?
+    /// The page area's size and the zoom at the last notice. When either changes (the view was resized for a
+    /// split, the window, a sidebar; or zoomed), PDFKit re-fits the page over several steps, and that isn't
+    /// the reader scrolling: movement until `refitUntil` doesn't show the box.
+    private var lastClipSize: NSSize?
+    private var lastScale: CGFloat?
+    private var refitUntil: CFTimeInterval = 0
+    /// How long the box stays after the page stops moving, and after the pointer leaves it.
+    private static let pageBoxLinger: TimeInterval = 1.2
+    private static let pageBoxHoverLinger: TimeInterval = 0.6
+
+    override var document: PDFDocument? {
+        didSet {
+            lastScrollOrigin = nil
+            lastClipSize = nil
+            lastScale = nil
+            watchScrolling()
+            refreshPageBox()
+        }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        watchScrolling()
+        refreshPageBox()
+    }
+
+    /// PDFKit adds its own views; keep the box on top of them.
+    override func didAddSubview(_ subview: NSView) {
+        super.didAddSubview(subview)
+        if subview !== pageBox, pageBox.superview === self { addSubview(pageBox) }
+    }
+
+    override func resizeSubviews(withOldSize oldSize: NSSize) {
+        super.resizeSubviews(withOldSize: oldSize)
+        placePageBox()
+    }
+
+    private func setUpPageBox() {
+        pageBox.onCommit = { [weak self] text in self?.goToTypedPage(text) }
+        pageBox.onCancel = { [weak self] in self?.finishPageEntry() }
+        pageBox.onHover = { [weak self] inside in self?.pageBoxHoverChanged(inside) }
+        pageBox.onBeginEditing = { [weak self] in
+            self?.showPageBox(linger: nil)
+            self?.placePageBox()
+        }
+        addSubview(pageBox)
+    }
+
+    /// Bottom right, clear of a legacy scroll bar, like the find bar at the top right.
+    private func placePageBox() {
+        let scroller = NSScroller.preferredScrollerStyle == .legacy
+            ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
+        let width = min(pageBox.fittingWidth, max(0, bounds.width - 2 * FindLook.margin))
+        let height = FindLook.height
+        let x = bounds.maxX - scroller - FindLook.margin - width
+        let y = isFlipped ? bounds.maxY - FindLook.margin - height : bounds.minY + FindLook.margin
+        pageBox.frame = NSRect(x: x.rounded(), y: y.rounded(), width: width, height: height)
+    }
+
+    private func watchScrolling() {
+        guard let clip = documentView?.enclosingScrollView?.contentView, clip !== watchedClip else { return }
+        if let watchedClip {
+            NotificationCenter.default.removeObserver(self, name: NSView.boundsDidChangeNotification, object: watchedClip)
+        }
+        watchedClip = clip
+        clip.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(pageScrolled(_:)),
+                                               name: NSView.boundsDidChangeNotification, object: clip)
+    }
+
+    /// The page moved: show the box with the page now on screen. Only scrolling and jumps count: not the
+    /// first layout of a newly shown page, not PDFKit re-fitting the page after a resize or zoom, and not the
+    /// sub-point nudges PDFKit makes when a view goes back on screen.
+    @objc private func pageScrolled(_ notification: Notification) {
+        guard let clip = watchedClip else { return }
+        let origin = clip.bounds.origin, size = clip.frame.size, scale = scaleFactor
+        let now = CACurrentMediaTime()
+        if let lastClipSize, let lastScale, lastClipSize != size || lastScale != scale { refitUntil = now + 0.3 }
+        let last = lastScrollOrigin
+        lastScrollOrigin = origin
+        lastClipSize = size
+        lastScale = scale
+        guard let last, abs(origin.x - last.x) >= 1 || abs(origin.y - last.y) >= 1 else { return }
+        refreshPageBox()   // keep the number right either way
+        if now >= refitUntil { showPageBox(linger: Self.pageBoxLinger) }
+    }
+
+    /// Puts the page now on screen in the box.
+    func refreshPageBox() {
+        guard let document, let page = currentPage else { return }
+        let index = document.index(for: page)
+        guard index != NSNotFound else { return }
+        let text = PageNumbers.text(label: page.label, index: index, count: document.pageCount)
+        pageBox.show(number: text.number, detail: text.detail)
+        placePageBox()
+    }
+
+    /// Shows the box; with `linger`, it fades that long after (unless the pointer is on it or a page is
+    /// being typed).
+    private func showPageBox(linger: TimeInterval?) {
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(hidePageBoxIfIdle), object: nil)
+        setPageBox(shown: true)
+        if let linger { perform(#selector(hidePageBoxIfIdle), with: nil, afterDelay: linger) }
+    }
+
+    @objc private func hidePageBoxIfIdle() {
+        guard !pageBoxHovered, !pageBox.isEditing else { return }
+        setPageBox(shown: false)
+    }
+
+    private func setPageBox(shown: Bool) {
+        guard pageBox.isShown != shown else { return }
+        pageBox.isShown = shown
+        let animate = window != nil && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let box = pageBox
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = animate ? 0.15 : 0
+            box.animator().alphaValue = shown ? 1 : 0
+        }
+    }
+
+    private func pageBoxHoverChanged(_ inside: Bool) {
+        pageBoxHovered = inside
+        if inside {
+            refreshPageBox()
+            showPageBox(linger: nil)
+        } else if !pageBox.isEditing {
+            showPageBox(linger: Self.pageBoxHoverLinger)
+        }
+    }
+
+    /// ⌥⌘G: shows the box with the page number selected, ready to type the page to go to.
+    func beginPageEntry() {
+        refreshPageBox()
+        showPageBox(linger: nil)
+        pageBox.beginEditing()
+        placePageBox()   // a little wider while typing
+    }
+
+    /// Return in the box: goes to the page typed (a printed page number first, else the file's own page).
+    /// A jump ⌘[ can undo. A page that doesn't exist beeps and leaves the number to fix.
+    func goToTypedPage(_ text: String) {
+        guard let document, document.pageCount > 0 else { return }
+        let labels = (0..<document.pageCount).map { document.page(at: $0)?.label ?? "\($0 + 1)" }
+        let current = currentPage.map { document.index(for: $0) } ?? 0
+        guard let index = PageNumbers.page(for: text, labels: labels, current: current),
+              let page = document.page(at: index) else {
+            NSSound.beep()
+            return
+        }
+        finishPageEntry()
+        recordingJump { go(to: page) }
+        refreshPageBox()
+        showPageBox(linger: Self.pageBoxLinger)
+    }
+
+    /// Stops typing (Esc, a click elsewhere, or after going): keys go back to the page.
+    func finishPageEntry() {
+        guard pageBox.isEditing else { return }
+        pageBox.endEditing()
+        window?.makeFirstResponder(self)
+        refreshPageBox()
+        if !pageBoxHovered { showPageBox(linger: Self.pageBoxHoverLinger) }
     }
 
     private func resizeCursor(for event: NSEvent) -> NSCursor? {
@@ -781,6 +959,7 @@ final class ReaderView: PDFView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         registerForDraggedTypes([.fileURL])
+        setUpPageBox()
     }
 
     @available(*, unavailable)

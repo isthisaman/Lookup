@@ -44,6 +44,9 @@ make_pdfs() {
   python3 "$C/tools/make_toc_pdf.py" "$P/toc/toc-big.pdf" 60 big >/dev/null
 }
 
+# Added later than the others, so made on its own when missing: a book-like PDF with printed page numbers.
+[ -f "$P/labels.pdf" ] || python3 "$C/tools/make_toc_pdf.py" "$P/labels.pdf" 60 labels >/dev/null
+
 cd "$REPO"
 SRCS=(); for f in Sources/Lookup/*.swift; do [[ "$f" == */main.swift ]] || SRCS+=("$f"); done
 
@@ -114,6 +117,7 @@ wanted search-titles && { mkdir -p "$OUT/search-titles"; unit search-titles "$OU
 wanted find-matcher && unit find-matcher
 wanted navigation && unit navigation
 wanted split-layout && unit split-layout
+wanted page-numbers && unit page-numbers
 
 # Watch which app is in front while the test apps run: in quiet mode it must never be one of them.
 FRONT_LOG=$OUT/front.log; : > "$FRONT_LOG"
@@ -128,6 +132,7 @@ wanted contents-at-launch && PREFS="contentsShown -bool true" ui contents conten
 wanted find && ui find find "$P/toc/toc.pdf" "$P/test-500.pdf"
 wanted split && ui split split "EXTRA_PDF=$P/extra.pdf" "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/a.pdf" "$P/b.pdf" \
    "$P/c.pdf" "$P/d.pdf" "$P/e.pdf" "$P/f.pdf"
+wanted pagebox && ui pagebox pagebox "$P/labels.pdf" "$P/test-500.pdf"
 wanted history && ui history history "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/d.pdf"
 wanted peek && ui peek peek "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/toc/toc-big.pdf"
 if wanted memory; then
