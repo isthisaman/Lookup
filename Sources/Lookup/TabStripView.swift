@@ -6,6 +6,8 @@ protocol TabStripDelegate: AnyObject {
     func tabStrip(_ strip: TabStripView, didCloseTabAt index: Int)
     func tabStrip(_ strip: TabStripView, menuForTabAt index: Int) -> NSMenu?
     func tabStripDidRequestOpen(_ strip: TabStripView)
+    /// A tab was dragged from `from` to `to` (positions in the list before the move).
+    func tabStrip(_ strip: TabStripView, moveTabFrom from: Int, to: Int)
 }
 
 /// The list of tabs: stacked top-to-bottom in the sidebar, or left-to-right in the top bar.
@@ -82,6 +84,18 @@ final class TabStripView: NSView {
                 guard let self, let item else { return nil }
                 return self.delegate?.tabStrip(self, menuForTabAt: item.index)
             }
+            item.onPress = { [weak self, weak item] event in
+                guard let self, let item else { return }
+                self.pressed(item, event)
+            }
+            item.onDrag = { [weak self, weak item] event in
+                guard let self, let item else { return }
+                self.dragged(item, event)
+            }
+            item.onRelease = { [weak self, weak item] _ in
+                guard let self, let item else { return }
+                self.released(item)
+            }
             documentView.addSubview(item)
             items.append(item)
         }
@@ -115,39 +129,157 @@ final class TabStripView: NSView {
         openItem.showsTitle = vertical
     }
 
-    private func layoutItems() {
-        scrollView.frame = bounds
+    /// Where the tab rows go: the first row's frame and the step from one row to the next (down the sidebar,
+    /// or across the top bar). Shared by the layout and by dragging a tab.
+    private func slots() -> (first: NSRect, step: CGFloat) {
         let visible = bounds.size   // not contentSize: a scroller must never shrink the rows
-        let rowHeight = Self.rowHeight, gap = Self.rowGap
-
+        let rowHeight = Self.rowHeight
         switch orientation {
         case .vertical:
-            let margin = Self.sideMargin, width = max(0, visible.width - 2 * margin)
-            var y = Self.topMargin
-            for item in items + [openItem] {
-                item.frame = NSRect(x: margin, y: y, width: width, height: rowHeight)
-                y += rowHeight + gap
-            }
-            documentView.frame = NSRect(x: 0, y: 0, width: visible.width, height: max(visible.height, y - gap + Self.topMargin))
-
+            let margin = Self.sideMargin
+            return (NSRect(x: margin, y: Self.topMargin, width: max(0, visible.width - 2 * margin), height: rowHeight),
+                    rowHeight + Self.rowGap)
         case .horizontal:
             let margin: CGFloat = 6, spacing: CGFloat = 4
-            let y = max(0, (visible.height - rowHeight) / 2)
             let count = CGFloat(items.count)
             let room = visible.width - 2 * margin - rowHeight - spacing   // leave space for the "+" button
             let fitWidth = count == 0 ? 0 : (room - (count - 1) * spacing) / count
             let tabWidth = min(220, max(120, fitWidth))
-            var x = margin
-            for item in items {
-                item.frame = NSRect(x: x, y: y, width: tabWidth, height: rowHeight)
-                x += tabWidth + spacing
-            }
-            openItem.frame = NSRect(x: x, y: y, width: rowHeight, height: rowHeight)
-            x += rowHeight + margin
-            documentView.frame = NSRect(x: 0, y: 0, width: max(visible.width, x), height: visible.height)
+            return (NSRect(x: margin, y: max(0, (visible.height - rowHeight) / 2), width: tabWidth, height: rowHeight),
+                    tabWidth + spacing)
+        }
+    }
+
+    private func slot(_ index: Int) -> NSRect {
+        let (first, step) = slots()
+        return orientation == .vertical ? first.offsetBy(dx: 0, dy: CGFloat(index) * step)
+                                        : first.offsetBy(dx: CGFloat(index) * step, dy: 0)
+    }
+
+    private func layoutItems() {
+        scrollView.frame = bounds
+        let visible = bounds.size
+        for (index, item) in items.enumerated() where item !== drag?.item || drag?.started != true {
+            item.frame = slot(index)
+        }
+        let after = slot(items.count)
+        switch orientation {
+        case .vertical:
+            openItem.frame = after
+            documentView.frame = NSRect(x: 0, y: 0, width: visible.width, height: max(visible.height, after.maxY + Self.topMargin))
+        case .horizontal:
+            let rowHeight = Self.rowHeight
+            openItem.frame = NSRect(x: after.minX, y: after.minY, width: rowHeight, height: rowHeight)
+            documentView.frame = NSRect(x: 0, y: 0, width: max(visible.width, after.minX + rowHeight + 6), height: visible.height)
         }
         (items + [openItem]).forEach { $0.updateHoverFromMouse() }
     }
+
+    // MARK: Dragging a tab to reorder
+    //
+    // Pressing a tab selects it at once (as before). Moving the pointer a few points while it's down lifts the
+    // tab: it follows the pointer along the list and the others slide aside to show where it will land.
+    // Releasing drops it there and tells the delegate, which reorders its tabs and updates the list.
+
+    private struct Drag {
+        let item: TabItemView
+        let from: Int
+        let down: NSPoint       // where the press was, in the list's coordinates
+        let grab: CGFloat       // pointer's distance from the tab's leading edge, along the list
+        var to: Int
+        var started = false
+    }
+    private var drag: Drag?
+    private static let dragThreshold: CGFloat = 4
+
+    /// The position a dragged tab whose leading edge is at `leading` would drop into: the slot its middle
+    /// is over. Pure, for the checks.
+    nonisolated static func dropIndex(leading: CGFloat, length: CGFloat, firstSlot: CGFloat, step: CGFloat, count: Int) -> Int {
+        guard count > 0, step > 0 else { return 0 }
+        let middle = leading + length / 2
+        let index = Int(((middle - firstSlot + (step - length) / 2) / step).rounded(.down))
+        return min(max(index, 0), count - 1)
+    }
+
+    private func along(_ point: NSPoint) -> CGFloat { orientation == .vertical ? point.y : point.x }
+    private func along(_ rect: NSRect) -> CGFloat { orientation == .vertical ? rect.minY : rect.minX }
+
+    private func pressed(_ item: TabItemView, _ event: NSEvent) {
+        guard items.contains(where: { $0 === item }) else { return }
+        let point = documentView.convert(event.locationInWindow, from: nil)
+        drag = Drag(item: item, from: item.index, down: point, grab: along(point) - along(item.frame), to: item.index)
+    }
+
+    private func dragged(_ item: TabItemView, _ event: NSEvent) {
+        guard var current = drag, current.item === item, items.count > 1 else { return }
+        var point = documentView.convert(event.locationInWindow, from: nil)
+        if !current.started {
+            guard hypot(point.x - current.down.x, point.y - current.down.y) >= Self.dragThreshold else { return }
+            current.started = true
+            lift(item, true)
+        }
+        if documentView.autoscroll(with: event) {   // near the list's edge: scroll it
+            point = documentView.convert(event.locationInWindow, from: nil)
+        }
+        let (first, step) = slots()
+        let length = orientation == .vertical ? first.height : first.width
+        let lowest = along(first), highest = along(first) + CGFloat(items.count - 1) * step
+        let leading = min(max(along(point) - current.grab, lowest), highest)
+        var frame = slot(current.from)
+        if orientation == .vertical { frame.origin.y = leading } else { frame.origin.x = leading }
+        item.frame = frame
+        let to = Self.dropIndex(leading: leading, length: length, firstSlot: along(first), step: step, count: items.count)
+        if to != current.to || !(drag?.started ?? false) {
+            current.to = to
+            drag = current
+            makeRoom(for: current)
+        }
+        drag = current
+    }
+
+    /// Slides the other tabs into the slots they'd have with the dragged one dropped at `to`.
+    private func makeRoom(for current: Drag) {
+        var order = items.filter { $0 !== current.item }
+        order.insert(current.item, at: current.to)
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.15
+            for (index, other) in order.enumerated() where other !== current.item {
+                other.animator().frame = slot(index)
+            }
+        }
+    }
+
+    private func released(_ item: TabItemView) {
+        guard let current = drag, current.item === item else { return }
+        drag = nil
+        guard current.started else { return }   // just a click
+        lift(item, false)
+        if current.to != current.from {
+            delegate?.tabStrip(self, moveTabFrom: current.from, to: current.to)   // it updates the list
+        } else {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.15
+                item.animator().frame = slot(current.from)
+            }
+        }
+    }
+
+    /// A lifted tab floats over the others, slightly see-through, with a shadow.
+    private func lift(_ item: TabItemView, _ lifted: Bool) {
+        item.wantsLayer = true
+        item.layer?.zPosition = lifted ? 10 : 0
+        item.alphaValue = lifted ? 0.92 : 1
+        item.shadow = lifted ? {
+            let shadow = NSShadow()
+            shadow.shadowColor = NSColor.black.withAlphaComponent(0.5)
+            shadow.shadowBlurRadius = 8
+            shadow.shadowOffset = NSSize(width: 0, height: -2)
+            return shadow
+        }() : nil
+    }
+
+    /// Whether a tab is being dragged (for the checks).
+    var isDraggingTab: Bool { drag?.started == true }
 
     private func scrollSelectedIntoView() {
         guard items.indices.contains(selectedIndex) else { return }
@@ -167,6 +299,10 @@ final class TabItemView: NSView {
     var onSelect: (() -> Void)?
     var onClose: (() -> Void)?
     var onMenu: (() -> NSMenu?)?
+    /// Press, drag and release, for reordering tabs by dragging.
+    var onPress: ((NSEvent) -> Void)?
+    var onDrag: ((NSEvent) -> Void)?
+    var onRelease: ((NSEvent) -> Void)?
 
     var title = "" {
         didSet { label.stringValue = title; setAccessibilityLabel(title) }
@@ -275,7 +411,12 @@ final class TabItemView: NSView {
     /// One click switches tabs even when the window isn't active, like a browser.
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    override func mouseDown(with event: NSEvent) { onSelect?() }
+    override func mouseDown(with event: NSEvent) {
+        onSelect?()
+        onPress?(event)
+    }
+    override func mouseDragged(with event: NSEvent) { onDrag?(event) }
+    override func mouseUp(with event: NSEvent) { onRelease?(event) }
     override func otherMouseDown(with event: NSEvent) {}
     override func otherMouseUp(with event: NSEvent) {
         if event.buttonNumber == 2 { onClose?() }   // middle-click closes, like a browser

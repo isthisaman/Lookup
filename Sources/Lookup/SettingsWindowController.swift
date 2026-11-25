@@ -19,13 +19,20 @@ final class SettingsWindowController: NSWindowController {
 }
 
 @MainActor
-private final class SettingsViewController: NSViewController {
+private final class SettingsViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
     private let sideButton = NSButton(radioButtonWithTitle: "On the side (vertical tabs)", target: nil, action: nil)
     private let topButton = NSButton(radioButtonWithTitle: "On top (horizontal tabs)", target: nil, action: nil)
     private let edgeCheckbox = NSButton(checkboxWithTitle: "Show it when the pointer touches the left edge",
                                         target: nil, action: nil)
     private let quitCheckbox = NSButton(checkboxWithTitle: "Ask before quitting while PDFs are open",
                                         target: nil, action: nil)
+    private let folderCheckbox = NSButton(checkboxWithTitle: "Search also finds PDFs in these folders and their subfolders (⌘K)",
+                                          target: nil, action: nil)
+    private let folderTable = NSTableView()
+    private let folderList = NSScrollView()
+    private let addFolderButton = NSButton()
+    private let removeFolderButton = NSButton()
+    private var folders: [String] = []
     private let durationSlider = NSSlider(value: 0, minValue: 0, maxValue: 1, target: nil, action: nil)
     private let durationLabel = NSTextField(labelWithString: "")
     private let messageLabel = NSTextField(wrappingLabelWithString: "")
@@ -74,6 +81,31 @@ private final class SettingsViewController: NSViewController {
         general.columnSpacing = 8
         general.rowSpacing = 14
 
+        // Search folders: the search bar also finds PDFs in these, even ones never opened.
+        let folderSeparator = NSBox()
+        folderSeparator.boxType = .separator
+        let folderHeader = NSTextField(labelWithString: "Search Folders")
+        folderHeader.font = .boldSystemFont(ofSize: 13)
+        folderCheckbox.target = self
+        folderCheckbox.action = #selector(searchFoldersToggled(_:))
+        makeFolderList()
+        for (button, image, label, action) in [
+            (addFolderButton, NSImage.addTemplateName, "Add Folder…", #selector(addFolders(_:))),
+            (removeFolderButton, NSImage.removeTemplateName, "Remove Folder", #selector(removeFolders(_:))),
+        ] {
+            button.image = NSImage(named: image)
+            button.bezelStyle = .smallSquare
+            button.imagePosition = .imageOnly
+            button.toolTip = label
+            button.setAccessibilityLabel(label)
+            button.target = self
+            button.action = action
+            button.widthAnchor.constraint(equalToConstant: 26).isActive = true
+            button.heightAnchor.constraint(equalToConstant: 22).isActive = true
+        }
+        let folderButtons = NSStackView(views: [addFolderButton, removeFolderButton])
+        folderButtons.spacing = 0
+
         let separator = NSBox()
         separator.boxType = .separator
 
@@ -91,11 +123,15 @@ private final class SettingsViewController: NSViewController {
         messageLabel.textColor = .secondaryLabelColor
         let restoreButton = NSButton(title: "Restore Default Shortcuts", target: self, action: #selector(restoreDefaults))
 
-        let stack = NSStackView(views: [general, separator, header, hint, scrollView, messageLabel, restoreButton])
+        let stack = NSStackView(views: [general, folderSeparator, folderHeader, folderCheckbox, folderList, folderButtons,
+                                        separator, header, hint, scrollView, messageLabel, restoreButton])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 12
         stack.setCustomSpacing(4, after: header)
+        stack.setCustomSpacing(6, after: folderHeader)
+        stack.setCustomSpacing(8, after: folderCheckbox)
+        stack.setCustomSpacing(0, after: folderList)   // the +/− buttons sit right under the list
         stack.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
         stack.translatesAutoresizingMaskIntoConstraints = false
 
@@ -108,7 +144,7 @@ private final class SettingsViewController: NSViewController {
             stack.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: root.trailingAnchor),
         ]
-        for fullWidth in [separator, hint, scrollView, messageLabel] as [NSView] {
+        for fullWidth in [folderSeparator, folderList, separator, hint, scrollView, messageLabel] as [NSView] {
             constraints.append(fullWidth.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40))
         }
         NSLayoutConstraint.activate(constraints)
@@ -161,7 +197,7 @@ private final class SettingsViewController: NSViewController {
             document.topAnchor.constraint(equalTo: scrollView.contentView.topAnchor),
             document.leadingAnchor.constraint(equalTo: scrollView.contentView.leadingAnchor),
             document.trailingAnchor.constraint(equalTo: scrollView.contentView.trailingAnchor),
-            scrollView.heightAnchor.constraint(equalToConstant: 340),
+            scrollView.heightAnchor.constraint(equalToConstant: 290),
         ])
         return scrollView
     }
@@ -182,12 +218,108 @@ private final class SettingsViewController: NSViewController {
         }
     }
 
+    // MARK: Search folders
+
+    private func makeFolderList() {
+        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("folder"))
+        column.resizingMask = .autoresizingMask
+        folderTable.addTableColumn(column)
+        folderTable.headerView = nil
+        folderTable.style = .plain
+        folderTable.rowHeight = 20
+        folderTable.allowsMultipleSelection = true
+        folderTable.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
+        folderTable.dataSource = self
+        folderTable.delegate = self
+        folderTable.setAccessibilityLabel("Search folders")
+        folderList.documentView = folderTable
+        folderList.hasVerticalScroller = true
+        folderList.autohidesScrollers = true
+        folderList.borderType = .bezelBorder
+        folderList.heightAnchor.constraint(equalToConstant: 92).isActive = true
+    }
+
+    func numberOfRows(in tableView: NSTableView) -> Int { folders.count }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        let id = NSUserInterfaceItemIdentifier("FolderCell")
+        let cell = tableView.makeView(withIdentifier: id, owner: nil) as? NSTableCellView ?? {
+            let cell = NSTableCellView()
+            cell.identifier = id
+            let label = NSTextField(labelWithString: "")
+            label.lineBreakMode = .byTruncatingMiddle
+            label.translatesAutoresizingMaskIntoConstraints = false
+            cell.addSubview(label)
+            cell.textField = label
+            NSLayoutConstraint.activate([
+                label.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 4),
+                label.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -4),
+                label.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            ])
+            return cell
+        }()
+        let path = folders[row]
+        let exists = FileManager.default.fileExists(atPath: path)
+        cell.textField?.stringValue = (path as NSString).abbreviatingWithTildeInPath + (exists ? "" : "  (not found)")
+        cell.textField?.textColor = exists ? .labelColor : .secondaryLabelColor
+        cell.toolTip = path
+        return cell
+    }
+
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        updateFolderControls()
+    }
+
+    private func updateFolderControls() {
+        let on = Preferences.searchesFolders
+        folderTable.isEnabled = on
+        folderTable.alphaValue = on ? 1 : 0.5
+        addFolderButton.isEnabled = on
+        removeFolderButton.isEnabled = on && !folderTable.selectedRowIndexes.isEmpty
+    }
+
+    @objc private func searchFoldersToggled(_ sender: NSButton) {
+        Preferences.searchesFolders = sender.state == .on
+    }
+
+    @objc private func addFolders(_ sender: Any?) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        panel.prompt = "Add"
+        panel.message = "Choose folders whose PDFs the search bar should find"
+        let add: @MainActor (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            guard response == .OK, self != nil else { return }
+            var list = Preferences.searchFolders
+            for url in panel.urls where !list.contains(url.path) { list.append(url.path) }
+            Preferences.searchFolders = list
+        }
+        if let window = view.window {
+            panel.beginSheetModal(for: window) { response in MainActor.assumeIsolated { add(response) } }
+        } else {
+            add(panel.runModal())
+        }
+    }
+
+    @objc private func removeFolders(_ sender: Any?) {
+        let selected = folderTable.selectedRowIndexes
+        guard !selected.isEmpty else { return }
+        Preferences.searchFolders = folders.enumerated().filter { !selected.contains($0.offset) }.map(\.element)
+    }
+
     @objc private func refresh() {
         sideButton.state = Preferences.tabPosition == .side ? .on : .off
         topButton.state = Preferences.tabPosition == .top ? .on : .off
         edgeCheckbox.state = Preferences.showsSidebarAtLeftEdge ? .on : .off
         edgeCheckbox.isEnabled = Preferences.tabPosition == .side   // only a sidebar can peek in from the edge
         quitCheckbox.state = Preferences.warnsBeforeQuitting ? .on : .off
+        folderCheckbox.state = Preferences.searchesFolders ? .on : .off
+        if folders != Preferences.searchFolders {
+            folders = Preferences.searchFolders
+            folderTable.reloadData()
+        }
+        updateFolderControls()
         durationSlider.doubleValue = Preferences.tabBarAnimationDuration
         showDuration(Preferences.tabBarAnimationDuration)
         for (command, recorder) in recorders {

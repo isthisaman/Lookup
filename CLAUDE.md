@@ -38,8 +38,8 @@ abort and window teardown is delayed, so rerun them rather than trusting those r
 
 Run the quiet suite after changes; extend it when adding features. Each `Checks/<name>/main.swift` is compiled with
 `Sources/Lookup/*.swift` **minus `main.swift`** (it must define `launchStart`). Window-free ones (shortcuts,
-contents-index, search-matcher, search-titles, find-matcher, navigation, split-layout, page-numbers) just run. Test apps
-(animation, contents, find, history, memory, pagebox, peek, search, split, tabs) get their
+contents-index, search-matcher, search-titles, find-matcher, navigation, split-layout, page-numbers, folder-scan) just run.
+Test apps (animation, contents, find, history, library, memory, pagebox, peek, search, split, tabs) get their
 own bundle id `local.lookup.test.<id>` (`build/Lookup.app` shares UserDefaults with the owner's real app) and report
 `PASS` / `FAIL` / `SKIP` lines and a `RESULT` line. Test PDFs come from `Checks/tools` (made on first run). Everything
 generated goes to `Checks/out/`, which git ignores. Screen capture is blocked here.
@@ -113,7 +113,16 @@ status ends it. Testing: posted mouse events don't reliably drive tracking areas
 call the zone's `mouseEntered`/`mouseExited` and the view's `mouseMoved` directly, and skip checks if the real
 pointer crossed the test window.
 `TabStripView` is a single view with vertical/horizontal orientation. Rows are sized from `bounds` and the scroller is
-forced to overlay, because legacy scroll bars otherwise crush the 36pt top bar.
+forced to overlay, because legacy scroll bars otherwise crush the 36pt top bar. `slots()` (first row frame + step)
+places the rows for both the layout and dragging.
+**Dragging tabs to reorder:** a press selects the tab at once (as clicking always has; in a split that puts it in
+the half you're in); 4pt of movement lifts it (z-position, shadow, 0.92 alpha), it follows the pointer along the list,
+the others animate into the slots they'd have (`makeRoom`), `documentView.autoscroll` scrolls a long list, and the drop
+slot is the one the tab's middle is over (`dropIndex`, pure). Release → `tabStrip(_:moveTabFrom:to:)` →
+`ReaderWindowController.moveTab`, which reorders `tabs` (selection, split partner and recent order follow the tab
+objects) and reloads the list; rows are reused by position, so the end state is just a relayout. The session saves
+the new order; ⌘1–9 use it. Checks drive the row's mouse handlers directly, with every event measured from the press
+point (the row itself moves along).
 
 **Table of contents** (ContentsPanel.swift). The PDF's outline in an `NSOutlineView` whose items are the
 `PDFOutline` objects themselves (PDFKit keeps them identical across calls). Each tab has a lazy `ContentsState`
@@ -188,6 +197,17 @@ unloaded position as one.
   Apple event, i.e. ⌘Q / the menu. Dock quit, `osascript … quit`, log out and shut down never ask. The alert's
   "Don't ask again" turns the setting off.
 
+**Search folders** (FolderSearch.swift, Settings ▸ Search Folders). ⌘K (and the ⇧⌘\ split list) also offers PDFs from
+`Preferences.searchFolders` (default ~/Downloads and ~/Drive/Books; + / − in Settings) and all their subfolders, when
+`Preferences.searchesFolders` (default on). `FolderScan.pdfs` walks them (skips hidden files/folders and package
+insides, doesn't follow folder links, resolves symlinks, dedupes overlaps, newest first, caps at 20,000).
+`FolderLibrary.shared` keeps the last scan; `openSearch` shows it straight away and starts a background rescan, and
+`FolderLibrary.didChange` makes an open bar swap in the new list (`TabSearchView.replaceCandidates`, keeping the
+query). Nothing is scanned at launch. Folder PDFs are `TabSearchCandidate.Kind.folder` (folder icon, path as detail),
+ranked after tabs and recents for equal matches (most recently modified first); a file that's open or recent appears
+once. ~/Downloads is privacy-protected: the first scan makes macOS ask the owner for access (this shell can't read it
+at all, so the checks use their own folder tree).
+
 **Page box** (PageBox.swift, `ReaderView` "Page box"). "10 / 120" at the bottom right of each page view (each half of
 a split has its own), with the find bar's height, colour, border and shadow. It's a subview of the `PDFView` kept on
 top of PDFKit's own views (`didAddSubview`), faded out (alpha 0, `hitTest` → nil) when not shown, but its tracking
@@ -244,7 +264,7 @@ window title) follows the current half with no extra code.
 black page area, #3B3B3B selected row, 28pt rows on a 30pt pitch). Reader windows force `.darkAqua`.
 
 **Preferences** (`UserDefaults`): `tabPosition`, `tabsHidden`, `contentsShown`, `showsSidebarAtLeftEdge`,
-`warnsBeforeQuitting`, `splitStacked` (changes post `Preferences.didChange`, and every window relayouts), `splitRatio`, `sidebarWidth`,
+`warnsBeforeQuitting`, `splitStacked`, `searchesFolders`, `searchFolders` (changes post `Preferences.didChange`, and every window relayouts), `splitRatio`, `sidebarWidth`,
 `contentsWidth`, `tabBarAnimationDuration` (used by both bars and the peek). The last session is under `"lastSession"`.
 
 **Commands and shortcuts** — the single source of truth is `Commands` (Commands.swift):

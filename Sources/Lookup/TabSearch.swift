@@ -2,9 +2,9 @@ import AppKit
 
 // MARK: - Matching
 
-/// Something the search bar can find: an open tab, or a recently opened PDF.
+/// Something the search bar can find: an open tab, a recently opened PDF, or a PDF in a search folder.
 struct TabSearchCandidate: Sendable {
-    enum Kind: Sendable { case tab, recent }
+    enum Kind: Sendable { case tab, recent, folder }
     let title: String
     let folder: String       // shown dimmed after the title, e.g. "~/Downloads/Books"
     let kind: Kind
@@ -87,14 +87,23 @@ enum TabSearchMatcher {
         }
     }
 
-    /// Order without a better reason: tabs before recent PDFs, then most recently used first.
-    /// The tab already on screen goes last among the tabs.
+    /// Order without a better reason: tabs, then recent PDFs, then PDFs from the search folders; within each,
+    /// most recently used (or, for folder PDFs, most recently changed) first. The tab already on screen goes last
+    /// among the tabs.
     private static func comesFirst(_ candidates: [TabSearchCandidate], _ a: Int, _ b: Int) -> Bool {
         let x = candidates[a], y = candidates[b]
-        if x.kind != y.kind { return x.kind == .tab }
+        if x.kind != y.kind { return rank(x.kind) < rank(y.kind) }
         if x.isCurrent != y.isCurrent { return !x.isCurrent }
         if x.recency != y.recency { return x.recency > y.recency }
         return a < b
+    }
+
+    private static func rank(_ kind: TabSearchCandidate.Kind) -> Int {
+        switch kind {
+        case .tab: 0
+        case .recent: 1
+        case .folder: 2
+        }
     }
 }
 
@@ -356,6 +365,12 @@ final class TabSearchView: NSView, NSTextFieldDelegate, NSTableViewDataSource, N
     // MARK: Showing
 
     /// Starts a search over `candidates`, with an empty field.
+    /// Swaps in a new list of candidates (a folder scan finished) while keeping what's typed.
+    func replaceCandidates(_ candidates: [TabSearchCandidate]) {
+        self.candidates = candidates
+        updateResults()
+    }
+
     func begin(_ candidates: [TabSearchCandidate]) {
         self.candidates = candidates
         field.stringValue = ""
@@ -515,7 +530,7 @@ final class TabSearchView: NSView, NSTextFieldDelegate, NSTableViewDataSource, N
         let candidate = candidates[result.index]
         cell.configure(title: candidate.title, matched: result.titleRanges,
                        detail: candidate.kind == .recent ? "Recent · \(candidate.folder)" : candidate.folder,
-                       symbol: candidate.kind == .recent ? "clock" : "doc.text")
+                       symbol: candidate.kind == .recent ? "clock" : candidate.kind == .folder ? "folder" : "doc.text")
         return cell
     }
 

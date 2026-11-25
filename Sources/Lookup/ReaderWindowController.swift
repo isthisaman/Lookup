@@ -144,6 +144,8 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         readerView.onSwapHalves = { [weak self] in self?.swapHalves() }
         NotificationCenter.default.addObserver(self, selector: #selector(preferencesDidChange(_:)),
                                                name: Preferences.didChange, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(folderLibraryChanged(_:)),
+                                               name: FolderLibrary.didChange, object: nil)
         applyPreferences()
     }
 
@@ -160,6 +162,16 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
     func addTab(url: URL, document: PDFDocument, position: ReadingPosition? = nil) {
         tabs.append(ReaderTab(url: url, document: document, position: position))
         selectTab(at: tabs.count - 1)
+    }
+
+    /// Moves a tab to another place in the list (dragging it). The selection, the split and the recent-tab
+    /// order follow the tabs themselves, so only the list changes.
+    func moveTab(from: Int, to: Int) {
+        guard tabs.indices.contains(from), tabs.indices.contains(to), from != to else { return }
+        let selected = selectedTab
+        tabs.insert(tabs.remove(at: from), at: to)
+        if let selected, let index = tabs.firstIndex(where: { $0 === selected }) { selectedIndex = index }
+        reloadTabStrip()
     }
 
     /// The window as it's saved with a session or when it's closed.
@@ -438,11 +450,12 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
     /// No key-window check: the checks call this directly.
     func openSearch(forSplit: Bool) {
         finishRecentSwitch()
+        FolderLibrary.shared.refresh()   // in the background; the open list updates if it finds something new
         let (candidates, targets) = searchCandidates()
         let search = tabSearch ?? makeTabSearch()
         searchTargets = targets
         searchForSplit = forSplit
-        search.setPlaceholder(forSplit ? "Open a PDF in the other half" : "Search tabs and recent PDFs")
+        search.setPlaceholder(forSplit ? "Open a PDF in the other half" : "Search tabs and PDFs")
         readerView.overlay = search
         search.begin(candidates)
         search.focusField()
@@ -481,7 +494,23 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
                 kind: .recent, recency: UInt64(recents.count - age), isCurrent: false))
             targets.append(SearchTarget(recentURL: url))
         }
+        // PDFs in the search folders (Settings), as of the last scan.
+        for pdf in FolderLibrary.shared.current where !openFiles.contains(pdf.url.path) {
+            openFiles.insert(pdf.url.path)
+            candidates.append(TabSearchCandidate(
+                title: pdf.url.deletingPathExtension().lastPathComponent, folder: TabSearchCandidate.folder(of: pdf.url),
+                kind: .folder, recency: UInt64(max(0, pdf.modified.timeIntervalSince1970)), isCurrent: false))
+            targets.append(SearchTarget(recentURL: pdf.url))
+        }
         return (candidates, targets)
+    }
+
+    /// A folder scan finished while the search bar is open: show what it found, keeping what's typed.
+    @objc private func folderLibraryChanged(_ notification: Notification) {
+        guard readerView.overlay != nil, let search = tabSearch else { return }
+        let (candidates, targets) = searchCandidates()
+        searchTargets = targets
+        search.replaceCandidates(candidates)
     }
 
     /// Acts on the result at `index` of the open search, as if it had been chosen (also used by the checks).
@@ -819,6 +848,10 @@ extension ReaderWindowController: TabStripDelegate {
 
     func tabStrip(_ strip: TabStripView, didCloseTabAt index: Int) {
         closeTab(at: index)
+    }
+
+    func tabStrip(_ strip: TabStripView, moveTabFrom from: Int, to: Int) {
+        moveTab(from: from, to: to)
     }
 
     func tabStripDidRequestOpen(_ strip: TabStripView) {

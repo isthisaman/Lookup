@@ -65,6 +65,24 @@ enum Preferences {
         set { defaults.set(newValue, forKey: "splitRatio") }
     }
 
+    /// Whether the search bar (⌘K) also finds PDFs in `searchFolders` and their subfolders.
+    static var searchesFolders: Bool {
+        get { defaults.object(forKey: "searchesFolders") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "searchesFolders"); changed() }
+    }
+
+    /// Folders (full paths) whose PDFs the search bar finds even when they've never been opened.
+    static var searchFolders: [String] {
+        get { defaults.stringArray(forKey: "searchFolders") ?? defaultSearchFolders }
+        set { defaults.set(newValue, forKey: "searchFolders"); changed() }
+    }
+
+    /// Downloads and the owner's ~/Drive/Books.
+    static var defaultSearchFolders: [String] {
+        let home = NSHomeDirectory()
+        return [home + "/Downloads", home + "/Drive/Books"]
+    }
+
     /// Whether ⌘Q asks before quitting while PDFs are open.
     static var warnsBeforeQuitting: Bool {
         get { defaults.object(forKey: "warnsBeforeQuitting") as? Bool ?? true }
