@@ -113,6 +113,7 @@ wanted search-matcher && unit search-matcher
 wanted search-titles && { mkdir -p "$OUT/search-titles"; unit search-titles "$OUT/search-titles"; }
 wanted find-matcher && unit find-matcher
 wanted navigation && unit navigation
+wanted split-layout && unit split-layout
 
 # Watch which app is in front while the test apps run: in quiet mode it must never be one of them.
 FRONT_LOG=$OUT/front.log; : > "$FRONT_LOG"
@@ -125,6 +126,8 @@ wanted contents && ui contents contents "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/t
 wanted contents-at-launch && PREFS="contentsShown -bool true" ui contents contents-at-launch \
    "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/toc/toc-big.pdf"
 wanted find && ui find find "$P/toc/toc.pdf" "$P/test-500.pdf"
+wanted split && ui split split "EXTRA_PDF=$P/extra.pdf" "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/a.pdf" "$P/b.pdf" \
+   "$P/c.pdf" "$P/d.pdf" "$P/e.pdf" "$P/f.pdf"
 wanted history && ui history history "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/d.pdf"
 wanted peek && ui peek peek "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/toc/toc-big.pdf"
 if wanted memory; then

@@ -36,14 +36,39 @@ final class ReaderContentView: NSView {
         }
     }
 
-    /// The PDF shown next to the tab bar (the selected tab's view).
-    var pdfView: NSView? {
-        didSet {
-            guard pdfView !== oldValue else { return }
-            oldValue?.removeFromSuperview()
-            if let pdfView { addSubview(pdfView, positioned: .below, relativeTo: nil) }
-            relayout()
+    /// The PDF shown next to the tab bar: the selected tab's view (in a split, the half you're in).
+    private(set) var pdfView: NSView?
+    /// In a split, the other half's view.
+    private(set) var otherPageView: NSView?
+    /// In a split, whether the half you're in is the first one (left, or top when stacked).
+    private(set) var focusedFirst = true
+    /// How a split is laid out (side by side or stacked, and where the divider is).
+    private(set) var split = SplitLayout(stacked: Preferences.splitStacked, ratio: CGFloat(Preferences.splitRatio))
+
+    /// Shows `focused` (and `other` beside it, for a split). Views moving between the halves stay put
+    /// in the hierarchy, so nothing is re-added needlessly.
+    func setPages(focused: NSView?, other: NSView?, focusedFirst: Bool) {
+        let wanted = [focused, other].compactMap { $0 }
+        for old in [pdfView, otherPageView].compactMap({ $0 }) where !wanted.contains(where: { $0 === old }) {
+            old.removeFromSuperview()
         }
+        for view in wanted where view.superview !== self {
+            addSubview(view, positioned: .below, relativeTo: nil)
+        }
+        pdfView = focused
+        otherPageView = other
+        self.focusedFirst = focusedFirst
+        relayout()
+    }
+
+    /// Called when the divider's swap button is clicked.
+    var onSwapHalves: (() -> Void)?
+
+    /// Side by side or stacked (a setting shared by all windows).
+    func setSplitStacked(_ stacked: Bool) {
+        guard split.stacked != stacked else { return }
+        split.stacked = stacked
+        relayout()
     }
 
     static let topBarHeight: CGFloat = 36
@@ -59,6 +84,13 @@ final class ReaderContentView: NSView {
     private let resizeHandle = ResizeHandle()
     private let contentsDivider = ColorView(color: Theme.divider)
     private let contentsResizeHandle = ResizeHandle()
+    private let splitDivider = ColorView(color: Theme.divider)
+    private let splitResizeHandle = ResizeHandle()
+    private let focusLine = ColorView(color: Theme.splitFocusLine)
+    private let swapButton = SwapButton()
+    /// Whether the swap button is meant to be showing (it fades in and out).
+    private var swapButtonShown = false
+    private var draggingSplit = false
     private let edgeZone = HoverZone()
     private var position: Preferences.TabPosition = .side
     private var tabsHidden = false
@@ -79,6 +111,12 @@ final class ReaderContentView: NSView {
         layer?.backgroundColor = Theme.content.cgColor
         bar.addSubview(tabStrip)
 
+        // Split view's divider and focus line lie just over the pages (which go to the very bottom) and
+        // under everything else, so a peeking sidebar covers them.
+        addSubview(splitDivider)
+        addSubview(splitResizeHandle)
+        addSubview(focusLine)
+        addSubview(swapButton)   // over the divider's strip, so it gets the clicks where it sits
         // The panel sits below the sidebar, so it slides out from under the sidebar's edge.
         addSubview(contentsPanel)
         addSubview(contentsDivider)
@@ -87,25 +125,53 @@ final class ReaderContentView: NSView {
         addSubview(resizeHandle)
         addSubview(contentsResizeHandle)
         addSubview(edgeZone)   // clicks pass through it
+        splitDivider.isHidden = true
+        splitResizeHandle.isHidden = true
+        focusLine.isHidden = true
+        swapButton.isHidden = true
+        swapButton.alphaValue = 0
+        swapButton.onClick = { [weak self] in self?.onSwapHalves?() }
+        // Shown while the pointer is over the divider or the button itself.
+        splitResizeHandle.onHover = { [weak self] inside in self?.splitHoverChanged(inside) }
+        swapButton.onHover = { [weak self] inside in self?.splitHoverChanged(inside) }
+        focusLine.setAccessibilityElement(false)
 
-        resizeHandle.onDrag = { [weak self] x in
+        resizeHandle.onDrag = { [weak self] point in
             guard let self else { return }
-            sidebarWidth = min(max(x, Self.minSidebarWidth), maxSidebarWidthForWindow)
+            sidebarWidth = min(max(point.x, Self.minSidebarWidth), maxSidebarWidthForWindow)
             relayout()
         }
         resizeHandle.onDragEnd = { [weak self] in
             guard let self else { return }
             Preferences.sidebarWidth = Double(sidebarWidth)
         }
-        contentsResizeHandle.onDrag = { [weak self] x in
+        contentsResizeHandle.onDrag = { [weak self] point in
             guard let self else { return }
             // The divider on the panel's right edge follows the pointer, like the sidebar's.
-            contentsWidth = min(max(x - contentsLeftEdge(tabs: tabsReveal), Self.minContentsWidth), maxContentsWidthForWindow)
+            contentsWidth = min(max(point.x - contentsLeftEdge(tabs: tabsReveal), Self.minContentsWidth), maxContentsWidthForWindow)
             relayout()
         }
         contentsResizeHandle.onDragEnd = { [weak self] in
             guard let self else { return }
             Preferences.contentsWidth = Double(contentsWidth)
+        }
+        splitResizeHandle.onDrag = { [weak self] point in
+            guard let self else { return }
+            if !draggingSplit {
+                draggingSplit = true
+                setSwapButton(shown: false)   // out of the way while the divider moves
+            }
+            let area = currentPageFrame()
+            split.ratio = split.ratio(forDividerAt: split.stacked ? point.y : point.x, in: area)
+            relayout()
+        }
+        splitResizeHandle.onDragEnd = { [weak self] in
+            guard let self else { return }
+            if draggingSplit {
+                draggingSplit = false
+                Preferences.splitRatio = Double(split.ratio)
+            }
+            updateSwapButton()
         }
         // Resting the pointer on the left edge shows a hidden sidebar (see "Peeking").
         edgeZone.onEnter = { [weak self] in self?.edgeEntered() }
@@ -346,16 +412,21 @@ final class ReaderContentView: NSView {
 
     // MARK: Layout
 
+    /// Narrowest the page area may get: room for one page, or for both halves of a side-by-side split.
+    private var minPageAreaWidth: CGFloat {
+        otherPageView != nil && !split.stacked ? 2 * SplitLayout.minWidth + SplitLayout.dividerThickness : Self.minPageWidth
+    }
+
     /// Widest the sidebar may be in this window: leaves room for the page (and an open contents panel).
     private var maxSidebarWidthForWindow: CGFloat {
-        let reserved = Self.minPageWidth + (contentsShown ? Self.minContentsWidth + 1 : 0)
+        let reserved = minPageAreaWidth + (contentsShown ? Self.minContentsWidth + 1 : 0)
         return max(Self.minSidebarWidth, min(Self.maxSidebarWidth, bounds.width - reserved))
     }
 
     /// Widest the contents panel may be next to the sidebar, leaving room for the page.
     private var maxContentsWidthForWindow: CGFloat {
         let sidebar = position == .side && !tabsHidden ? currentSidebarWidth + 1 : 0
-        return max(Self.minContentsWidth, min(Self.maxContentsWidth, bounds.width - Self.minPageWidth - sidebar - 1))
+        return max(Self.minContentsWidth, min(Self.maxContentsWidth, bounds.width - minPageAreaWidth - sidebar - 1))
     }
 
     private var currentSidebarWidth: CGFloat { min(sidebarWidth, maxSidebarWidthForWindow) }
@@ -430,15 +501,41 @@ final class ReaderContentView: NSView {
         }
 
         let pageFrame = currentPageFrame()
-        pdfView?.frame = pageFrame
+        // In a split the page area holds two halves; the one you're in is `pdfView`.
+        var focusedFrame = pageFrame
+        let isSplit = otherPageView != nil
+        splitDivider.isHidden = !isSplit
+        splitResizeHandle.isHidden = !isSplit
+        focusLine.isHidden = !isSplit
+        if let otherPageView {
+            let halves = split.frames(in: pageFrame)
+            focusedFrame = focusedFirst ? halves.first : halves.second
+            pdfView?.frame = focusedFrame
+            otherPageView.frame = focusedFirst ? halves.second : halves.first
+            splitDivider.frame = halves.divider
+            splitResizeHandle.cursor = split.stacked ? .resizeUpDown : .resizeLeftRight
+            splitResizeHandle.frame = split.stacked ? halves.divider.insetBy(dx: 0, dy: -3) : halves.divider.insetBy(dx: -3, dy: 0)
+            focusLine.frame = NSRect(x: focusedFrame.minX, y: focusedFrame.minY, width: focusedFrame.width,
+                                     height: Theme.splitFocusLineThickness)
+            // The swap button sits on the middle of the divider.
+            let size = Theme.swapButtonSize
+            swapButton.frame = NSRect(x: (halves.divider.midX - size / 2).rounded(), y: (halves.divider.midY - size / 2).rounded(),
+                                      width: size, height: size)
+            swapButton.stacked = split.stacked
+        } else {
+            pdfView?.frame = pageFrame
+            if swapButtonShown { setSwapButton(shown: false, animated: false) }
+        }
         if let findBar {
-            // Against the window's right edge (where the page always ends once a slide is over), clear of a
-            // legacy scroll bar, so it doesn't drift while a bar slides.
+            // In the top-right corner of the page (the half you're in). A page that reaches the right side
+            // is placed against the window's right edge (where it ends once a slide is over), so the bar
+            // doesn't drift while a bar slides. Clear of a legacy scroll bar.
             let scroller = NSScroller.preferredScrollerStyle == .legacy
                 ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
-            let right = bounds.width - scroller - FindLook.margin
-            let width = max(0, min(FindLook.width, right - pageFrame.minX - FindLook.margin))
-            findBar.frame = NSRect(x: right - width, y: pageFrame.minY + FindLook.margin, width: width, height: FindLook.height)
+            let reachesRight = focusedFrame.maxX >= pageFrame.maxX - 0.5
+            let right = (reachesRight ? bounds.width : focusedFrame.maxX) - scroller - FindLook.margin
+            let width = max(0, min(FindLook.width, right - focusedFrame.minX - FindLook.margin))
+            findBar.frame = NSRect(x: right - width, y: focusedFrame.minY + FindLook.margin, width: width, height: FindLook.height)
         }
         if let overlay {
             overlay.frame = bounds
@@ -468,6 +565,62 @@ final class ReaderContentView: NSView {
         return frame
     }
 
+    /// The pointer to show instead of the page's own where something lies over the page: a resize strip
+    /// (sidebar, contents panel, split divider) or the divider's swap button. Nil elsewhere. The strips reach a
+    /// few points into the page, which would otherwise show its own pointer there.
+    func resizeCursor(atWindowPoint windowPoint: NSPoint) -> NSCursor? {
+        let point = superview?.convert(windowPoint, from: nil) ?? windowPoint
+        let hit = hitTest(point)
+        if let strip = hit as? ResizeHandle { return strip.cursor }
+        if let hit, hit === swapButton || hit.isDescendant(of: swapButton) { return .arrow }
+        return nil
+    }
+
+    // MARK: Swap button (split view)
+    //
+    // A round button on the middle of the divider, shown while the pointer is over the divider or the button.
+
+    /// Whether the swap button is up (for the checks).
+    var isSwapButtonShown: Bool { swapButtonShown }
+
+    private func splitHoverChanged(_ inside: Bool) {
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(recheckSwapButton), object: nil)
+        if inside {
+            updateSwapButton()
+        } else {
+            // Leaving the strip onto the button (or back) crosses a gap of a few points: look again shortly.
+            perform(#selector(recheckSwapButton), with: nil, afterDelay: 0.25)
+        }
+    }
+
+    @objc private func recheckSwapButton() { updateSwapButton() }
+
+    /// Shows the swap button if the pointer (`pointer` in this view's coordinates, else the real one) is over
+    /// the divider or the button, and the window is split and nothing is being dragged or searched.
+    func updateSwapButton(pointer: NSPoint? = nil) {
+        guard let pointer = pointer ?? window.map({ convert($0.mouseLocationOutsideOfEventStream, from: nil) }) else { return }
+        let over = splitResizeHandle.frame.insetBy(dx: -1, dy: -1).contains(pointer)
+            || swapButton.frame.insetBy(dx: -2, dy: -2).contains(pointer)
+        setSwapButton(shown: otherPageView != nil && !draggingSplit && overlay == nil && over)
+    }
+
+    private func setSwapButton(shown: Bool, animated: Bool = true) {
+        guard shown != swapButtonShown else { return }
+        swapButtonShown = shown
+        let animate = animated && window != nil && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if shown { swapButton.isHidden = false }
+        let button = swapButton
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = animate ? 0.12 : 0
+            button.animator().alphaValue = shown ? 1 : 0
+        } completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, !self.swapButtonShown else { return }
+                self.swapButton.isHidden = true   // gone for clicks too
+            }
+        }
+    }
+
     // Dropping PDFs anywhere outside the page (e.g. on the tab bar) opens them as tabs.
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { PDFDrop.operation(for: sender) }
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { PDFDrop.operation(for: sender) }
@@ -486,28 +639,90 @@ private struct RevealAnimation {
     var slowestLayout: CFTimeInterval = 0
 }
 
-/// Thin invisible strip on the edge of the sidebar or the contents panel; drag it to resize the bar.
+/// Thin invisible strip on the edge of the sidebar, the contents panel or between split halves; drag it
+/// to resize. Reports the pointer in the superview's coordinates.
 @MainActor
 private final class ResizeHandle: NSView {
-    var onDrag: ((CGFloat) -> Void)?
+    var onDrag: ((NSPoint) -> Void)?
     var onDragEnd: (() -> Void)?
+    /// Called with true / false as the pointer enters / leaves the strip.
+    var onHover: ((Bool) -> Void)?
+    var cursor: NSCursor = .resizeLeftRight
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.cursorUpdate, .activeInKeyWindow, .inVisibleRect],
+        // The pointer is set again on every move, not only on entering: the page under the strip's other half
+        // sets its own pointer as the mouse moves (see `ReaderView.mouseMoved`).
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.cursorUpdate, .mouseMoved, .mouseEnteredAndExited,
+                                                              .activeInKeyWindow, .inVisibleRect],
                                        owner: self))
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    override func cursorUpdate(with event: NSEvent) { NSCursor.resizeLeftRight.set() }
-    override func mouseDown(with event: NSEvent) {}
+    override func cursorUpdate(with event: NSEvent) { cursor.set() }
+    override func mouseMoved(with event: NSEvent) { cursor.set() }
+    override func mouseEntered(with event: NSEvent) { onHover?(true) }
+    override func mouseExited(with event: NSEvent) { onHover?(false) }
+    override func mouseDown(with event: NSEvent) { cursor.set() }
     override func mouseDragged(with event: NSEvent) {
         guard let superview else { return }
-        onDrag?(superview.convert(event.locationInWindow, from: nil).x)
+        onDrag?(superview.convert(event.locationInWindow, from: nil))
     }
     override func mouseUp(with event: NSEvent) { onDragEnd?() }
+}
+
+/// The round ⇄ (or ⇅ when stacked) button on the split divider: swaps the two halves.
+@MainActor
+private final class SwapButton: NSButton {
+    var onClick: (() -> Void)?
+    var onHover: ((Bool) -> Void)?
+    var stacked = false {
+        didSet { if stacked != oldValue { updateImage() } }
+    }
+    private var hovered = false {
+        didSet { if hovered != oldValue { updateLook() } }
+    }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        isBordered = false
+        imagePosition = .imageOnly
+        refusesFirstResponder = true   // keys stay with the page
+        wantsLayer = true
+        layer?.cornerRadius = Theme.swapButtonSize / 2
+        layer?.borderWidth = 1
+        layer?.borderColor = Theme.panelBorder.cgColor
+        toolTip = "Swap Halves"
+        setAccessibilityLabel("Swap Halves")
+        target = self
+        action = #selector(clicked)
+        updateImage()
+        updateLook()
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .cursorUpdate, .activeInKeyWindow, .inVisibleRect],
+                                       owner: self))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    private func updateImage() {
+        image = NSImage(systemSymbolName: stacked ? "arrow.up.arrow.down" : "arrow.left.arrow.right",
+                        accessibilityDescription: "Swap Halves")?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold))
+    }
+
+    private func updateLook() {
+        layer?.backgroundColor = (hovered ? Theme.selectedRow : Theme.searchPanel).cgColor
+        contentTintColor = hovered ? Theme.selectedText : Theme.text
+    }
+
+    @objc private func clicked() { onClick?() }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func cursorUpdate(with event: NSEvent) { NSCursor.arrow.set() }
+    override func mouseEntered(with event: NSEvent) { hovered = true; onHover?(true) }
+    override func mouseExited(with event: NSEvent) { hovered = false; onHover?(false) }
 }
 
 /// Invisible strip that reports the pointer entering and leaving it. Clicks pass through to what's below.
@@ -535,6 +750,31 @@ private final class HoverZone: NSView {
 final class ReaderView: PDFView {
     /// Called with where the reader was when a jump moved the page.
     var onJump: ((ReadingPosition) -> Void)?
+    /// Set only on the other half of a split: called when it takes keyboard focus (a click into it, or the
+    /// window's scroll watcher when a scroll starts over it), which makes it the current half.
+    var onFocus: (() -> Void)?
+
+    override func becomeFirstResponder() -> Bool {
+        let became = super.becomeFirstResponder()
+        if became { onFocus?() }
+        return became
+    }
+
+    // PDFKit sets its own pointer (arrow, text I-beam, hand) on every mouse move over the page. Where a resize
+    // strip lies over the page's edge, show the strip's pointer instead, so the whole strip shows it.
+    override func mouseMoved(with event: NSEvent) {
+        if let cursor = resizeCursor(for: event) { cursor.set(); return }
+        super.mouseMoved(with: event)
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        if let cursor = resizeCursor(for: event) { cursor.set(); return }
+        super.cursorUpdate(with: event)
+    }
+
+    private func resizeCursor(for event: NSEvent) -> NSCursor? {
+        (window?.contentView as? ReaderContentView)?.resizeCursor(atWindowPoint: event.locationInWindow)
+    }
     /// Where the reader was when a link to somewhere in this PDF was clicked, until the page moves.
     private var linkClickedFrom: ReadingPosition?
 

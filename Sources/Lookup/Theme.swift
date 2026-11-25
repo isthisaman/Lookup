@@ -14,6 +14,13 @@ enum Theme {
     static let dimText = gray(0x64)
     static let rowCornerRadius: CGFloat = 7
 
+    // Split view: the line on top of the half you're in, and the outline of the other half's tab in the list.
+    static let splitFocusLine = NSColor.systemBlue
+    static let splitFocusLineThickness: CGFloat = 4
+    static let partnerRowBorder = gray(0x4A)
+    /// The round swap button that shows on the split divider while the pointer is over it.
+    static let swapButtonSize: CGFloat = 26
+
     // Search bar (⌘K): the field and the results list float over a dimmed, blurred window.
     static let searchPanel = gray(0x1C)
     static let panelBorder = NSColor(white: 1, alpha: 0.10)

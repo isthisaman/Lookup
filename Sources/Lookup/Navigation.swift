@@ -98,11 +98,15 @@ struct SavedTab: Codable, Equatable, Sendable {
     var url: URL { URL(fileURLWithPath: path) }
 }
 
-/// A reader window as it's saved: its tabs in order, the selected one, and its frame.
+/// A reader window as it's saved: its tabs in order, the selected one, its frame, and its split if any.
 struct SavedWindow: Codable, Equatable, Sendable {
     var tabs: [SavedTab]
     var selected: Int
     var frame: String?   // NSStringFromRect
+    /// In a split, the other half's tab (`selected` is the half the reader was in).
+    var splitPartner: Int? = nil
+    /// In a split, whether the half the reader was in is the first (left or top) one.
+    var focusedFirst: Bool? = nil
 }
 
 /// Something ⇧⌘T can bring back: one tab, or a whole window that was closed.

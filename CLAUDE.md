@@ -38,8 +38,8 @@ abort and window teardown is delayed, so rerun them rather than trusting those r
 
 Run the quiet suite after changes; extend it when adding features. Each `Checks/<name>/main.swift` is compiled with
 `Sources/Lookup/*.swift` **minus `main.swift`** (it must define `launchStart`). Window-free ones (shortcuts,
-contents-index, search-matcher, search-titles, find-matcher, navigation) just run. Test apps (animation, contents, find,
-history, memory, peek, search, tabs) get their
+contents-index, search-matcher, search-titles, find-matcher, navigation, split-layout) just run. Test apps (animation,
+contents, find, history, memory, peek, search, split, tabs) get their
 own bundle id `local.lookup.test.<id>` (`build/Lookup.app` shares UserDefaults with the owner's real app) and report
 `PASS` / `FAIL` / `SKIP` lines and a `RESULT` line. Test PDFs come from `Checks/tools` (made on first run). Everything
 generated goes to `Checks/out/`, which git ignores. Screen capture is blocked here.
@@ -97,7 +97,10 @@ Hiding/showing either bar animates its reveal value (`tabsReveal` / `contentsRev
 the PDF view takes its final size once and then only moves, its left edge stuck to the moving bar (the panel rides
 along with the sidebar's edge the same way). The owner asked for
 this: resizing it every frame makes PDFKit re-render the page. Position changes (side ↔ top) never animate. Width
-clamps keep at least 200pt for the page.
+clamps keep at least 200pt for the page. The resize strips (sidebar, contents panel, split divider) are 7pt (10pt for
+the 4pt split divider) and reach a few points into the page; PDFKit sets its own pointer on every mouse move over the
+page, so `ReaderView.mouseMoved`/`cursorUpdate` yield to a strip that's topmost there
+(`ReaderContentView.resizeCursor(atWindowPoint:)`), and the strips re-set their pointer on every move too.
 
 **Peeking** (hidden sidebar at the left edge, side position only, `Preferences.showsSidebarAtLeftEdge`). A 6pt
 `HoverZone` (tracking area, `hitTest` → nil so clicks pass through) sits on the left edge below the title bar. Resting
@@ -185,11 +188,45 @@ unloaded position as one.
   Apple event, i.e. ⌘Q / the menu. Dock quit, `osascript … quit`, log out and shut down never ask. The alert's
   "Don't ask again" turns the setting off.
 
+**Split view** (Split.swift, ReaderWindowController "Split view"). Two tabs of one window at once, side by side or
+stacked (`Preferences.splitStacked`, ⌃⌘\; divider ratio `Preferences.splitRatio`). The half the reader is in shows
+`selectedTab`; `splitPartner` is the other half's tab and `focusedFirst` says whether the current half is left/top.
+Because the current half is just `selectedTab`, everything per tab (find, ⌘[ ⌘], ⌘E, the contents panel, ⌘W, the
+window title) follows the current half with no extra code.
+- **Starting / ending:** ⌘\ splits with the most recent other tab (a lone tab is duplicated) or un-splits (both tabs
+  stay open). ⇧⌘\ (stored as `"|"`+⇧⌘) opens the ⌘K list in "split" mode (`openSearch(forSplit:)`): a tab of this
+  window goes in the other half; the current tab, or a tab of another window, is duplicated; a recent PDF is opened.
+- **Same PDF twice = two tabs** (`duplicate(_:)`, inserted right after, sharing the `PDFDocument`), so each half keeps
+  its own view, position, history and find query. `indexOfTab(for:)` returns the first copy.
+- **Focus:** `show(_:)` choosing the partner's tab flips halves instead of replacing (the halves never swap places). A
+  click into the other half: `ReaderView.becomeFirstResponder` → `onFocus` → `selectTab` on the next turn (doing it
+  inside the focus change re-enters AppKit). Starting to scroll or pinch-zoom the other half does the same, through a
+  local `.scrollWheel`/`.magnify` event monitor installed only while split (`gestureStarted`): a PDFView never gets
+  `scrollWheel:` itself, its inner `PDFScrollView` takes it, so overriding it there does nothing. Only a wheel step or
+  a gesture's `.began` event counts (`SplitLayout.startsGesture`), never momentum, and the hit-tested view under the
+  pointer must be inside the other half. `onFocus` is set only on the other half's view. The split check sends
+  scroll events through `NSApp.sendEvent`; made-up events carry no window, so `gestureStarted` also accepts a
+  windowless event whose screen location is inside the window. ⌥⌘\ switches. The current half gets a 4pt blue line on top
+  (`Theme.splitFocusLine`); the partner's row in the tab list is outlined (`TabItemView.isPartner`).
+- **Swapping:** `swapHalves()` flips `focusedFirst` and re-shows: the PDFs change places, the divider stays, the reader
+  stays in the same PDF (View ▸ Swap Halves, no default shortcut). A round `SwapButton` (⇄, ⇅ when stacked) shows on
+  the middle of the divider while the pointer is over the divider's strip or the button (enter/exit from both, with a
+  0.25 s re-check of the real pointer on exit so crossing between them doesn't flicker; hidden while dragging the
+  divider, when not split, or under the ⌘K bar). `updateSwapButton(pointer:)` takes an explicit point for checks.
+- **Closing:** closing either half's tab ends the split and the other fills the window; Close Other Tabs un-splits.
+- **Layout:** `SplitLayout` (pure) divides `currentPageFrame()`, so during bar slides both halves keep their final size
+  and only move. Divider and focus line sit just above the pages and under the panels (a peeking sidebar covers
+  them). `minPageAreaWidth` makes the bar clamps leave room for two 200pt halves. The find bar goes in the current
+  half's corner. `markRecent` never unloads the partner. `ReaderContentView.setPages` moves views between halves
+  without removing them.
+- **Saved:** `SavedWindow.splitPartner` / `focusedFirst` (optional, so older sessions still load); reopening restores
+  duplicates as duplicates and calls `restoreSplit`.
+
 **Look.** `Theme` holds fixed dark colors and metrics measured from the owner's reference screenshot (sidebar #252525,
 black page area, #3B3B3B selected row, 28pt rows on a 30pt pitch). Reader windows force `.darkAqua`.
 
 **Preferences** (`UserDefaults`): `tabPosition`, `tabsHidden`, `contentsShown`, `showsSidebarAtLeftEdge`,
-`warnsBeforeQuitting` (changes post `Preferences.didChange`, and every window relayouts), `sidebarWidth`,
+`warnsBeforeQuitting`, `splitStacked` (changes post `Preferences.didChange`, and every window relayouts), `splitRatio`, `sidebarWidth`,
 `contentsWidth`, `tabBarAnimationDuration` (used by both bars and the peek). The last session is under `"lastSession"`.
 
 **Commands and shortcuts** — the single source of truth is `Commands` (Commands.swift):

@@ -73,14 +73,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
         }
 
-        guard let document = PDFDocument(url: url) else {
-            let alert = NSAlert()
-            alert.messageText = "Couldn’t open “\(url.lastPathComponent)”"
-            alert.informativeText = FileManager.default.fileExists(atPath: url.path)
-                ? "The file isn’t a readable PDF." : "The file isn’t there any more (it may have been moved or deleted)."
-            alert.runModal()
-            return nil
-        }
+        guard let document = loadDocument(url) else { return nil }
 
         let reader = target ?? frontmostReader() ?? makeReader()
         reader.addTab(url: url, document: document, position: position)
@@ -88,6 +81,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         NSDocumentController.shared.noteNewRecentDocumentURL(url)
         reportTimingIfAsked(reader)
         return reader
+    }
+
+    /// Reads a PDF, or says why it can't (and returns nil).
+    func loadDocument(_ url: URL) -> PDFDocument? {
+        if let document = PDFDocument(url: url) { return document }
+        let alert = NSAlert()
+        alert.messageText = "Couldn’t open “\(url.lastPathComponent)”"
+        alert.informativeText = FileManager.default.fileExists(atPath: url.path)
+            ? "The file isn’t a readable PDF." : "The file isn’t there any more (it may have been moved or deleted)."
+        alert.runModal()
+        return nil
     }
 
     /// Whether `url` is open in some window.
@@ -119,15 +123,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// Opens a saved window's tabs in a new window with its frame, and selects the tab that was selected.
     private func reopen(_ saved: SavedWindow) {
+        // Files open in other windows stay there; a PDF that was in the window twice (both halves of a
+        // split) comes back twice.
+        let openElsewhere = Set(readerControllers.flatMap { $0.tabs.map(\.url) })
         var reader: ReaderWindowController?
-        for tab in saved.tabs where !isOpen(tab.url) {
+        var reopened: [Int: ReaderTab] = [:]   // saved index → its new tab
+        for (index, tab) in saved.tabs.enumerated() where !openElsewhere.contains(tab.url.standardizedFileURL) {
             let target = reader ?? {
                 let made = makeReader()
                 if let frame = saved.frame { made.window?.setFrame(NSRectFromString(frame), display: false) }
                 reader = made
                 return made
             }()
-            open(tab.url, in: target, position: tab.position)
+            if let first = target.tabs.first(where: { $0.url == tab.url.standardizedFileURL }) {
+                reopened[index] = target.duplicate(first, at: tab.position)
+            } else if open(tab.url, in: target, position: tab.position) === target, let added = target.tabs.last {
+                reopened[index] = added
+            }
         }
         guard let reader else {
             // Everything was open already: show the tab that was selected.
@@ -138,9 +150,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             readers.removeAll { $0 === reader }   // none of its files could be opened
             return
         }
-        if saved.tabs.indices.contains(saved.selected),
-           let index = reader.indexOfTab(for: saved.tabs[saved.selected].url.standardizedFileURL) {
-            reader.selectTab(at: index)
+        if let focused = reopened[saved.selected] {
+            if let partnerIndex = saved.splitPartner, let partner = reopened[partnerIndex] {
+                reader.restoreSplit(focused: focused, partner: partner, focusedFirst: saved.focusedFirst ?? true)
+            } else if let index = reader.tabs.firstIndex(where: { $0 === focused }) {
+                reader.selectTab(at: index)
+            }
         }
         reader.showWindow(nil)
     }
@@ -220,6 +235,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         Preferences.contentsShown.toggle()
     }
 
+    /// Split view halves side by side ↔ stacked (all windows).
+    @objc func toggleSplitStacked(_ sender: Any?) {
+        Preferences.splitStacked.toggle()
+    }
+
     /// ⌘W in a window without tabs (e.g. Settings) closes that window.
     /// Reader windows handle `closeTab(_:)` themselves before it gets here.
     @objc func closeTab(_ sender: Any?) {
@@ -236,6 +256,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             item.title = (Preferences.tabsHidden ? "Show " : "Hide ") + bar
         case #selector(toggleContents(_:)):
             item.title = (Preferences.contentsShown ? "Hide" : "Show") + " Table of Contents"
+        case #selector(toggleSplitStacked(_:)):
+            item.title = Preferences.splitStacked ? "Place Halves Side by Side" : "Stack Halves"
         case #selector(closeTab(_:)):
             return NSApp.keyWindow != nil
         case #selector(reopenClosedTab(_:)):

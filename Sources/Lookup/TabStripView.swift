@@ -65,8 +65,9 @@ final class TabStripView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    /// Shows one tab per title and highlights `selectedIndex`.
-    func update(titles: [String], toolTips: [String], selectedIndex: Int) {
+    /// Shows one tab per title and highlights `selectedIndex` (and outlines `partnerIndex`, the other half
+    /// of a split).
+    func update(titles: [String], toolTips: [String], selectedIndex: Int, partnerIndex: Int? = nil) {
         while items.count < titles.count {
             let item = TabItemView(style: .tab)
             item.onSelect = { [weak self, weak item] in
@@ -92,6 +93,7 @@ final class TabStripView: NSView {
             item.title = titles[index]
             item.toolTip = toolTips[index]
             item.isSelected = index == selectedIndex
+            item.isPartner = index == partnerIndex
         }
         self.selectedIndex = selectedIndex
         layoutItems()
@@ -174,6 +176,11 @@ final class TabItemView: NSView {
         didSet { if isSelected != oldValue { refresh() } }
     }
 
+    /// The tab in the other half of a split: outlined, fainter than the selected one.
+    var isPartner = false {
+        didSet { if isPartner != oldValue { refresh() } }
+    }
+
     /// False in the top bar's "+" button, which shows only the icon.
     var showsTitle = true {
         didSet { label.isHidden = !showsTitle; layoutParts() }
@@ -246,9 +253,17 @@ final class TabItemView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         let fill: NSColor? = (style == .tab && isSelected) ? Theme.selectedRow : (isHovered ? Theme.hoverRow : nil)
-        guard let fill else { return }
-        fill.setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: Theme.rowCornerRadius, yRadius: Theme.rowCornerRadius).fill()
+        if let fill {
+            fill.setFill()
+            NSBezierPath(roundedRect: bounds, xRadius: Theme.rowCornerRadius, yRadius: Theme.rowCornerRadius).fill()
+        }
+        if style == .tab, isPartner, !isSelected {
+            Theme.partnerRowBorder.setStroke()
+            let outline = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.75, dy: 0.75),
+                                       xRadius: Theme.rowCornerRadius - 0.75, yRadius: Theme.rowCornerRadius - 0.75)
+            outline.lineWidth = 1.5
+            outline.stroke()
+        }
     }
 
     /// Clicks anywhere except the close button belong to the row itself.
@@ -292,7 +307,10 @@ final class TabItemView: NSView {
         label.textColor = color
         icon.contentTintColor = color
         closeButton.isHidden = style != .tab || !isHovered
-        if style == .tab { setAccessibilityValue(isSelected) }
+        if style == .tab {
+            setAccessibilityValue(isSelected)
+            setAccessibilityHelp(isPartner && !isSelected ? "In the other half of the split view" : nil)
+        }
         needsDisplay = true
     }
 }

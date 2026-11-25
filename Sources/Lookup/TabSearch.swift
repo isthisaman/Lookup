@@ -362,6 +362,13 @@ final class TabSearchView: NSView, NSTextFieldDelegate, NSTableViewDataSource, N
         updateResults()
     }
 
+    /// The grey hint in the empty field (and its accessibility label).
+    func setPlaceholder(_ text: String) {
+        field.placeholderAttributedString = NSAttributedString(
+            string: text, attributes: [.font: NSFont.systemFont(ofSize: Look.fieldFontSize), .foregroundColor: Theme.dimText])
+        field.setAccessibilityLabel(text)
+    }
+
     /// Puts the cursor in the field. Call once the view is in its window.
     func focusField() {
         window?.makeFirstResponder(field)

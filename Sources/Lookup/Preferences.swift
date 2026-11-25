@@ -53,6 +53,18 @@ enum Preferences {
         set { defaults.set(newValue, forKey: "contentsWidth") }
     }
 
+    /// Whether a split shows its halves top and bottom instead of side by side.
+    static var splitStacked: Bool {
+        get { defaults.bool(forKey: "splitStacked") }
+        set { defaults.set(newValue, forKey: "splitStacked"); changed() }
+    }
+
+    /// The first (left or top) half's share of a split, 0…1.
+    static var splitRatio: Double {
+        get { let ratio = defaults.double(forKey: "splitRatio"); return ratio > 0 && ratio < 1 ? ratio : 0.5 }
+        set { defaults.set(newValue, forKey: "splitRatio") }
+    }
+
     /// Whether ⌘Q asks before quitting while PDFs are open.
     static var warnsBeforeQuitting: Bool {
         get { defaults.object(forKey: "warnsBeforeQuitting") as? Bool ?? true }

@@ -87,9 +87,19 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
     /// Counts tab uses across all windows, for `ReaderTab.lastUsed`.
     private static var useCount: UInt64 = 0
 
+    /// In a split, the other half's tab. The half the reader is in shows `selectedTab`.
+    private(set) var splitPartner: ReaderTab?
+    /// In a split, whether the half the reader is in is the first (left, or top when stacked) one.
+    private(set) var focusedFirst = true
+    /// While split: watches scroll and pinch events to move to the half where one starts. (PDFView's own
+    /// scroll view takes scroll events before the PDFView sees them, so the view itself can't tell.)
+    private var splitGestureMonitor: Any?
+
     /// The ⌘K search bar (made on first use) and what each of its candidates refers to.
     private var tabSearch: TabSearchView?
     private var searchTargets: [SearchTarget] = []
+    /// What choosing a result does: switch to it (⌘K), or put it in the other half of a split (⇧⌘\).
+    private var searchForSplit = false
     /// The find bar (⌘F), made on first use.
     private(set) var find: FindController?
 
@@ -131,6 +141,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         super.init(window: window)
         window.delegate = self
         readerView.tabStrip.delegate = self
+        readerView.onSwapHalves = { [weak self] in self?.swapHalves() }
         NotificationCenter.default.addObserver(self, selector: #selector(preferencesDidChange(_:)),
                                                name: Preferences.didChange, object: nil)
         applyPreferences()
@@ -153,7 +164,9 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
 
     /// The window as it's saved with a session or when it's closed.
     var saved: SavedWindow {
-        SavedWindow(tabs: tabs.map(\.saved), selected: max(selectedIndex, 0), frame: window.map { NSStringFromRect($0.frame) })
+        let partner = splitPartner.flatMap { partner in tabs.firstIndex { $0 === partner } }
+        return SavedWindow(tabs: tabs.map(\.saved), selected: max(selectedIndex, 0), frame: window.map { NSStringFromRect($0.frame) },
+                           splitPartner: partner, focusedFirst: partner == nil ? nil : focusedFirst)
     }
 
     func selectTab(at index: Int) {
@@ -167,6 +180,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
     func closeTab(at index: Int) {
         guard tabs.indices.contains(index) else { return }
         finishRecentSwitch()
+        let current = selectedTab
         let closed = tabs.remove(at: index)
         recentTabs.removeAll { $0 === closed }
         RecentlyClosed.shared.add(.tab(closed.saved))   // ⇧⌘T brings it back
@@ -175,29 +189,98 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         closed.unloadView()
         guard !tabs.isEmpty else {
             selectedIndex = -1
-            readerView.pdfView = nil
+            splitPartner = nil
+            readerView.setPages(focused: nil, other: nil, focusedFirst: true)
             window?.close()
             return
         }
-        // Keep the same tab selected; if the selected one closed, take its right-hand neighbour.
-        if index < selectedIndex { selectedIndex -= 1 }
-        selectTab(at: min(selectedIndex, tabs.count - 1))
+        // Closing either half of a split ends it, and the other half fills the window. Otherwise keep
+        // the same tab selected; if the selected one closed, take its right-hand neighbour.
+        var next = current
+        if closed === splitPartner {
+            splitPartner = nil
+        } else if closed === current, let partner = splitPartner {
+            next = partner
+            splitPartner = nil
+        }
+        if let next, next !== closed, let nextIndex = tabs.firstIndex(where: { $0 === next }) {
+            selectedIndex = nextIndex
+            selectTab(at: nextIndex)
+        } else {
+            selectTab(at: min(index, tabs.count - 1))
+        }
     }
 
     /// Displays a tab without touching the recent-tab order.
     private func show(_ index: Int) {
         closeTabSearch(restoreFocus: false)   // any tab change ends a search; the new page takes focus below
-        selectedIndex = index
         let tab = tabs[index]
+        if let partner = splitPartner, partner === tab, let current = selectedTab, current !== tab {
+            // The tab in the other half of the split: go to that half.
+            splitPartner = current
+            focusedFirst.toggle()
+        }
+        selectedIndex = index
         if find?.tab !== tab { find?.close(restoreFocus: false) }   // the find bar belongs to the tab it searched
         let view = tab.loadView()
-        readerView.pdfView = view                   // gives the view its frame
+        let other = splitPartner?.loadView()
+        // A click into the other half makes it the current one: right after the click (it's taking focus
+        // at that moment, and the click itself, e.g. on a link, still goes to it).
+        view.onFocus = nil
+        if let partner = splitPartner {
+            other?.onFocus = { [weak self, weak partner] in
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        guard let self, let partner, partner === self.splitPartner,
+                              let index = self.tabs.firstIndex(where: { $0 === partner }) else { return }
+                        self.selectTab(at: index)
+                    }
+                }
+            }
+        }
+        readerView.setPages(focused: view, other: other, focusedFirst: focusedFirst)   // gives the views their frames
         tab.restorePositionIfNeeded()
+        splitPartner?.restorePositionIfNeeded()
         window?.title = tab.url.lastPathComponent   // used by the Window menu and Mission Control
         window?.representedURL = tab.url
         window?.makeFirstResponder(view)            // so arrow keys / space scroll the page
         reloadTabStrip()
         updateContentsPanel()
+        watchSplitGestures(splitPartner != nil)
+    }
+
+    private func watchSplitGestures(_ watch: Bool) {
+        if watch, splitGestureMonitor == nil {
+            splitGestureMonitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .magnify]) { [weak self] event in
+                MainActor.assumeIsolated { self?.gestureStarted(event) }
+                return event
+            }
+        } else if !watch, let monitor = splitGestureMonitor {
+            NSEvent.removeMonitor(monitor)
+            splitGestureMonitor = nil
+        }
+    }
+
+    /// A scroll or pinch starting over the other half of the split makes it the current half (the event
+    /// itself still goes on to scroll it). Also used by the checks.
+    func gestureStarted(_ event: NSEvent) {
+        guard let window, let view = splitPartner?.pdfView, readerView.overlay == nil else { return }
+        let starts = event.type == .magnify
+            ? event.phase == .began
+            : SplitLayout.startsGesture(phase: event.phase, momentumPhase: event.momentumPhase)
+        guard starts else { return }
+        let inWindow: NSPoint
+        if event.window === window {
+            inWindow = event.locationInWindow
+        } else if event.window == nil, window.frame.contains(event.locationInWindow) {
+            inWindow = window.convertPoint(fromScreen: event.locationInWindow)   // made-up events (checks)
+        } else {
+            return
+        }
+        // What's under the pointer must be that half (not the find bar, a peeking sidebar…).
+        let point = readerView.superview.map { $0.convert(inWindow, from: nil) } ?? inWindow
+        guard let hit = readerView.hitTest(point), hit.isDescendant(of: view) else { return }
+        window.makeFirstResponder(view)   // → onFocus → that half becomes current
     }
 
     /// Points the contents panel at the selected tab. A closed panel stops following the page,
@@ -217,13 +300,15 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         tab.lastUsed = Self.useCount
         recentTabs.removeAll { $0 === tab }
         recentTabs.insert(tab, at: 0)
-        for stale in recentTabs.dropFirst(Self.loadedTabLimit) { stale.unloadView() }
+        // The other half of a split stays loaded however long ago it was used.
+        for stale in recentTabs.dropFirst(Self.loadedTabLimit) where stale !== splitPartner { stale.unloadView() }
     }
 
     private func reloadTabStrip() {
         readerView.tabStrip.update(titles: tabs.map(\.title),
                                    toolTips: tabs.map(\.url.path),
-                                   selectedIndex: selectedIndex)
+                                   selectedIndex: selectedIndex,
+                                   partnerIndex: splitPartner.flatMap { partner in tabs.firstIndex { $0 === partner } })
     }
 
     /// Tab number from the "Go to Tab" menu: 1–8 are positions, 9 means the last tab.
@@ -346,10 +431,18 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
             closeTabSearch(restoreFocus: true)
             return
         }
+        openSearch(forSplit: false)
+    }
+
+    /// Shows the search bar: to switch to a tab (⌘K) or to choose the other half of a split (⇧⌘\).
+    /// No key-window check: the checks call this directly.
+    func openSearch(forSplit: Bool) {
         finishRecentSwitch()
         let (candidates, targets) = searchCandidates()
         let search = tabSearch ?? makeTabSearch()
         searchTargets = targets
+        searchForSplit = forSplit
+        search.setPlaceholder(forSplit ? "Open a PDF in the other half" : "Search tabs and recent PDFs")
         readerView.overlay = search
         search.begin(candidates)
         search.focusField()
@@ -391,10 +484,16 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         return (candidates, targets)
     }
 
-    private func chooseSearchResult(_ index: Int) {
+    /// Acts on the result at `index` of the open search, as if it had been chosen (also used by the checks).
+    func chooseSearchResult(_ index: Int) {
         guard searchTargets.indices.contains(index) else { return }
         let target = searchTargets[index]
+        let forSplit = searchForSplit
         closeTabSearch(restoreFocus: true)
+        if forSplit {
+            chooseForSplit(target)
+            return
+        }
         if let url = target.recentURL {
             (NSApp.delegate as? AppDelegate)?.open([url], in: self)
             return
@@ -469,6 +568,111 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         return text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
     }
 
+    // MARK: Split view (⌘\, ⇧⌘\, ⌥⌘\)
+
+    /// Splits the window with the previously used tab, or ends the split (both tabs stay open).
+    @objc func toggleSplitView(_ sender: Any?) {
+        guard isKey else { return }
+        toggleSplit()
+    }
+
+    /// Asks which PDF goes in the other half (the ⌘K list), then splits.
+    @objc func splitWithChosenPDF(_ sender: Any?) {
+        guard isKey else { return }
+        if readerView.overlay != nil {
+            closeTabSearch(restoreFocus: true)
+            return
+        }
+        openSearch(forSplit: true)
+    }
+
+    /// Moves to the other half of a split.
+    @objc func switchSplitHalf(_ sender: Any?) {
+        guard isKey, let partner = splitPartner, let index = tabs.firstIndex(where: { $0 === partner }) else { return }
+        selectTab(at: index)
+    }
+
+    /// Swaps the two halves' places. The divider stays put and the reader stays in the same PDF.
+    @objc func swapSplitHalves(_ sender: Any?) {
+        guard isKey else { return }
+        swapHalves()
+    }
+
+    /// No key-window check: the divider's swap button and the checks call this directly.
+    func swapHalves() {
+        guard splitPartner != nil else { return }
+        focusedFirst.toggle()
+        show(selectedIndex)
+    }
+
+    /// ⌘\: splits with the tab used before this one (with a single tab, the same PDF twice), or un-splits.
+    /// No key-window check: the checks call this directly.
+    func toggleSplit() {
+        if splitPartner != nil {
+            unsplit()
+            return
+        }
+        guard let current = selectedTab else { return }
+        split(with: recentTabs.first { $0 !== current } ?? duplicate(current))
+    }
+
+    /// Shows `partner` in the other half (a new split puts the current tab first: left or top).
+    func split(with partner: ReaderTab) {
+        guard let current = selectedTab, partner !== current, tabs.contains(where: { $0 === partner }) else { return }
+        finishRecentSwitch()
+        if splitPartner == nil { focusedFirst = true }
+        splitPartner = partner
+        markRecent(partner)
+        markRecent(current)   // the current tab stays the most recent
+        show(selectedIndex)
+    }
+
+    /// Ends the split: the half the reader is in fills the window, the other tab stays open.
+    func unsplit() {
+        guard splitPartner != nil else { return }
+        splitPartner = nil
+        show(selectedIndex)
+    }
+
+    /// Puts a reopened window's split back.
+    func restoreSplit(focused: ReaderTab, partner: ReaderTab, focusedFirst: Bool) {
+        guard let index = tabs.firstIndex(where: { $0 === focused }) else { return }
+        selectTab(at: index)
+        split(with: partner)
+        self.focusedFirst = focusedFirst
+        show(selectedIndex)
+    }
+
+    /// A second tab for the same PDF, right after `tab` (so one PDF can be in both halves). It shares the
+    /// loaded document and starts where `tab` is (or at `position`).
+    @discardableResult
+    func duplicate(_ tab: ReaderTab, at position: ReadingPosition? = nil) -> ReaderTab {
+        let copy = ReaderTab(url: tab.url, document: tab.document, position: position ?? tab.position)
+        let index = (tabs.firstIndex { $0 === tab } ?? tabs.count - 1) + 1
+        tabs.insert(copy, at: index)
+        if index <= selectedIndex { selectedIndex += 1 }
+        reloadTabStrip()
+        return copy
+    }
+
+    /// ⇧⌘\ chose a result: put it in the other half.
+    private func chooseForSplit(_ target: SearchTarget) {
+        if let url = target.recentURL {
+            guard let document = (NSApp.delegate as? AppDelegate)?.loadDocument(url) else { return }
+            let tab = ReaderTab(url: url.standardizedFileURL, document: document)
+            tabs.append(tab)
+            NSDocumentController.shared.noteNewRecentDocumentURL(url)
+            split(with: tab)
+            return
+        }
+        guard let tab = target.tab, let reader = target.reader else { return }   // closed meanwhile
+        if reader === self, tab !== selectedTab {
+            split(with: tab)
+        } else {
+            split(with: duplicate(tab))   // the current PDF, or one open in another window: a tab for it here
+        }
+    }
+
     // MARK: Back and forward (⌘[ / ⌘])
 
     @objc func goBackInPDF(_ sender: Any?) {
@@ -498,6 +702,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         guard tabs.indices.contains(sender.tag) else { return }
         finishRecentSwitch()
         let kept = tabs[sender.tag]
+        splitPartner = nil
         for tab in tabs where tab !== kept {
             RecentlyClosed.shared.add(.tab(tab.saved))   // each comes back with its own ⇧⌘T
             tab.unloadView()                             // free their pages, as closeTab(at:) does
@@ -529,6 +734,13 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
             return isKey && selectedTab != nil
         case #selector(findWithSelection(_:)):
             return isKey && selectionForFind != nil
+        case #selector(toggleSplitView(_:)):
+            item.title = splitPartner == nil ? "Split View With Previous Tab" : "Close Split View"
+            return isKey && selectedTab != nil
+        case #selector(splitWithChosenPDF(_:)):
+            return isKey && selectedTab != nil
+        case #selector(switchSplitHalf(_:)), #selector(swapSplitHalves(_:)):
+            return isKey && splitPartner != nil
         case #selector(goBackInPDF(_:)):
             return isKey && selectedTab?.history.canGoBack == true
         case #selector(goForwardInPDF(_:)):
@@ -548,6 +760,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         readerView.revealsSidebarAtEdge = Preferences.showsSidebarAtLeftEdge
         readerView.setTabs(position: Preferences.tabPosition, hidden: Preferences.tabsHidden, animated: animated)
         readerView.setContents(shown: Preferences.contentsShown, animated: animated)
+        readerView.setSplitStacked(Preferences.splitStacked)
         updateContentsPanel()
     }
 
@@ -570,6 +783,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
 
     func windowWillClose(_ notification: Notification) {
         isClosed = true
+        watchSplitGestures(false)
         closeTabSearch(restoreFocus: false)
         find?.close(restoreFocus: false)
         finishRecentSwitch()

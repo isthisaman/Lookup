@@ -104,6 +104,24 @@ enum Commands {
         id: "toggleContents", title: "Show Table of Contents", settingsTitle: "Show or Hide Table of Contents",
         action: #selector(AppDelegate.toggleContents(_:)), shortcut: Shortcut("c", [.command, .control]))
 
+    /// Split view: two tabs at once. ⌘\ splits with the previous tab (or ends the split), ⇧⌘\ asks which
+    /// PDF goes in the other half. ⇧\ arrives as "|" (see the shortcut encoding notes).
+    static let toggleSplit = Command(
+        id: "toggleSplit", title: "Split View With Previous Tab", settingsTitle: "Split With Previous Tab, or Close Split",
+        action: #selector(ReaderWindowController.toggleSplitView(_:)), shortcut: Shortcut("\\", .command))
+    static let splitWithChosen = Command(
+        id: "splitWithChosen", title: "Split View With…", settingsTitle: "Split, Choosing the Other PDF",
+        action: #selector(ReaderWindowController.splitWithChosenPDF(_:)), shortcut: Shortcut("|", [.command, .shift]))
+    static let switchSplitHalf = Command(
+        id: "switchSplitHalf", title: "Switch to Other Half",
+        action: #selector(ReaderWindowController.switchSplitHalf(_:)), shortcut: Shortcut("\\", [.command, .option]))
+    static let swapSplitHalves = Command(
+        id: "swapSplitHalves", title: "Swap Halves",
+        action: #selector(ReaderWindowController.swapSplitHalves(_:)), shortcut: nil)
+    static let toggleSplitStacked = Command(
+        id: "toggleSplitStacked", title: "Stack Halves", settingsTitle: "Halves Side by Side or Stacked",
+        action: #selector(AppDelegate.toggleSplitStacked(_:)), shortcut: Shortcut("\\", [.command, .control]))
+
     /// Sections shown in Settings, in order.
     static let groups: [(title: String, commands: [Command])] = [
         ("File", [open, reopenClosedTab, restoreSession, closeTab, closeWindow]),
@@ -111,6 +129,7 @@ enum Commands {
         ("Find", [find, findNext, findPrevious, findWithSelection]),
         ("Tabs", [searchTabs, recentTab, recentTabReverse, nextTab, previousTab] + goToTab),
         ("View", [toggleTabPosition, toggleTabsHidden, toggleContents]),
+        ("Split View", [toggleSplit, splitWithChosen, switchSplitHalf, swapSplitHalves, toggleSplitStacked]),
     ]
 
     static let all: [Command] = groups.flatMap(\.commands)
