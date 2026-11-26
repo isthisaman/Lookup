@@ -22,6 +22,11 @@ open -n --env LOOKUP_TIMING=1 --stdout /tmp/t.txt -a "$PWD/build/Lookup.app" fil
 
 Running the binary directly with a file argument no longer opens the file on this macOS; go through `open` as above.
 
+**App icon:** `Resources/AppIcon.svg` is the source (two eyes looking up over a page; Apple's 824 px icon shape on a
+1024 canvas). `build.sh` turns it into `build/AppIcon.icns` with `Resources/make_icon.swift` (AppKit reads SVG itself,
+then `iconutil`), only when the SVG or script is newer, and `Info.plist` names it (`CFBundleIconFile`). The app never
+loads it at launch.
+
 The `ld: warning: search path ... not found` lines come from the missing Xcode test libraries and are harmless.
 For memory, use `footprint <pid>` (phys_footprint); RSS overstates it.
 

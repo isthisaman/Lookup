@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Lookup's app icon: two eyes looking up over a page. build.sh turns this into AppIcon.icns
+       (Resources/make_icon.swift). Body = Apple's 824 px icon shape (continuous corners, radius 185.4)
+       centred on the 1024 px canvas. -->
+  <defs>
+    <linearGradient id="bg" gradientUnits="userSpaceOnUse" x1="0" y1="100" x2="0" y2="924">
+      <stop offset="0" stop-color="#2B95FF"/>
+      <stop offset="1" stop-color="#0773E6"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#bg)" d="M383.4 100L640.6 100C722.2 100 763 100 799.8 112.1L806.9 113.9C854.9 131.3 892.7 169.1 910.1 217.1L911.9 224.2C924 261 924 301.8 924 383.4L924 640.6C924 722.2 924 763 911.9 799.8L910.1 806.9C892.7 854.9 854.9 892.7 806.9 910.1L799.8 911.9C763 924 722.2 924 640.6 924L383.4 924C301.8 924 261 924 224.2 911.9L217.1 910.1C169.1 892.7 131.3 854.9 113.9 806.9L112.1 799.8C100 763 100 722.2 100 640.6L100 383.4C100 301.8 100 261 112.1 224.2L113.9 217.1C131.3 169.1 169.1 131.3 217.1 113.9L224.2 112.1C261 100 301.8 100 383.4 100Z"/>
+
+  <!-- Eyes, pupils at the top: looking up -->
+  <circle cx="380" cy="512" r="132" fill="#FFFFFF"/>
+  <circle cx="644" cy="512" r="132" fill="#FFFFFF"/>
+  <circle cx="380" cy="450" r="66" fill="#141414"/>
+  <circle cx="644" cy="450" r="66" fill="#141414"/>
+  <circle cx="405" cy="425" r="18" fill="#FFFFFF"/>
+  <circle cx="669" cy="425" r="18" fill="#FFFFFF"/>
+
+  <!-- The page in front; its background-coloured outline keeps it apart from the eyes -->
+  <rect x="224" y="570" width="576" height="247" rx="33" fill="#F5F5F2" stroke="url(#bg)" stroke-width="25"/>
+  <rect x="290" y="636" width="330" height="25" rx="12.5" fill="#B9C7DD"/>
+  <rect x="290" y="685" width="428" height="25" rx="12.5" fill="#B9C7DD"/>
+  <rect x="290" y="734" width="247" height="25" rx="12.5" fill="#B9C7DD"/>
+</svg>
