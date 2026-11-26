@@ -1,0 +1,190 @@
+<!--
+Lookup's help, shown in Help ▸ Lookup Help. Each "# Title {#id}" starts a topic; "settings=page" ends that topic
+with a Customize box holding the page's settings (general, tabs, search, split, shortcuts).
+
+  ## Heading             a heading inside a topic
+  - text                 a bullet (indented lines below it continue it)
+  **bold**               bold
+  `Esc`                  a key, drawn like a key cap
+  {find}                 a command's current shortcut, or where it is in the menus when it has none
+                         (ids are in Sources/Lookup/Commands.swift)
+  [words](help:find)     a link to another topic
+  [words](settings:tabs) a link that opens a Settings page
+  {{shortcuts}}          the list of every command and its current shortcut
+
+Text before the first topic, and lines inside comments like this one, are not shown.
+-->
+
+# Opening PDFs {#opening}
+
+Lookup shows each PDF as a tab in a window. Open PDFs with {open} (you can choose several at once), double-click
+one in Finder, use Finder's Open With ▸ Lookup, or drop it on Lookup's icon in the Dock.
+
+- A PDF that's already open isn't opened twice: Lookup takes you to its tab.
+- New PDFs open as tabs in the front window.
+- Clicking Lookup's icon in the Dock with no window open asks for a PDF.
+- Every PDF you open joins the recent list, which [Search](help:search) can find later.
+
+## Closing
+
+{closeTab} closes the current tab, and closing the last tab closes the window. {closeWindow} closes the window with
+all its tabs. Closed something by mistake? See [Reopening](help:reopening).
+
+# Tabs and the sidebar {#tabs settings=tabs}
+
+Each PDF is a tab. The tabs are listed in a sidebar on the left, or in a bar along the top: switch between the two
+with {toggleTabPosition}. {toggleTabsHidden} hides or shows them. Drag the sidebar's edge to make it wider or
+narrower.
+
+## Moving between tabs
+
+- Click a tab, or press {tab1} to go to the first tab, {lastTab} for the last one (the numbers in between work
+  too, up to 8).
+- {nextTab} and {previousTab} go down and up the list.
+- {searchTabs} finds a tab by its name: see [Search](help:search).
+- Drag a tab up or down to change the order. The numbers follow the new order.
+
+## Back and forth between two tabs
+
+A quick tap of {recentTab} goes back to the tab you used before, so tapping again takes you back and forth between
+two tabs. Hold the modifier key a little longer and Lookup goes down the sidebar instead: each extra tap moves one
+more tab down ({recentTabReverse} goes up), and letting go stays on that tab. Two taps in a row also go two tabs
+down.
+
+Prefer every tap to simply go to the next tab? Turn off the quick tap below. How long counts as "quick" can be set
+too.
+
+When you switch to another tab, its name shows at the top of the page for a moment.
+
+## Peeking at a hidden sidebar
+
+With the sidebar hidden, rest the pointer on the window's left edge: the sidebar slides in over the page, without
+moving it. Move the pointer back to the page and the sidebar slides away. This works only with tabs on the side.
+
+## Memory
+
+To keep memory low, Lookup keeps only the five tabs you used most recently ready to show. Going back to an older
+tab opens it again at the same place, which can take a moment.
+
+# Search {#search settings=search}
+
+{searchTabs} opens a search bar over the window. Type part of a name to find:
+
+- tabs that are open, in any Lookup window,
+- PDFs you opened before,
+- PDFs in your search folders (to start with, Downloads and Drive/Books), even ones you've never opened.
+
+Every word you type has to match, in any order. Matches at the start of a name or of a word come first; you can
+also type part of a folder's name. Capitals and accents don't matter. When matches are equally good, open tabs
+come first, then recent PDFs, then the rest.
+
+## Keys in the search bar
+
+- `↑` and `↓` (or `⌃P` and `⌃N`, or `Tab`) move through the results; `Page Up` and `Page Down` jump.
+- `Return` opens the chosen PDF. An open tab is shown where it is; anything else opens as a new tab.
+- `Esc` closes the bar, and so does switching tabs or clicking another window.
+
+## Search folders
+
+Lookup looks through each search folder and all the folders inside it, newest PDFs first. Add or remove folders
+in [Settings ▸ Search](settings:search). The first time Lookup looks in Downloads, macOS asks whether to allow it.
+
+# Find in the PDF {#find}
+
+{find} opens a small find bar at the top right of the page. Type to search the PDF's text: matches are highlighted
+and the bar shows how many there are.
+
+- {findNext} and {findPrevious} go to the next and previous match. In the bar, `Return` and `⇧Return` do the same.
+- {findWithSelection} searches for the text you have selected.
+- Capitals and accents don't matter, and a phrase is found even where it breaks across two lines.
+- Each tab remembers its own search. `Esc` closes the bar.
+
+Lookup reads a long book's text in the background the first time you search it, so matches on later pages can take
+a moment to show up.
+
+# Table of contents {#contents}
+
+{toggleContents} shows the PDF's table of contents in a panel between the tabs and the page. Click an entry to go
+there; {goBack} brings you back to where you were.
+
+- As you scroll, the chapter you're reading is highlighted.
+- Click the arrows to open or close a section. Each tab remembers which sections are open and where the list was.
+- Drag the panel's edge to make it wider or narrower.
+- A PDF without a table of contents says so.
+
+# Pages, back and forward {#pages}
+
+## The page box
+
+While you scroll, a small box at the bottom right of the page shows where you are, like "10 / 120". It fades once
+you stop; rest the pointer there to bring it back. In a book with printed page numbers it shows the printed number
+first, then the file's page.
+
+## Going to a page
+
+Click the number in the page box, or press {goToPage}, type a page and press `Return`. You can type a printed page
+number (like "xii" or "45") or the file's page. `Esc` cancels.
+
+## Back and forward
+
+{goBack} takes you back to where you were before you clicked a link, a table of contents entry or went to a page;
+{goForward} goes forward again. Scrolling and searching aren't remembered, so Back always returns to a real jump.
+Each tab has its own history.
+
+## Zoom
+
+Pinch on the trackpad to zoom. Each tab keeps its own zoom.
+
+# Split view {#split settings=split}
+
+Split view shows two tabs of a window at once, side by side or one above the other.
+
+- {toggleSplit} splits the window with the tab you used before (a single tab is shown twice), and ends the split
+  again. Both tabs stay open.
+- {splitWithChosen} lets you pick the other half from the search list. Picking the PDF you're reading shows it
+  twice, each half at its own page: that adds a second tab for it.
+- Click into a half, or start scrolling it, to read there. {switchSplitHalf} switches halves from the keyboard. A
+  blue line marks the half you're in, and the other half's tab is outlined in the list.
+- Find, back and forward, the table of contents and closing a tab all work on the half you're in.
+- Drag the divider to change the sizes. Rest the pointer on it to show a ⇄ button that swaps the two halves
+  ({swapSplitHalves} does the same).
+- {toggleSplitStacked} switches between side by side and one above the other.
+- Closing either tab ends the split.
+
+# Reopening and sessions {#reopening settings=general}
+
+- {reopenClosedTab} brings back the last tab you closed, at the page you left it. Closing a window with several
+  tabs counts as one: they all come back together, in a new window. Lookup remembers the last 20 until it quits.
+- {restoreSession} reopens the windows and tabs you had when Lookup last quit, each at its page. PDFs that are
+  already open stay where they are.
+
+## Quitting
+
+While PDFs are open, `⌘Q` (Lookup ▸ Quit) asks first. Quitting from the Dock, logging out and shutting down never
+ask. Tick "Don't ask again" in the question, or turn it off below.
+
+# Look and layout {#look}
+
+Reader windows are always dark, with a black page area, so the pages stand out.
+
+- Drag the edge of the sidebar, the table of contents or the split divider to resize them. Lookup remembers the
+  sizes.
+- The sidebar, tab bar and table of contents slide in and out. Set how fast, or turn it off, in
+  [Settings ▸ Tabs](settings:tabs). Reduce Motion (System Settings ▸ Accessibility ▸ Display) turns sliding off
+  too.
+- With Reduce Transparency on, the search bar darkens the window behind it instead of blurring it.
+- Tabs can sit on the side or on top: see [Tabs and the sidebar](help:tabs).
+
+# Keyboard shortcuts {#shortcuts settings=shortcuts}
+
+These are the shortcuts as they're set now. Change any of them in [Settings ▸ Shortcuts](settings:shortcuts).
+
+{{shortcuts}}
+
+## Other keys
+
+- In the search bar: `↑` `↓` to choose, `Return` to open, `Esc` to close.
+- In the find bar: `Return` for the next match, `⇧Return` for the previous one, `Esc` to close.
+- In the page box: type a page, `Return` to go there, `Esc` to cancel.
+- `⌘,` opens Settings, `⌘Q` quits.
+- {showHelp} opens this window, and {showShortcutsHelp} opens this page. In Help, {find} goes to the search field.

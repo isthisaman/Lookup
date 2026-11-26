@@ -127,6 +127,15 @@ enum Commands {
         id: "toggleSplitStacked", title: "Stack Halves", settingsTitle: "Halves Side by Side or Stacked",
         action: #selector(AppDelegate.toggleSplitStacked(_:)), shortcut: Shortcut("\\", [.command, .control]))
 
+    /// The Help window. ⌘? arrives as "?" with ⇧ held (see the shortcut encoding notes). Not `showHelp:`, which
+    /// NSApplication implements itself (it looks for an Apple help book) and would catch first.
+    static let showHelp = Command(
+        id: "showHelp", title: "Lookup Help",
+        action: #selector(AppDelegate.openHelp(_:)), shortcut: Shortcut("?", [.command, .shift]))
+    static let showShortcutsHelp = Command(
+        id: "showShortcutsHelp", title: "Keyboard Shortcuts", settingsTitle: "Keyboard Shortcuts (in Help)",
+        action: #selector(AppDelegate.openShortcutsHelp(_:)), shortcut: nil)
+
     /// Sections shown in Settings, in order.
     static let groups: [(title: String, commands: [Command])] = [
         ("File", [open, reopenClosedTab, restoreSession, closeTab, closeWindow]),
@@ -135,6 +144,7 @@ enum Commands {
         ("Tabs", [searchTabs, recentTab, recentTabReverse, nextTab, previousTab] + goToTab),
         ("View", [toggleTabPosition, toggleTabsHidden, toggleContents]),
         ("Split View", [toggleSplit, splitWithChosen, switchSplitHalf, swapSplitHalves, toggleSplitStacked]),
+        ("Help", [showHelp, showShortcutsHelp]),
     ]
 
     static let all: [Command] = groups.flatMap(\.commands)
@@ -194,6 +204,18 @@ final class ShortcutStore {
     func register(_ item: NSMenuItem, for command: Command) {
         menuItems[command.id] = item
         apply(command)
+    }
+
+    /// Where a command is in the menu bar, e.g. "View ▸ Swap Halves" (nil before the menus exist).
+    func menuPath(for command: Command) -> String? {
+        guard let item = menuItems[command.id] else { return nil }
+        var titles = [item.title]
+        var menu = item.menu
+        while let current = menu, let parent = current.supermenu {
+            if let owner = parent.items.first(where: { $0.submenu === current }) { titles.insert(owner.title, at: 0) }
+            menu = parent
+        }
+        return titles.joined(separator: " ▸ ")
     }
 
     /// Title of a built-in menu item (such as "Quit Lookup") that already uses `shortcut`.

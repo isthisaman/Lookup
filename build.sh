@@ -20,6 +20,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Lookup"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp "$ICON" "$APP/Contents/Resources/AppIcon.icns"
+cp Resources/Help.md "$APP/Contents/Resources/Help.md"   # Help ▸ Lookup Help reads it when first opened
 codesign --force --sign - "$APP" >/dev/null   # ad-hoc signature so macOS will run it
 
 echo "Built $APP"

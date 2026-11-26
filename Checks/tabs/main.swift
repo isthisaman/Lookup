@@ -369,13 +369,14 @@ final class Harness {
         check("⌥⇥ / ⇧⇥ can't be recorded (they never reach menus)", Shortcut(event: optionTab) == nil && Shortcut(event: shiftTab) == nil)
         check("tab rows accept the first click", TabItemView(style: .tab).acceptsFirstMouse(for: nil))
 
-        // --- Settings window + recorder
+        // --- Settings window + recorder (Settings ▸ Shortcuts)
         delegate.showSettings(nil)
+        SettingsWindowController.shared.show(.shortcuts)
         await pause(300)
-        let settings = SettingsWindowController.shared.window
+        var settings = SettingsWindowController.shared.window
         settings?.makeKeyAndOrderFront(nil)
         await pause()
-        let recorders = allSubviews(of: settings?.contentView).compactMap { $0 as? ShortcutRecorderView }
+        var recorders = allSubviews(of: settings?.contentView).compactMap { $0 as? ShortcutRecorderView }
         check("settings: one recorder per command", recorders.count == Commands.all.count, "\(recorders.count) vs \(Commands.all.count)")
         settings?.appearance = NSAppearance(named: .aqua)
         settings?.contentView?.layoutSubtreeIfNeeded()
@@ -396,6 +397,11 @@ final class Harness {
             await pause(300)
             check("closing Settings disarms the field", second.accessibilityValue() as? String != "Type shortcut…",
                   String(describing: second.accessibilityValue()))
+            // Closing let go of that window; ⌘, made a new one, on the same page.
+            settings = SettingsWindowController.shared.window
+            recorders = allSubviews(of: settings?.contentView).compactMap { $0 as? ShortcutRecorderView }
+            check("Settings reopens on Shortcuts", SettingsWindowController.shared.page == .shortcuts
+                  && recorders.count == Commands.all.count)
         }
 
         if let first = recorders.first {

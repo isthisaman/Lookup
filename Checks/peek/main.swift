@@ -232,8 +232,8 @@ final class PeekHarness {
         keyCheck("tabs on top: the left edge does nothing", bar?.isHidden == true, "bar hidden \(String(describing: bar?.isHidden))")
         Preferences.tabPosition = .side
 
-        // Settings checkbox.
-        SettingsWindowController.shared.showWindow(nil)
+        // Settings checkbox (Settings ▸ Tabs).
+        SettingsWindowController.shared.show(.tabs)
         await pause(300)
         func allViews(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(allViews) }
         let settingsViews: [NSView] = SettingsWindowController.shared.window?.contentView.map { allViews($0) } ?? []

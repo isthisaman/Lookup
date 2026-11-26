@@ -28,7 +28,10 @@ then `iconutil`), only when the SVG or script is newer, and `Info.plist` names i
 loads it at launch.
 
 The `ld: warning: search path ... not found` lines come from the missing Xcode test libraries and are harmless.
-For memory, use `footprint <pid>` (phys_footprint); RSS overstates it.
+For memory, use `footprint <pid>` (phys_footprint); RSS overstates it. Measure once it's steady: right after drawing,
+graphics memory (IOSurface) is counted until macOS marks it reclaimable a second or two later (flipping through
+Help's topics read +80 MB at once, +20 MB a second later; `Checks/help` has `steadyFootprint`). A window covering
+another one also lets the covered one's page drawings go, which can make a reading drop below the baseline.
 
 ## Checks (no test target)
 
@@ -43,8 +46,9 @@ abort and window teardown is delayed, so rerun them rather than trusting those r
 
 Run the quiet suite after changes; extend it when adding features. Each `Checks/<name>/main.swift` is compiled with
 `Sources/Lookup/*.swift` **minus `main.swift`** (it must define `launchStart`). Window-free ones (shortcuts,
-contents-index, search-matcher, search-titles, find-matcher, navigation, split-layout, page-numbers, folder-scan) just run.
-Test apps (animation, contents, find, history, library, memory, pagebox, peek, search, split, tabs) get their
+contents-index, search-matcher, search-titles, find-matcher, navigation, split-layout, page-numbers, folder-scan,
+help-content) just run. Test apps (animation, contents, find, help, history, library, memory, pagebox, peek, search,
+split, tabs) get their
 own bundle id `local.lookup.test.<id>` (`build/Lookup.app` shares UserDefaults with the owner's real app) and report
 `PASS` / `FAIL` / `SKIP` lines and a `RESULT` line. Test PDFs come from `Checks/tools` (made on first run). Everything
 generated goes to `Checks/out/`, which git ignores. Screen capture is blocked here.
@@ -100,8 +104,8 @@ parsing, `Commands`, matchers, view construction and layout). PDFs with a table 
   (`finishRecentSwitch(letGo: true)`: a still-pending walk goes to the previous tab); a click, resign key or close just
   stops. The menu item (no held modifier) goes to the previous tab at once. Checks: the tabs test (focus only).
 
-**Layout** is manual frame layout (`resizeSubviews` / `relayout()`), not Auto Layout (the Settings window is the
-exception). `ReaderContentView` places, left to right, the tab sidebar, the contents panel and the selected PDF (the
+**Layout** is manual frame layout (`resizeSubviews` / `relayout()`), not Auto Layout (the Settings and Help windows are
+the exceptions). `ReaderContentView` places, left to right, the tab sidebar, the contents panel and the selected PDF (the
 owner wants this order; with the sidebar hidden the panel sits at the window's left edge, and with tabs on top it sits
 below the bar). The panel is layered under the sidebar and slides out from under its edge. The window uses
 `.fullSizeContentView` with a transparent, hidden titlebar, so layout offsets by the titlebar height
@@ -285,6 +289,50 @@ window title) follows the current half with no extra code.
 - **Saved:** `SavedWindow.splitPartner` / `focusedFirst` (optional, so older sessions still load); reopening restores
   duplicates as duplicates and calls `restoreSplit`.
 
+**Settings** (SettingsList.swift, SettingsWindowController.swift). One list, `SettingsList.all`, holds every setting:
+its `SettingsPage`, label, control (checkbox, choice, slider, number, or a custom view such as the folder list and the
+shortcut list), the UserDefaults keys Restore Defaults removes, and whether it's also shown in Help (`inHelp`).
+`SettingsForm` turns a list of them into labelled rows and keeps every control in step with the stored value
+(`Preferences.didChange`, `ShortcutStore.didChange`, `SettingsForm.didChange`), so the same setting can sit in Settings
+and in Help at once. A setting with an empty label goes under the one above, in the same row.
+- **The window:** a sidebar of pages (General, Tabs, Search, Split View, Shortcuts) and the chosen page. All pages are
+  built with the window (checks find controls on hidden pages) and only the chosen one is visible; the window is
+  sized once to the largest page, so switching never resizes it. Its title is the page's name. Each page ends with
+  Restore Defaults (a message says what was reset until something changes) and a ? button that opens the page's
+  Help topic. `SettingsWindowController.shared.show(.tabs)` opens a page; ⌘, opens it at the last page.
+- **Made on demand, let go on close** (Settings and Help alike): `shared` makes the window when it's needed and
+  `windowWillClose` drops it a turn later (unless reopened), remembering the page / topic. Kept open-or-not they
+  held ~15–20 MB each until quit. `exists` tells checks whether one is around; a reference kept across a close is
+  stale.
+- **To add a setting:** a `Preferences` property, a `Setting` on the right page (a page whose settings aren't all
+  `inHelp` gets "More in Settings ▸ …" in Help), and a sentence in Help.md. A new page also needs a Help topic with
+  `settings=page` (help-content checks both).
+- Wrapping labels on a page get a fixed `preferredMaxLayoutWidth`, so the page's height is known before it's shown.
+
+**Help** (Help.swift, Resources/Help.md; Help ▸ Lookup Help ⌘?, Help ▸ Keyboard Shortcuts). The text is Markdown-ish
+Help.md, described in its header comment: `# Title {#id settings=page}` per topic, `{commandId}` for a command's
+current shortcut (or its menu path when it has none, `ShortcutStore.menuPath`), `` `Esc` `` for keys,
+`[text](help:topic)` / `[text](settings:page)` links, `{{shortcuts}}` for the generated list of every command.
+`build.sh` copies it into the bundle and `checks.sh` into each test app; window-free checks read Resources/ through
+`#filePath`. It's read on first use (`HelpDocument.bundled`), never at launch.
+- **The window** (`HelpWindowController.shared`, made on demand, let go on close like Settings): a search field and topic
+  list on the left, the topic on the right: `HelpTextView` (TextKit 1), the scroll view's document. Its
+  `prepareContent(in:)` limits AppKit's drawing ahead of scrolling to half a screen above and below: by default it
+  draws up to the whole topic while idle (+50 MB on the shortcut list). The `CustomizeBox` is its subview, placed in
+  an empty last paragraph as tall as the box (re-placed when the text reflows). The text view is always exactly as
+  wide as the visible area (`HelpScrollView.tile` and `HelpTextView.setFrameSize` both hold it): in the owner's
+  window the lines once ran ~400pt past the right edge, which the checks never reproduced. The window's minimum
+  width comes from the widest Customize box (~927pt with the quick-tap checkbox), so no box is ever cut off. A topic with `settings=` ends with that page's `inHelp` settings and a link to the page.
+  Shortcuts are redrawn when they change. The search field ignores case and accents, needs every word, puts title
+  matches first, highlights the words and searches the text as shown (so "⌘K" works); ↑↓ change topic; ⌘F (the
+  Find menu item, `findInPDF:`) focuses it.
+- **Help ▸ Search:** being `NSApp.helpMenu` gives the menu macOS's search field; `HelpMenuSearch`
+  (`NSUserInterfaceItemSearching`, registered at launch) adds the topics to its results. macOS may call it off the
+  main thread, so it uses only `HelpDocument` / `HelpSearch` and hops to the main thread to open Help.
+- **Keeping it current:** a new feature, command or setting gets a sentence in Help.md. help-content fails if a
+  command isn't mentioned anywhere (Go to Tab 2–8 excepted), a `{…}` or link is unknown, or a Settings page has no
+  topic.
+
 **Look.** `Theme` holds fixed dark colors and metrics measured from the owner's reference screenshot (sidebar #252525,
 black page area, #3B3B3B selected row, 28pt rows on a 30pt pitch). Reader windows force `.darkAqua`.
 
@@ -299,8 +347,9 @@ black page area, #3B3B3B selected row, 28pt rows on a 30pt pitch). Reader window
 - `ShortcutStore` persists only overrides (JSON under `"shortcuts"`; an override with a nil shortcut means "none").
   Assigning a used shortcut takes it away from the other command. Built-in menu items (Quit, Settings…) can't be
   reassigned. Items needing Fn are ignored for conflicts.
-- The Settings window lists `Commands.groups`. To add a customizable command: define it in `Commands` (and a group),
-  add it in `MainMenu`, and implement the `@objc` action on the right responder.
+- Settings ▸ Shortcuts and Help's shortcut list show `Commands.groups`. To add a customizable command: define it in
+  `Commands` (and a group), add it in `MainMenu`, implement the `@objc` action on the right responder, and mention
+  it as `{id}` in Help.md.
 - **Shortcut encoding (verified empirically, don't change):** `key` = the event's `charactersIgnoringModifiers` and
   the mask = ⌘⌥⌃⇧. So ⇧⌘] is `"}"`+⇧⌘ (`"]"`+⇧⌘ never matches), ⌃⇧⇥ is `"\u{19}"`, and arrows are `"\u{F700}"…`.
   Non-Latin layouts are mapped to the Latin key via `UCKeyTranslate`. Tab without ⌘/⌃ is rejected because focus

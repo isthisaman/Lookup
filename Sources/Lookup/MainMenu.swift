@@ -76,6 +76,12 @@ enum MainMenu {
         window.addItem(.separator())
         NSApp.windowsMenu = window
 
+        // As the app's help menu, macOS gives it a search field; HelpMenuSearch adds Lookup's topics to it.
+        let help = submenu("Help", in: bar)
+        add(Commands.showHelp, to: help)
+        add(Commands.showShortcutsHelp, to: help)
+        NSApp.helpMenu = help
+
         return bar
     }
 

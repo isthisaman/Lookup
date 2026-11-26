@@ -107,6 +107,9 @@ enum Preferences {
         set { defaults.set(newValue, forKey: "warnsBeforeQuitting"); changed() }
     }
 
+    /// Tells every window that settings changed (after Restore Defaults removed some).
+    static func notifyChanged() { changed() }
+
     private static func changed() {
         NotificationCenter.default.post(name: didChange, object: nil)
     }

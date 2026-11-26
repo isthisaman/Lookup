@@ -14,6 +14,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationWillFinishLaunching(_ notification: Notification) {
         NSWindow.allowsAutomaticWindowTabbing = false   // Lookup draws its own tabs
         NSApp.mainMenu = MainMenu.build()
+        // Help ▸ Search also lists Lookup's help topics. Help.md is read on the first search, not now.
+        NSApp.registerUserInterfaceItemSearchHandler(HelpMenuSearch.shared)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -220,6 +222,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc func showSettings(_ sender: Any?) {
         SettingsWindowController.shared.showWindow(sender)
+    }
+
+    /// Help ▸ Lookup Help: the Help window, as it was left (first topic the first time).
+    @objc func openHelp(_ sender: Any?) {
+        HelpWindowController.shared.show()
+    }
+
+    /// Help ▸ Keyboard Shortcuts: the Help window's list of current shortcuts.
+    @objc func openShortcutsHelp(_ sender: Any?) {
+        HelpWindowController.shared.show(topic: "shortcuts")
     }
 
     @objc func toggleTabPosition(_ sender: Any?) {

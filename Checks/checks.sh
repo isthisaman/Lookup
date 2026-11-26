@@ -80,7 +80,8 @@ ui() {
        -o "$BUILD/$id" 2> "$BUILD/$id.log"; then
     echo "$id: COMPILE ERROR"; grep -E "error" "$BUILD/$id.log" | head -5; FAILED=1; return
   fi
-  rm -rf "${app:?}"; mkdir -p "$app/Contents/MacOS"; cp "$BUILD/$id" "$app/Contents/MacOS/Test"
+  rm -rf "${app:?}"; mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"; cp "$BUILD/$id" "$app/Contents/MacOS/Test"
+  cp Resources/Help.md "$app/Contents/Resources/"
   sed -e 's/<string>Lookup<\/string>/<string>Test<\/string>/g' -e "s/local.lookup.reader/local.lookup.test.$id/" \
       -e "s#</dict>#<key>LSUIElement</key><$([ $QUIET = 1 ] && echo true || echo false)/>\n</dict>#" \
       Resources/Info.plist > "$app/Contents/Info.plist"
@@ -119,6 +120,7 @@ wanted navigation && unit navigation
 wanted split-layout && unit split-layout
 wanted page-numbers && unit page-numbers
 wanted folder-scan && { mkdir -p "$OUT/folder-scan"; unit folder-scan "$OUT/folder-scan"; }
+wanted help-content && unit help-content
 
 # Watch which app is in front while the test apps run: in quiet mode it must never be one of them.
 FRONT_LOG=$OUT/front.log; : > "$FRONT_LOG"
@@ -137,6 +139,7 @@ wanted library && ui library library "$P/a.pdf" "$P/b.pdf" "$P/c.pdf" "$P/d.pdf"
 wanted pagebox && ui pagebox pagebox "$P/labels.pdf" "$P/test-500.pdf"
 wanted history && ui history history "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/d.pdf"
 wanted peek && ui peek peek "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/toc/toc-big.pdf"
+wanted help && ui help help "$P/a.pdf" "$P/b.pdf"
 if wanted memory; then
   mkdir -p "$OUT/memory-pdfs"; for n in book1 book2 book3; do cp "$P/test-500.pdf" "$OUT/memory-pdfs/$n.pdf"; done
   ui memory memory "$P/d.pdf" "$P/e.pdf" "$P/f.pdf" "$P/g.pdf" "$P/h.pdf" \
