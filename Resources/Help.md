@@ -75,7 +75,7 @@ moving it. Move the pointer back to the page and the sidebar slides away. This w
 
 ## Memory
 
-To keep memory low, Lookup keeps only the five tabs you used most recently ready to show. Going back to an older
+To keep memory low, Lookup keeps only the three tabs you used most recently ready to show. Going back to an older
 tab opens it again at the same place, which can take a moment.
 
 # Search {#search settings=search}

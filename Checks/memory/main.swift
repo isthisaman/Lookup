@@ -1,7 +1,7 @@
 import AppKit
 import PDFKit
 
-// Memory: only the 5 most recently used tabs keep their rendered pages, and closing tabs (or the whole
+// Memory: only the 3 most recently used tabs keep their rendered pages, and closing tabs (or the whole
 // window) gives that memory back. Needs no keyboard focus, so it runs quietly.
 // Opened with: d–h (8 pages each), then book1–3 (500 pages each), in that order.
 let launchStart = CFAbsoluteTimeGetCurrent()
@@ -68,9 +68,9 @@ final class MemoryCheck {
         await settle()
 
         let loaded = reader.tabs.filter { $0.pdfView != nil }.map(\.title)
-        check("the 5 most recently used tabs keep their pages", loaded.count == 5 && Set(loaded) == ["g", "h", "book1", "book2", "book3"],
+        check("the 3 most recently used tabs keep their pages", loaded.count == 3 && Set(loaded) == ["book1", "book2", "book3"],
               loaded.joined(separator: ", "))
-        check("older tabs gave theirs up", reader.tabs.filter { ["d", "e", "f"].contains($0.title) }.allSatisfy { $0.pdfView == nil })
+        check("older tabs gave theirs up", reader.tabs.filter { ["d", "e", "f", "g", "h"].contains($0.title) }.allSatisfy { $0.pdfView == nil })
 
         guard let before = await footprint(1) else { check("measured memory", false); return }
         weak var closedDocument = reader.tabs.first { $0.title == "book1" }?.document

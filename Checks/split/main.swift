@@ -176,7 +176,7 @@ final class SplitHarness {
         // The other half stays loaded, however many tabs are used meanwhile.
         for title in ["b", "c", "d", "toc", "test-500", "a"] { select(title) }
         check("the other half's tab stays loaded", partner?.title == "e" && partner?.pdfView != nil && onScreen(partner))
-        check("only 5 recent tabs plus it are loaded", reader.tabs.filter { $0.pdfView != nil }.count <= 6,
+        check("only 3 recent tabs plus it are loaded", reader.tabs.filter { $0.pdfView != nil }.count <= 4,
               "\(reader.tabs.filter { $0.pdfView != nil }.map(\.title))")
 
         // Stacked.

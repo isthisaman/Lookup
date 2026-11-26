@@ -88,7 +88,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
     private static var quickTapTime: TimeInterval { Double(Preferences.quickTapMilliseconds) / 1000 }
     private var recentSwitchMonitor: Any?
     /// How many recently used tabs keep their page view loaded (instant switching).
-    private static let loadedTabLimit = 5
+    private static let loadedTabLimit = 3
     /// Counts tab uses across all windows, for `ReaderTab.lastUsed`.
     private static var useCount: UInt64 = 0
 

@@ -88,7 +88,7 @@ parsing, `Commands`, matchers, view construction and layout). PDFs with a table 
 `tabbingMode = .disallowed`). `ReaderWindowController` owns `tabs: [ReaderTab]`, `selectedIndex`, and an MRU list
 `recentTabs`. It is the window delegate, so its `@objc` actions are found through the responder chain.
 - `selectTab(at:)` = `show(_:)` + mark most-recent. `show` alone is used while walking recent tabs.
-- Only the `loadedTabLimit` (5, the owner's choice) most recently used tabs keep a `PDFView`, because each one holds
+- Only the `loadedTabLimit` (3, the owner's choice; it was 5 until 2026-11-27) most recently used tabs keep a `PDFView`, because each one holds
   ~35–50 MB of rendered tiles. Others `unloadView()` (saving the `PDFDestination` and scale) and `loadView()` +
   `restorePositionIfNeeded()` on return. `ReaderTab.pdfView` is therefore optional.
 - Closing tabs (`closeTab(at:)`, Close Other Tabs, closing the window) must call `unloadView()` too. AppKit/PDFKit keep
