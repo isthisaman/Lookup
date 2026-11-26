@@ -54,6 +54,36 @@ MainActor.assumeIsolated {
     check("a faded box lets clicks through", box.hitTest(NSPoint(x: 5, y: 5)) == nil)
     box.isShown = true
     check("a shown box takes clicks", box.hitTest(NSPoint(x: 5, y: 5)) != nil)
+
+    // The PDF's name after switching tabs: whole, on one line if the page is wide enough, else wrapped.
+    let banner = TitleBannerView()
+    @MainActor func place(_ title: String, room: CGFloat) -> NSSize {
+        banner.text = title
+        let size = banner.size(fitting: room)
+        banner.frame = NSRect(origin: .zero, size: size)
+        return size
+    }
+    // The text's own lines are counted (not just the box's height): a label a few points too narrow wraps its
+    // last word inside a one-line box.
+    for name in ["qft nut", "QFT_Schwartz", "Anubhav_thesis", "wienberg_QFT_II", "Peskin and Schroeder Quantum Field Theory"] {
+        let size = place(name, room: 800)
+        check("\(name): one line, whole, just as wide as it needs", size.height == FindLook.height && banner.drawnLines == 1
+              && banner.showsWholeName && size.width < 400, "\(size), \(banner.drawnLines) lines")
+    }
+    let short = place("QFT_Schwartz", room: 800)
+    let curved = "Quantum Field Theory in Curved Spacetime_ Quantized Fields and Gravity ( PDFDrive )"
+    let wide = place(curved, room: 860)
+    check("long name, wide page: whole on one line (no 480pt cap)", wide.height == FindLook.height && wide.width > 480
+          && banner.drawnLines == 1 && banner.showsWholeName, "\(wide), \(banner.drawnLines) lines")
+    let squeezed = place(curved, room: 400)
+    check("long name, narrow page: wraps onto two lines, whole", squeezed.width == 400 && banner.drawnLines == 2
+          && banner.showsWholeName, "\(squeezed), \(banner.drawnLines) lines")
+    let half = place("Daniel Z. Freedman, Antoine Van Proeyen - Supergravity-Cambridge University Press (2012)", room: 290)
+    check("longest name in half a split: three lines, still whole", half.width == 290 && banner.drawnLines == 3
+          && banner.showsWholeName, "\(half), \(banner.drawnLines) lines")
+    let huge = place(String(repeating: "Very long title ", count: 40), room: 300)
+    check("an absurdly long name stops at three lines", huge.height < FindLook.height * 3 && huge.width == 300, "\(huge)")
+    check("never wider than the room", [short, wide, squeezed, half, huge].allSatisfy { $0.width <= 860 })
 }
 
 print(failures == 0 ? "UNIT all passed" : "UNIT \(failures) failed")

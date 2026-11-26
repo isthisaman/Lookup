@@ -207,6 +207,16 @@ unloaded position as one.
   Apple event, i.e. ⌘Q / the menu. Dock quit, `osascript … quit`, log out and shut down never ask. The alert's
   "Don't ask again" turns the setting off.
 
+**Title banner** (TitleBanner.swift, `ReaderContentView` "Title banner"). After a real tab switch `show(_:)` flashes the
+PDF's name at the top centre of the page (the half you're in), styled like the find bar, for `titleShowTime` (1 s),
+then fades. "Real" = a different tab from the one `show` last put on screen (`lastShownTab`, by identity), so a
+window's first tab, re-selecting, splitting, swapping halves and un-splitting don't flash. While ⌃⇥ walks, it stays
+up (`flashTitle(stays:)`) until `finishRecentSwitch` calls `releaseTitle()`. It's made on the first switch (no launch
+cost), sits over the pages and under the panels, never takes clicks, moves below the find bar if they'd overlap, and
+posts a VoiceOver announcement. It's as wide as the name on one line, up to the page's width minus margins (no fixed
+cap: some of the owner's file names are ~600pt); a longer name wraps onto up to 3 lines (`size(fitting:)`) instead of
+being cut short.
+
 **Search folders** (FolderSearch.swift, Settings ▸ Search Folders). ⌘K (and the ⇧⌘\ split list) also offers PDFs from
 `Preferences.searchFolders` (default ~/Downloads and ~/Drive/Books; + / − in Settings) and all their subfolders, when
 `Preferences.searchesFolders` (default on). `FolderScan.pdfs` walks them (skips hidden files/folders and package

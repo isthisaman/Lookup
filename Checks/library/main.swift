@@ -154,11 +154,63 @@ final class LibraryHarness {
 
         await folderChecks(reader)
         settingsChecks()
+        await titleChecks(reader)
 
         if !QuietMode.isOn { await mouseChecks() } else {
             skips += 1; print("SKIP  a real mouse drag: needs focus")
         }
         print("RESULT \(passes) passed, \(failures) failed, \(skips) skipped"); fflush(stdout)
+    }
+
+    // MARK: The PDF's name after switching tabs
+
+    func titleChecks(_ reader: ReaderWindowController) async {
+        guard let root else { return }
+        await pause(1500)   // let any earlier name fade
+        check("no name showing when nothing switched", !root.isTitleBannerShown)
+        guard let other = reader.tabs.first(where: { $0 !== reader.selectedTab }),
+              let index = reader.tabs.firstIndex(where: { $0 === other }) else { return }
+        reader.selectTab(at: index)
+        await pause(150)
+        let page = reader.selectedTab?.pdfView?.frame ?? .zero, banner = root.titleBannerFrame ?? .zero
+        check("switching tabs shows the PDF's name", root.isTitleBannerShown && root.titleBannerText == other.title,
+              root.titleBannerText ?? "none")
+        check("a short name is drawn on one line", root.titleBannerLines == 1, "\(root.titleBannerLines ?? 0) lines")
+        check("at the top centre of the page", abs(banner.midX - page.midX) <= 1 && banner.minY == page.minY + FindLook.margin
+              && banner.height == FindLook.height, "\(banner) on \(page)")
+        await pause(1500)
+        check("it fades after a moment", !root.isTitleBannerShown)
+        reader.selectTab(at: index)
+        await pause(100)
+        check("choosing the tab already shown doesn't show it again", !root.isTitleBannerShown)
+
+        // In a split: moving to the other half shows that half's PDF, in that half; swapping or un-splitting doesn't.
+        reader.toggleSplit()
+        await pause(100)
+        check("splitting (same tab in front) doesn't show it", !root.isTitleBannerShown)
+        if let partner = reader.splitPartner, let partnerIndex = reader.tabs.firstIndex(where: { $0 === partner }) {
+            reader.selectTab(at: partnerIndex)
+            await pause(150)
+            let half = reader.selectedTab?.pdfView?.frame ?? .zero, inHalf = root.titleBannerFrame ?? .zero
+            check("moving to the other half shows its name, over that half", root.titleBannerText == partner.title
+                  && abs(inHalf.midX - half.midX) <= 1, "\(inHalf) on \(half)")
+            await pause(1500)
+            reader.swapHalves()
+            await pause(100)
+            check("swapping the halves doesn't show it", !root.isTitleBannerShown)
+            reader.openFind(focus: false)
+            if let back = reader.tabs.firstIndex(where: { $0 === reader.splitPartner }) { reader.selectTab(at: back) }
+            reader.openFind(focus: false)
+            await pause(150)
+            if let find = reader.find?.bar.frame, let shown = root.titleBannerFrame, reader.find?.isOpen == true {
+                check("never under the find bar", !find.insetBy(dx: -6, dy: 0).intersects(shown), "\(shown) vs \(find)")
+            }
+            reader.find?.close(restoreFocus: false)
+            await pause(1500)
+        }
+        reader.toggleSplit()
+        await pause(100)
+        check("un-splitting doesn't show it", !root.isTitleBannerShown)
     }
 
     // MARK: Settings ▸ Switching tabs (the window is built, never shown)

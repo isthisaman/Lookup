@@ -36,6 +36,55 @@ final class ReaderContentView: NSView {
         }
     }
 
+    // MARK: Title banner (the PDF's name for a moment after switching tabs)
+
+    private var titleBanner: TitleBannerView?
+    /// Whether the banner is up (or fading in), for layout and the checks.
+    private(set) var isTitleBannerShown = false
+    var titleBannerText: String? { titleBanner?.text }
+    var titleBannerFrame: NSRect? { titleBanner?.frame }
+    var titleBannerLines: Int? { titleBanner?.drawnLines }
+    /// How long the name stays before fading.
+    static let titleShowTime: TimeInterval = 1.0
+
+    /// Shows `title` at the top of the page (the half you're in) for a moment. With `stays`, it doesn't fade
+    /// until `releaseTitle()` (while ⌃⇥ walks the tabs).
+    func flashTitle(_ title: String, stays: Bool = false) {
+        let banner = titleBanner ?? {
+            let made = TitleBannerView()   // made on the first switch: nothing at launch
+            addSubview(made, positioned: .below, relativeTo: contentsPanel)   // over the pages, under the panels
+            titleBanner = made
+            return made
+        }()
+        banner.text = title
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(hideTitle), object: nil)
+        isTitleBannerShown = true
+        relayout()
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.12
+            banner.animator().alphaValue = 1
+        }
+        NSAccessibility.post(element: self, notification: .announcementRequested,
+                             userInfo: [.announcement: title, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+        if !stays { releaseTitle() }
+    }
+
+    /// Lets a banner that `stays` fade after the usual moment.
+    func releaseTitle() {
+        guard isTitleBannerShown else { return }
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(hideTitle), object: nil)
+        perform(#selector(hideTitle), with: nil, afterDelay: Self.titleShowTime)
+    }
+
+    @objc private func hideTitle() {
+        guard let banner = titleBanner, isTitleBannerShown else { return }
+        isTitleBannerShown = false
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.25
+            banner.animator().alphaValue = 0
+        }
+    }
+
     /// The PDF shown next to the tab bar: the selected tab's view (in a split, the half you're in).
     private(set) var pdfView: NSView?
     /// In a split, the other half's view.
@@ -536,6 +585,17 @@ final class ReaderContentView: NSView {
             let right = (reachesRight ? bounds.width : focusedFrame.maxX) - scroller - FindLook.margin
             let width = max(0, min(FindLook.width, right - focusedFrame.minX - FindLook.margin))
             findBar.frame = NSRect(x: right - width, y: focusedFrame.minY + FindLook.margin, width: width, height: FindLook.height)
+        }
+        if let titleBanner, isTitleBannerShown || titleBanner.alphaValue > 0 {
+            // Top centre of the page (the half you're in), as wide as the name needs up to the page's width (a
+            // longer name wraps onto more lines); just below the find bar if they'd overlap.
+            let size = titleBanner.size(fitting: max(0, focusedFrame.width - 2 * FindLook.margin))
+            var frame = NSRect(x: (focusedFrame.midX - size.width / 2).rounded(), y: focusedFrame.minY + FindLook.margin,
+                               width: size.width, height: size.height)
+            if let findBar, findBar.frame.insetBy(dx: -6, dy: 0).intersects(frame) {
+                frame.origin.y = findBar.frame.maxY + 8
+            }
+            titleBanner.frame = frame
         }
         if let overlay {
             overlay.frame = bounds

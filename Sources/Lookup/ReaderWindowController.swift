@@ -92,6 +92,9 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
     /// Counts tab uses across all windows, for `ReaderTab.lastUsed`.
     private static var useCount: UInt64 = 0
 
+    /// The tab `show` last put on screen (its identity), so a real switch can flash the new tab's name.
+    private var lastShownTab: ObjectIdentifier?
+
     /// In a split, the other half's tab. The half the reader is in shows `selectedTab`.
     private(set) var splitPartner: ReaderTab?
     /// In a split, whether the half the reader is in is the first (left, or top when stacked) one.
@@ -264,6 +267,12 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         reloadTabStrip()
         updateContentsPanel()
         watchSplitGestures(splitPartner != nil)
+        // A real switch (not a window's first tab, nor re-showing the same one) flashes the PDF's name; while ⌃⇥
+        // walks the tabs it stays up until the walk ends.
+        if let last = lastShownTab, last != ObjectIdentifier(tab) {
+            readerView.flashTitle(tab.title, stays: recentSwitch != nil)
+        }
+        lastShownTab = ObjectIdentifier(tab)
     }
 
     private func watchSplitGestures(_ watch: Bool) {
@@ -435,6 +444,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
             recentSwitchMonitor = nil
         }
         if letGo, walk.pending { showPreviousTab() }
+        readerView.releaseTitle()   // the walked-to tab's name fades after the usual moment
         if let tab = selectedTab { markRecent(tab) }
     }
 
