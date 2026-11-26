@@ -99,6 +99,21 @@ enum Commands {
             shortcut: Shortcut("\(number)", .command), tag: number)
     }
 
+    /// Windows: find a window (the ⌘K bar listing windows), move the current tab into a window of its own, name a
+    /// window, bring every other window's tabs into this one. (Window ▸ Merge Window With, for one chosen window, is a list, not a command.)
+    static let searchWindows = Command(
+        id: "searchWindows", title: "Search Windows…", settingsTitle: "Search Windows",
+        action: #selector(ReaderWindowController.searchWindows(_:)), shortcut: Shortcut("l", .command))
+    static let openInNewWindow = Command(
+        id: "openInNewWindow", title: "Open in New Window", settingsTitle: "Open Tab in New Window",
+        action: #selector(ReaderWindowController.openTabInNewWindow(_:)), shortcut: Shortcut("w", .control))
+    static let nameWindow = Command(
+        id: "nameWindow", title: "Name Window…",
+        action: #selector(ReaderWindowController.nameThisWindow(_:)), shortcut: nil)
+    static let mergeAllWindows = Command(
+        id: "mergeAllWindows", title: "Merge All Windows",
+        action: #selector(ReaderWindowController.mergeAllReaderWindows(_:)), shortcut: Shortcut("W", [.control, .shift]))
+
     static let toggleTabPosition = Command(
         id: "toggleTabPosition", title: "Move Tabs to Top", settingsTitle: "Move Tabs Between Side and Top",
         action: #selector(AppDelegate.toggleTabPosition(_:)), shortcut: Shortcut("t", [.command, .option]))
@@ -142,6 +157,7 @@ enum Commands {
         ("Go", [goBack, goForward, goToPage]),
         ("Find", [find, findNext, findPrevious, findWithSelection]),
         ("Tabs", [searchTabs, recentTab, recentTabReverse, nextTab, previousTab] + goToTab),
+        ("Windows", [searchWindows, openInNewWindow, nameWindow, mergeAllWindows]),
         ("View", [toggleTabPosition, toggleTabsHidden, toggleContents]),
         ("Split View", [toggleSplit, splitWithChosen, switchSplitHalf, swapSplitHalves, toggleSplitStacked]),
         ("Help", [showHelp, showShortcutsHelp]),

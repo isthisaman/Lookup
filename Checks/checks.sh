@@ -140,6 +140,8 @@ wanted pagebox && ui pagebox pagebox "$P/labels.pdf" "$P/test-500.pdf"
 wanted history && ui history history "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/d.pdf"
 wanted peek && ui peek peek "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/toc/toc-big.pdf"
 wanted help && ui help help "$P/a.pdf" "$P/b.pdf"
+wanted windows && ui windows windows "EXTRA_PDF=$P/extra.pdf" "$P/a.pdf" "$P/b.pdf" "$P/c.pdf" "$P/d.pdf" "$P/e.pdf" \
+   "$P/f.pdf"
 if wanted memory; then
   mkdir -p "$OUT/memory-pdfs"; for n in book1 book2 book3; do cp "$P/test-500.pdf" "$OUT/memory-pdfs/$n.pdf"; done
   ui memory memory "$P/d.pdf" "$P/e.pdf" "$P/f.pdf" "$P/g.pdf" "$P/h.pdf" \

@@ -820,6 +820,20 @@ final class ReaderView: PDFView {
         return became
     }
 
+    /// Items the window puts at the top of the page's right-click menu (Open in New Window).
+    var pageMenuItems: (() -> [NSMenuItem])?
+
+    /// PDFKit's own right-click menu (zoom, page layout…), with the window's items on top. A copy, so they're
+    /// never added twice should PDFKit hand out the same menu again.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let pdfKitMenu = super.menu(for: event)
+        guard let items = pageMenuItems?(), !items.isEmpty else { return pdfKitMenu }
+        let menu = (pdfKitMenu?.copy() as? NSMenu) ?? NSMenu()
+        for (index, item) in items.enumerated() { menu.insertItem(item, at: index) }
+        if menu.numberOfItems > items.count { menu.insertItem(.separator(), at: items.count) }
+        return menu
+    }
+
     // PDFKit sets its own pointer (arrow, text I-beam, hand) on every mouse move over the page. Where a resize
     // strip lies over the page's edge, show the strip's pointer instead, so the whole strip shows it; over the
     // page box, leave the pointer to the box.

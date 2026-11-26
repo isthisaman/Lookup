@@ -103,15 +103,21 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
     /// scroll view takes scroll events before the PDFView sees them, so the view itself can't tell.)
     private var splitGestureMonitor: Any?
 
-    /// The ⌘K search bar (made on first use) and what each of its candidates refers to.
+    /// The ⌘K search bar (made on first use, and also used for ⌘L) and what each of its candidates refers to.
     private var tabSearch: TabSearchView?
     private var searchTargets: [SearchTarget] = []
-    /// What choosing a result does: switch to it (⌘K), or put it in the other half of a split (⇧⌘\).
-    private var searchForSplit = false
+    /// What the open bar lists and what choosing a result does.
+    enum SearchMode {
+        case tabs      // ⌘K: tabs, recent and folder PDFs; switch to it
+        case split     // ⇧⌘\: the same list; put it in the other half of a split
+        case windows   // ⌘L: reader windows; bring it to the front
+    }
+    private(set) var searchMode = SearchMode.tabs
     /// The find bar (⌘F), made on first use.
     private(set) var find: FindController?
 
-    /// A search result's destination. Weak, so an open search never keeps a closed tab alive.
+    /// A search result's destination (for ⌘L, `reader` alone). Weak, so an open search never keeps a closed tab
+    /// or window alive.
     private struct SearchTarget {
         weak var tab: ReaderTab?
         weak var reader: ReaderWindowController?
@@ -186,7 +192,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
     var saved: SavedWindow {
         let partner = splitPartner.flatMap { partner in tabs.firstIndex { $0 === partner } }
         return SavedWindow(tabs: tabs.map(\.saved), selected: max(selectedIndex, 0), frame: window.map { NSStringFromRect($0.frame) },
-                           splitPartner: partner, focusedFirst: partner == nil ? nil : focusedFirst)
+                           splitPartner: partner, focusedFirst: partner == nil ? nil : focusedFirst, name: name)
     }
 
     func selectTab(at index: Int) {
@@ -199,13 +205,19 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
     /// Closes one tab; closing the last tab closes the window.
     func closeTab(at index: Int) {
         guard tabs.indices.contains(index) else { return }
+        RecentlyClosed.shared.add(.tab(tabs[index].saved))   // ⇧⌘T brings it back
+        removeTab(at: index)
+    }
+
+    /// Takes a tab out of the window (closed, or moving to another window); taking the last one closes the window.
+    private func removeTab(at index: Int) {
         finishRecentSwitch()
         let current = selectedTab
         let closed = tabs.remove(at: index)
         recentTabs.removeAll { $0 === closed }
-        RecentlyClosed.shared.add(.tab(closed.saved))   // ⇧⌘T brings it back
         // Free its rendered pages now: a closed tab's page view is kept alive a while by AppKit/PDFKit,
-        // and with its document it would hold ~35–50 MB until Lookup quits.
+        // and with its document it would hold ~35–50 MB until Lookup quits. (A tab moving to another window
+        // gets a new view there, at the same place.)
         closed.unloadView()
         guard !tabs.isEmpty else {
             selectedIndex = -1
@@ -261,7 +273,13 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         readerView.setPages(focused: view, other: other, focusedFirst: focusedFirst)   // gives the views their frames
         tab.restorePositionIfNeeded()
         splitPartner?.restorePositionIfNeeded()
-        window?.title = tab.url.lastPathComponent   // used by the Window menu and Mission Control
+        for shown in [tab, splitPartner].compactMap({ $0 }) {   // the page's right-click menu
+            shown.pdfView?.pageMenuItems = { [weak self, weak shown] in
+                guard let self, let shown else { return [] }
+                return self.pageMenuItems(for: shown)
+            }
+        }
+        updateWindowTitle()
         window?.representedURL = tab.url
         window?.makeFirstResponder(view)            // so arrow keys / space scroll the page
         reloadTabStrip()
@@ -496,7 +514,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         selectTab(at: index)
     }
 
-    // MARK: Search bar (⌘K)
+    // MARK: Search bar (⌘K, and ⌘L for windows)
 
     /// Opens the search bar over this window (or closes it when it's already open).
     @objc func searchTabs(_ sender: Any?) {
@@ -508,16 +526,38 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         openSearch(forSplit: false)
     }
 
+    /// ⌘L: the same bar, listing the reader windows. Pressed again it closes; over the ⌘K list it switches lists.
+    @objc func searchWindows(_ sender: Any?) {
+        guard isKey else { return }
+        if readerView.overlay != nil, searchMode == .windows {
+            closeTabSearch(restoreFocus: true)
+            return
+        }
+        openWindowSearch()
+    }
+
     /// Shows the search bar: to switch to a tab (⌘K) or to choose the other half of a split (⇧⌘\).
     /// No key-window check: the checks call this directly.
     func openSearch(forSplit: Bool) {
-        finishRecentSwitch()
         FolderLibrary.shared.refresh()   // in the background; the open list updates if it finds something new
         let (candidates, targets) = searchCandidates()
+        showSearch(forSplit ? .split : .tabs, candidates, targets,
+                   placeholder: forSplit ? "Open a PDF in the other half" : "Search tabs and PDFs")
+    }
+
+    /// Shows the search bar listing the reader windows (⌘L). No key-window check: the checks call this directly.
+    func openWindowSearch() {
+        let (candidates, targets) = windowCandidates()
+        showSearch(.windows, candidates, targets, placeholder: "Search windows")
+    }
+
+    private func showSearch(_ mode: SearchMode, _ candidates: [TabSearchCandidate], _ targets: [SearchTarget],
+                            placeholder: String) {
+        finishRecentSwitch()
         let search = tabSearch ?? makeTabSearch()
         searchTargets = targets
-        searchForSplit = forSplit
-        search.setPlaceholder(forSplit ? "Open a PDF in the other half" : "Search tabs and PDFs")
+        searchMode = mode
+        search.setPlaceholder(placeholder)
         readerView.overlay = search
         search.begin(candidates)
         search.focusField()
@@ -538,11 +578,15 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         var openFiles = Set<String>()
         let readers = (NSApp.delegate as? AppDelegate)?.readerControllers ?? [self]
         for reader in readers {
+            // A tab in another window says which one, after its folder (whose end says the most when it's cut).
+            let elsewhere = reader === self ? nil : " · in \(reader.searchName)"
             for tab in reader.tabs {
                 openFiles.insert(tab.url.resolvingSymlinksInPath().path)
+                let folder = TabSearchCandidate.folder(of: tab.url)
                 candidates.append(TabSearchCandidate(
-                    title: tab.title, folder: TabSearchCandidate.folder(of: tab.url), kind: .tab,
-                    recency: tab.lastUsed, isCurrent: reader === self && tab === selectedTab))
+                    title: tab.title, folder: folder, kind: .tab,
+                    recency: tab.lastUsed, isCurrent: reader === self && tab === selectedTab,
+                    detail: elsewhere.map { folder + $0 }))
                 targets.append(SearchTarget(tab: tab, reader: reader))
             }
         }
@@ -567,9 +611,29 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         return (candidates, targets)
     }
 
+    /// Every reader window, found by its name (or the PDF on screen) or by the names of its tabs. The window used
+    /// most recently comes first, this one last.
+    private func windowCandidates() -> ([TabSearchCandidate], [SearchTarget]) {
+        let readers = (NSApp.delegate as? AppDelegate)?.readerControllers ?? [self]
+        let candidates = readers.map { reader in
+            let titles = reader.tabs.map(\.title)
+            let count = titles.count == 1 ? "1 tab" : "\(titles.count) tabs"
+            return TabSearchCandidate(
+                title: reader.name ?? reader.selectedTab?.title ?? "Lookup", folder: titles.joined(separator: ", "),
+                kind: .window, recency: reader.tabs.map(\.lastUsed).max() ?? 0, isCurrent: reader === self,
+                detail: "\(count): " + titles.joined(separator: ", "))
+        }
+        return (candidates, readers.map { SearchTarget(reader: $0) })
+    }
+
+    /// How other windows' tabs in ⌘K say where they are: the window's name, or the PDF it shows.
+    private var searchName: String {
+        name ?? selectedTab.map { "the \($0.title) window" } ?? "another window"
+    }
+
     /// A folder scan finished while the search bar is open: show what it found, keeping what's typed.
     @objc private func folderLibraryChanged(_ notification: Notification) {
-        guard readerView.overlay != nil, let search = tabSearch else { return }
+        guard readerView.overlay != nil, searchMode != .windows, let search = tabSearch else { return }
         let (candidates, targets) = searchCandidates()
         searchTargets = targets
         search.replaceCandidates(candidates)
@@ -579,21 +643,32 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
     func chooseSearchResult(_ index: Int) {
         guard searchTargets.indices.contains(index) else { return }
         let target = searchTargets[index]
-        let forSplit = searchForSplit
+        let mode = searchMode
         closeTabSearch(restoreFocus: true)
-        if forSplit {
+        switch mode {
+        case .split:
             chooseForSplit(target)
-            return
+        case .windows:
+            // The window may have closed meanwhile; then there's nothing to do.
+            guard let reader = target.reader, !reader.isClosed, reader !== self else { return }
+            reader.bringToFront()
+        case .tabs:
+            if let url = target.recentURL {
+                (NSApp.delegate as? AppDelegate)?.open([url], in: self)
+                return
+            }
+            // The tab may have closed meanwhile; then there's nothing to do.
+            guard let tab = target.tab, let reader = target.reader,
+                  let tabIndex = reader.tabs.firstIndex(where: { $0 === tab }) else { return }
+            reader.selectTab(at: tabIndex)
+            if reader !== self { reader.bringToFront() }   // a tab in another window: go to that window
         }
-        if let url = target.recentURL {
-            (NSApp.delegate as? AppDelegate)?.open([url], in: self)
-            return
-        }
-        // The tab may have closed meanwhile; then there's nothing to do.
-        guard let tab = target.tab, let reader = target.reader,
-              let tabIndex = reader.tabs.firstIndex(where: { $0 === tab }) else { return }
-        reader.selectTab(at: tabIndex)
-        if reader !== self { reader.showWindow(nil) }
+    }
+
+    /// Makes this window the front one, out of the Dock if it was minimized.
+    func bringToFront() {
+        if window?.isMiniaturized == true { window?.deminiaturize(nil) }
+        showWindow(nil)
     }
 
     /// Takes the search bar away. With `restoreFocus`, keys go back to the page.
@@ -814,6 +889,145 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         NSWorkspace.shared.activateFileViewerSelecting([tabs[sender.tag].url])
     }
 
+    // MARK: Windows (⌃W, Name Window…, ⌃⇧W, Merge Window With)
+    //
+    // A tab moves between windows as itself (its place, zoom, history, find query and table of contents go
+    // with it); only its page view is let go and remade in the new window. Moving isn't closing: ⇧⌘T doesn't
+    // list it, and a window emptied by a merge closes without being listed either.
+
+    /// The name given with Window ▸ Name Window…, used instead of the PDF's name in the Window menu and
+    /// Mission Control. Nil: the window is called after the PDF on screen.
+    private(set) var name: String?
+
+    /// Names the window (blank or nil: back to the PDF's name). No key-window check: the checks call this.
+    func setName(_ newName: String?) {
+        let trimmed = newName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        name = trimmed.isEmpty ? nil : trimmed
+        updateWindowTitle()
+    }
+
+    private func updateWindowTitle() {
+        window?.title = name ?? selectedTab?.url.lastPathComponent ?? "Lookup"
+    }
+
+    /// How Merge Window With lists this window: its name (or its PDF's) and how many other tabs it has.
+    var menuLabel: String {
+        let title = name ?? selectedTab?.url.lastPathComponent ?? "Lookup"
+        let more = tabs.count - 1
+        return more < 1 ? title : "\(title) + \(more) \(more == 1 ? "tab" : "tabs")"
+    }
+
+    /// The other open reader windows, front to back (minimized ones last).
+    var otherReaders: [ReaderWindowController] {
+        ((NSApp.delegate as? AppDelegate)?.readersFrontToBack ?? []).filter { $0 !== self }
+    }
+
+    @objc func openTabInNewWindow(_ sender: Any?) {
+        guard isKey, let tab = selectedTab else { return }
+        moveToNewWindow(tab)
+    }
+
+    /// From the right-click menu of a page or of a tab in the list.
+    @objc private func openTabInNewWindowFromMenu(_ sender: NSMenuItem) {
+        guard tabs.indices.contains(sender.tag) else { return }
+        moveToNewWindow(tabs[sender.tag])
+    }
+
+    /// Moves `tab` into a new window of its own (not a window's only tab). No key-window check: the checks call this.
+    func moveToNewWindow(_ tab: ReaderTab) {
+        (NSApp.delegate as? AppDelegate)?.moveToNewWindow(tab, from: self)
+    }
+
+    /// Takes `tab` out of this window, for another window to `adopt`. In a split, the other half fills the window.
+    @discardableResult
+    func take(_ tab: ReaderTab) -> Bool {
+        guard let index = tabs.firstIndex(where: { $0 === tab }) else { return false }
+        removeTab(at: index)
+        return true
+    }
+
+    /// Takes out every tab, for another window to `adopt`, and closes this window.
+    func takeAllTabs() -> [ReaderTab] {
+        finishRecentSwitch()
+        let taken = tabs
+        taken.forEach { $0.unloadView() }
+        tabs = []
+        recentTabs = []
+        splitPartner = nil
+        selectedIndex = -1
+        readerView.setPages(focused: nil, other: nil, focusedFirst: true)
+        updateContentsPanel()   // stops following the page that left
+        window?.close()
+        return taken
+    }
+
+    /// Adds tabs from other windows after this window's own, and shows `selecting` (else the tab on screen stays,
+    /// split and all).
+    func adopt(_ moved: [ReaderTab], selecting: ReaderTab? = nil) {
+        guard !moved.isEmpty else { return }
+        finishRecentSwitch()
+        closeTabSearch(restoreFocus: true)   // its results say where the tabs were
+        tabs.append(contentsOf: moved)
+        recentTabs.append(contentsOf: moved.sorted { $0.lastUsed > $1.lastUsed })
+        if let selecting, let index = tabs.firstIndex(where: { $0 === selecting }) {
+            selectTab(at: index)
+        } else if selectedTab == nil {
+            selectTab(at: 0)
+        } else {
+            reloadTabStrip()
+        }
+    }
+
+    /// Asks for a name in a sheet. Left empty, the window goes back to its PDF's name.
+    @objc func nameThisWindow(_ sender: Any?) {
+        guard isKey, let window else { return }
+        let alert = NSAlert()
+        alert.messageText = "Name Window"
+        alert.informativeText = "Leave it empty to call the window after the PDF you’re reading."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 22))
+        field.stringValue = name ?? ""
+        field.placeholderString = selectedTab?.url.lastPathComponent
+        alert.accessoryView = field
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertFirstButtonReturn else { return }
+            self?.setName(field.stringValue)
+        }
+    }
+
+    @objc func mergeAllReaderWindows(_ sender: Any?) {
+        guard isKey else { return }
+        merge(otherReaders)
+    }
+
+    /// An item of Window ▸ Merge Window With (its tag is that window's number).
+    @objc func mergeChosenWindow(_ sender: NSMenuItem) {
+        guard isKey, let other = otherReaders.first(where: { $0.window?.windowNumber == sender.tag }) else { return }
+        merge([other])
+    }
+
+    /// The action of the Merge Window With item itself, which only opens its list: it's there so the item is greyed
+    /// out when there's no other window.
+    @objc func mergeWindowList(_ sender: Any?) {}
+
+    /// Brings every tab of `others` into this window, after its own tabs, front window first; those windows
+    /// close. This window keeps its name, its split and the tab on screen. No key-window check: the checks call this.
+    func merge(_ others: [ReaderWindowController]) {
+        adopt(others.filter { $0 !== self && !$0.isClosed }.flatMap { $0.takeAllTabs() })
+    }
+
+    /// Added at the top of a page's right-click menu.
+    private func pageMenuItems(for tab: ReaderTab) -> [NSMenuItem] {
+        guard let index = tabs.firstIndex(where: { $0 === tab }) else { return [] }
+        let item = NSMenuItem(title: Commands.openInNewWindow.title, action: #selector(openTabInNewWindowFromMenu(_:)),
+                              keyEquivalent: "")
+        item.target = self
+        item.tag = index
+        return [item]
+    }
+
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard let action = item.action else { return true }
         switch action {
@@ -829,9 +1043,15 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
             return isKey && tabs.count > 1
         case #selector(selectTabByNumber(_:)):
             return isKey && tabIndex(forNumber: item.tag) != nil
-        case #selector(closeOtherTabs(_:)):
+        case #selector(closeOtherTabs(_:)), #selector(openTabInNewWindowFromMenu(_:)):
             return tabs.count > 1
-        case #selector(searchTabs(_:)), #selector(findInPDF(_:)), #selector(findNextMatch(_:)),
+        case #selector(openTabInNewWindow(_:)):
+            return isKey && tabs.count > 1
+        case #selector(nameThisWindow(_:)), #selector(mergeChosenWindow(_:)):
+            return isKey
+        case #selector(mergeAllReaderWindows(_:)), #selector(mergeWindowList(_:)):
+            return isKey && !otherReaders.isEmpty
+        case #selector(searchTabs(_:)), #selector(searchWindows(_:)), #selector(findInPDF(_:)), #selector(findNextMatch(_:)),
              #selector(findPreviousMatch(_:)):
             return isKey && selectedTab != nil
         case #selector(findWithSelection(_:)):
@@ -929,8 +1149,9 @@ extension ReaderWindowController: TabStripDelegate {
         let menu = NSMenu()
         for (title, action) in [("Close Tab", #selector(closeTabFromMenu(_:))),
                                 ("Close Other Tabs", #selector(closeOtherTabs(_:))),
+                                (Commands.openInNewWindow.title, #selector(openTabInNewWindowFromMenu(_:))),
                                 ("Show in Finder", #selector(showInFinder(_:)))] {
-            if action == #selector(showInFinder(_:)) { menu.addItem(.separator()) }
+            if action == #selector(openTabInNewWindowFromMenu(_:)) { menu.addItem(.separator()) }
             let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
             item.target = self
             item.tag = index

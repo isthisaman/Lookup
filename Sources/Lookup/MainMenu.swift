@@ -74,6 +74,15 @@ enum MainMenu {
         let goToTab = submenu("Go to Tab", in: window)
         Commands.goToTab.forEach { add($0, to: goToTab) }
         window.addItem(.separator())
+        add(Commands.searchWindows, to: window)
+        add(Commands.openInNewWindow, to: window)
+        add(Commands.nameWindow, to: window)
+        add(Commands.mergeAllWindows, to: window)
+        // Filled with the other windows each time it opens. Its action only greys it out when there are none.
+        let mergeWith = submenu("Merge Window With", in: window)
+        window.items.last?.action = #selector(ReaderWindowController.mergeWindowList(_:))
+        mergeWith.delegate = MergeWindowList.shared
+        window.addItem(.separator())
         NSApp.windowsMenu = window
 
         // As the app's help menu, macOS gives it a search field; HelpMenuSearch adds Lookup's topics to it.
@@ -98,5 +107,23 @@ enum MainMenu {
         item.submenu = menu
         parent.addItem(item)
         return menu
+    }
+}
+
+/// Window ▸ Merge Window With: the other reader windows, front to back, listed afresh each time it opens.
+/// Choosing one brings its tabs into the window you're in.
+@MainActor
+final class MergeWindowList: NSObject, NSMenuDelegate {
+    static let shared = MergeWindowList()
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        guard let reader = NSApp.keyWindow?.windowController as? ReaderWindowController else { return }
+        for other in reader.otherReaders {
+            let item = NSMenuItem(title: other.menuLabel, action: #selector(ReaderWindowController.mergeChosenWindow(_:)),
+                                  keyEquivalent: "")
+            item.tag = other.window?.windowNumber ?? 0   // not the controller itself: a menu item would keep it alive
+            menu.addItem(item)
+        }
     }
 }

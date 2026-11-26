@@ -44,6 +44,13 @@ let window = SavedWindow(tabs: [SavedTab(path: "/tmp/a b/é.pdf", position: Read
 let decoded = (try? JSONEncoder().encode([window])).flatMap { try? JSONDecoder().decode([SavedWindow].self, from: $0) }
 check("session round-trips through JSON", decoded == [window])
 check("saved tab url keeps spaces and accents", window.tabs[0].url.path == "/tmp/a b/é.pdf")
+var named = window
+named.name = "Physics"
+let namedDecoded = (try? JSONEncoder().encode(named)).flatMap { try? JSONDecoder().decode(SavedWindow.self, from: $0) }
+check("a window's name is saved with the session", namedDecoded?.name == "Physics")
+let older = #"{"tabs":[{"path":"/tmp/c.pdf"}],"selected":0}"#.data(using: .utf8)!
+check("sessions saved before names still load", (try? JSONDecoder().decode(SavedWindow.self, from: older))?.name == nil
+      && (try? JSONDecoder().decode(SavedWindow.self, from: older))?.tabs.count == 1)
 
 // The quit warning.
 check("asks on ⌘Q with PDFs open", QuitWarning.shouldAsk(enabled: true, openTabs: 3, fromAppleEvent: false))

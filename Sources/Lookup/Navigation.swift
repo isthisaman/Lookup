@@ -107,6 +107,8 @@ struct SavedWindow: Codable, Equatable, Sendable {
     var splitPartner: Int? = nil
     /// In a split, whether the half the reader was in is the first (left or top) one.
     var focusedFirst: Bool? = nil
+    /// The name given with Window ▸ Name Window… (nil: called after its PDF).
+    var name: String? = nil
 }
 
 /// Something ⇧⌘T can bring back: one tab, or a whole window that was closed.

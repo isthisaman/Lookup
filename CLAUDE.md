@@ -48,7 +48,7 @@ Run the quiet suite after changes; extend it when adding features. Each `Checks/
 `Sources/Lookup/*.swift` **minus `main.swift`** (it must define `launchStart`). Window-free ones (shortcuts,
 contents-index, search-matcher, search-titles, find-matcher, navigation, split-layout, page-numbers, folder-scan,
 help-content) just run. Test apps (animation, contents, find, help, history, library, memory, pagebox, peek, search,
-split, tabs) get their
+split, tabs, windows) get their
 own bundle id `local.lookup.test.<id>` (`build/Lookup.app` shares UserDefaults with the owner's real app) and report
 `PASS` / `FAIL` / `SKIP` lines and a `RESULT` line. Test PDFs come from `Checks/tools` (made on first run). Everything
 generated goes to `Checks/out/`, which git ignores. Screen capture is blocked here.
@@ -103,6 +103,24 @@ parsing, `Commands`, matchers, view construction and layout). PDFs with a table 
   installs a local `.flagsChanged` monitor and schedules `startSidebarWalk`. Releasing the modifiers commits
   (`finishRecentSwitch(letGo: true)`: a still-pending walk goes to the previous tab); a click, resign key or close just
   stops. The menu item (no held modifier) goes to the previous tab at once. Checks: the tabs test (focus only).
+
+**Moving tabs between windows** (ReaderWindowController "Windows", `AppDelegate.moveToNewWindow`). A tab moves as
+the same `ReaderTab` object (position, zoom, history, find query, contents state go along); only its `PDFView` is
+unloaded and remade in the new window. Moving isn't closing: nothing goes to `RecentlyClosed`.
+- **Open in New Window** (⌃W, also first in the page's right-click menu via `ReaderView.pageMenuItems`, which
+  prepends to a *copy* of PDFKit's own menu, and in a tab's right-click menu): `take(_:)` (= `removeTab(at:)`, the
+  closing path minus ⇧⌘T, so a split ends the same way) then `adopt([tab], selecting:)` in a new window cascaded
+  from the old one. Disabled for a window's only tab.
+- **Name Window…** (no default shortcut): an `NSAlert` sheet; `setName` (blank = nil). `window.title` = name ?? the
+  current PDF's file name (`updateWindowTitle`), which the Window menu and Mission Control show. Saved in
+  `SavedWindow.name` (optional, older sessions load), so ⌃⇧T and ⇧⌘T bring it back.
+- **Merge All Windows** (⌃⇧W) / **Window ▸ Merge Window With** (no shortcut; a submenu `MergeWindowList` fills in
+  `menuNeedsUpdate`, items tagged with the window number so they don't retain controllers): `merge(_:)` —
+  each other window's `takeAllTabs()` (unloads, closes it) then `adopt`, appended front window first. The window
+  you're in keeps its name, split and tab on screen. The submenu's parent item has a no-op action
+  (`mergeWindowList:`) only so validation greys it out with one window. Avoid NSWindow's own `mergeAllWindows:`
+  / `moveTabToNewWindow:` selectors, which the window would catch first.
+- `menuLabel` ("c.pdf + 3 tabs", or the name) lists a window in Merge Window With.
 
 **Layout** is manual frame layout (`resizeSubviews` / `relayout()`), not Auto Layout (the Settings and Help windows are
 the exceptions). `ReaderContentView` places, left to right, the tab sidebar, the contents panel and the selected PDF (the
@@ -169,6 +187,12 @@ overlay `ReaderContentView.overlay`:
   icon sizes, rows) is in the file-level `Look` enum in TabSearch.swift; keep new ones there.
 - **Keys:** the field keeps focus (the table refuses first responder). `control(_:textView:doCommandBy:)` maps
   ↑↓/⌃P⌃N/⇥/page keys, Return and Esc, and does nothing while text is being composed (`hasMarkedText`).
+- **Modes** (`ReaderWindowController.searchMode`): `.tabs` (⌘K), `.split` (⇧⌘\) and `.windows` (⌘L, Search
+  Windows…): one `TabSearchView`, so the geometry is the same by construction. ⌘L lists `.window` candidates
+  (title = window name or its PDF, `folder` = its tabs' titles for matching, `detail` = "3 tabs: a, b, c", shown only,
+  cut at the end); the window you're in comes last; choosing one calls `bringToFront()` (deminiaturizes). ⌘L over an
+  open ⌘K bar switches lists, ⌘L over ⌘L closes. In ⌘K, a tab in another window shows "folder · in Physics" (or
+  "in the a window") via `detail`; choosing it brings that window to the front.
 - **Closing:** `ReaderWindowController.closeTabSearch` runs at the top of `show(_:)` (any tab change), on ⌘W (which
   then closes only the bar), on resign key and on close. Results keep only weak `SearchTarget`s.
 - **Edit menu:** it now has Undo/Redo/Cut/Paste so ⌘Z/⌘X/⌘V work in the field.

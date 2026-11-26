@@ -30,6 +30,18 @@ one in Finder, use Finder's Open With ▸ Lookup, or drop it on Lookup's icon in
 {closeTab} closes the current tab, and closing the last tab closes the window. {closeWindow} closes the window with
 all its tabs. Closed something by mistake? See [Reopening](help:reopening).
 
+## Windows
+
+- {searchWindows} opens a search bar like [the one for tabs](help:search), listing your windows instead. Type part
+  of a window's name, or of the name of a PDF in it, and press `Return` to go to that window.
+- {searchTabs} lists the tabs of every window: choosing a tab in another window takes you there.
+- {openInNewWindow} moves the PDF you're reading into a new window of its own. It's also in the right-click menu
+  of the page and of a tab.
+- {nameWindow} gives the window a name, shown in the Window menu and in Mission Control. A window without a name
+  is called after the PDF you're reading.
+- {mergeAllWindows} brings the tabs of every other window into this one. To bring in just one window, choose it
+  in Window ▸ Merge Window With.
+
 # Tabs and the sidebar {#tabs settings=tabs}
 
 Each PDF is a tab. The tabs are listed in a sidebar on the left, or in a bar along the top: switch between the two

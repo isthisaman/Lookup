@@ -68,6 +68,26 @@ check("title prefix ranks above word start", titles("phy") == ["Physics Notes"] 
 check("folder of a home path", TabSearchCandidate.folder(of: URL(fileURLWithPath: home + "/Downloads/a.pdf")) == "~/Downloads")
 check("folder outside home", TabSearchCandidate.folder(of: URL(fileURLWithPath: "/tmp/x/a.pdf")) == "/tmp/x")
 
+// ⌘L: windows, found by their name (the title) or the names of their tabs (matched like a folder).
+func window(_ title: String, _ tabs: [String], _ recency: UInt64, current: Bool = false) -> TabSearchCandidate {
+    TabSearchCandidate(title: title, folder: tabs.joined(separator: ", "), kind: .window, recency: recency, isCurrent: current,
+                       detail: "\(tabs.count) tabs: " + tabs.joined(separator: ", "))
+}
+let windows = [
+    window("Physics", ["Chaikin", "kinetic"], 3),
+    window("Kinetic theory", ["Huang"], 1),
+    window("Desk", ["Piotr_Son", "Archisman"], 9, current: true),
+    window("Notes", ["Anubhav_thesis"], 5),
+]
+func windowTitles(_ query: String) -> [String] { TabSearchMatcher.rank(query, windows).map { windows[$0.index].title } }
+check("windows, empty query: most recently used first, this window last",
+      windowTitles("") == ["Notes", "Physics", "Kinetic theory", "Desk"], "\(windowTitles(""))")
+check("windows: a name match beats a tab inside", windowTitles("kinetic") == ["Kinetic theory", "Physics"], "\(windowTitles("kinetic"))")
+check("windows: found by a tab's name", windowTitles("archis") == ["Desk"] && windowTitles("thesis") == ["Notes"])
+check("windows: tab names need a word start or a run of letters", windowTitles("anbh").isEmpty)
+check("windows: every word must match, name or tabs", windowTitles("physics chaikin") == ["Physics"]
+      && windowTitles("physics huang").isEmpty)
+
 // Layout, window-free.
 MainActor.assumeIsolated {
     @MainActor func panels(_ view: TabSearchView) -> (field: NSRect, list: NSRect, listHidden: Bool) {

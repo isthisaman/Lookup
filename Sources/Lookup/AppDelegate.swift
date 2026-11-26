@@ -134,6 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             let target = reader ?? {
                 let made = makeReader()
                 if let frame = saved.frame { made.window?.setFrame(NSRectFromString(frame), display: false) }
+                made.setName(saved.name)
                 reader = made
                 return made
             }()
@@ -179,10 +180,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// The windows and their tabs, front to back.
     func saveSession() {
+        Session.save(readersFrontToBack.map(\.saved))
+    }
+
+    /// Open reader windows, front to back (minimized ones last).
+    var readersFrontToBack: [ReaderWindowController] {
         let open = readerControllers   // a window that just closed can still be listed on screen a moment
         let ordered = NSApp.orderedWindows.compactMap { window in open.first { $0.window === window } }
         let rest = open.filter { reader in !ordered.contains { $0 === reader } }   // minimized
-        Session.save((ordered + rest).map(\.saved))
+        return ordered + rest
+    }
+
+    // MARK: Windows (⌃W)
+
+    /// Moves `tab` out of `source` into a new window of its own, placed a little below and right of `source`.
+    /// The tab keeps its place, zoom, history and find; a window's only tab stays where it is.
+    func moveToNewWindow(_ tab: ReaderTab, from source: ReaderWindowController) {
+        guard source.tabs.count > 1, source.take(tab) else { return }
+        let reader = makeReader()
+        if let window = reader.window, let frame = source.window?.frame,
+           source.window?.styleMask.contains(.fullScreen) == false {
+            window.setFrame(frame, display: false)
+            window.cascadeTopLeft(from: window.cascadeTopLeft(from: NSPoint(x: frame.minX, y: frame.maxY)))
+        }
+        reader.adopt([tab], selecting: tab)
+        reader.showWindow(nil)
     }
 
     private func confirmQuit(openTabs: Int) -> Bool {

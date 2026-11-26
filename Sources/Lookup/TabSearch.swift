@@ -2,14 +2,20 @@ import AppKit
 
 // MARK: - Matching
 
-/// Something the search bar can find: an open tab, a recently opened PDF, or a PDF in a search folder.
+/// Something the search bar can find: an open tab, a recently opened PDF, a PDF in a search folder, or (⌘L) a
+/// reader window.
 struct TabSearchCandidate: Sendable {
-    enum Kind: Sendable { case tab, recent, folder }
+    enum Kind: Sendable { case tab, recent, folder, window }
     let title: String
-    let folder: String       // shown dimmed after the title, e.g. "~/Downloads/Books"
+    /// Matched like a folder (word starts), and shown dimmed after the title unless there's a `detail`, e.g.
+    /// "~/Downloads/Books". For a window: the names of its tabs.
+    let folder: String
     let kind: Kind
     let recency: UInt64      // larger = used more recently
-    let isCurrent: Bool      // the tab on screen in the window that opened the search
+    let isCurrent: Bool      // the tab on screen (or, for ⌘L, the window) where the search was opened
+    /// Shown dimmed instead of `folder` (only shown, never matched): a window's tab count and tabs, or a tab's
+    /// folder and the window it's in.
+    var detail: String? = nil
 
     /// The folder holding `url`, with the home folder written as "~".
     static func folder(of url: URL) -> String {
@@ -103,6 +109,7 @@ enum TabSearchMatcher {
         case .tab: 0
         case .recent: 1
         case .folder: 2
+        case .window: 3
         }
     }
 }
@@ -234,8 +241,8 @@ private enum Look {
     static let listPadding: CGFloat = 6          // above the first row and below the last
 }
 
-/// The ⌘K search bar: a field centered near the top third of the window with the results below,
-/// over a darkened, slightly blurred window. Lives on top of `ReaderContentView` while open.
+/// The ⌘K search bar (and ⌘L, the same bar listing windows): a field centered near the top third of the window
+/// with the results below, over a darkened, slightly blurred window. Lives on top of `ReaderContentView` while open.
 @MainActor
 final class TabSearchView: NSView, NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
     /// Called with the index (into the candidates given to `begin`) of the chosen result.
@@ -528,9 +535,17 @@ final class TabSearchView: NSView, NSTextFieldDelegate, NSTableViewDataSource, N
         }()
         let result = results[row]
         let candidate = candidates[result.index]
+        let symbol = switch candidate.kind {
+        case .tab: "doc.text"
+        case .recent: "clock"
+        case .folder: "folder"
+        case .window: "macwindow"
+        }
         cell.configure(title: candidate.title, matched: result.titleRanges,
-                       detail: candidate.kind == .recent ? "Recent · \(candidate.folder)" : candidate.folder,
-                       symbol: candidate.kind == .recent ? "clock" : candidate.kind == .folder ? "folder" : "doc.text")
+                       detail: candidate.detail ?? (candidate.kind == .recent ? "Recent · \(candidate.folder)" : candidate.folder),
+                       symbol: symbol,
+                       // A folder path says the most at its end; a window's list of tabs at its start.
+                       cutsEnd: candidate.kind == .window)
         return cell
     }
 
@@ -602,7 +617,7 @@ private final class TabSearchCellView: NSTableCellView {
         title.lineBreakMode = .byTruncatingTail
         title.maximumNumberOfLines = 1
         detail.font = .systemFont(ofSize: Look.detailFontSize)
-        detail.lineBreakMode = .byTruncatingHead      // the end of a folder path says the most
+        detail.lineBreakMode = .byTruncatingHead      // the end of a folder path says the most (see `configure`)
         detail.maximumNumberOfLines = 1
         [icon, title, detail].forEach(addSubview)
         textField = title
@@ -611,9 +626,10 @@ private final class TabSearchCellView: NSTableCellView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    func configure(title text: String, matched ranges: [NSRange], detail folder: String, symbol: String) {
+    func configure(title text: String, matched ranges: [NSRange], detail folder: String, symbol: String, cutsEnd: Bool) {
         plainTitle = text
         matched = ranges
+        detail.lineBreakMode = cutsEnd ? .byTruncatingTail : .byTruncatingHead
         detail.stringValue = folder
         icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         setAccessibilityLabel("\(text), \(folder)")
