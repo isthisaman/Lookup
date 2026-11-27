@@ -848,13 +848,38 @@ final class ReaderView: PDFView {
     // strip lies over the page's edge, show the strip's pointer instead, so the whole strip shows it; over the
     // page box, leave the pointer to the box.
     override func mouseMoved(with event: NSEvent) {
-        if let cursor = resizeCursor(for: event) { cursor.set(); return }
-        if isOverPageBox(event) { return }
+        if let cursor = resizeCursor(for: event) { cursor.set(); linkHover(at: nil); return }
+        if isOverLinkPreview(convert(event.locationInWindow, from: nil)) {
+            NSCursor.pointingHand.set()   // a click goes there
+            linkHover(at: event.locationInWindow)
+            return
+        }
+        if isOverPageBox(event) { linkHover(at: nil); return }
+        linkHover(at: event.locationInWindow)
         super.mouseMoved(with: event)
+    }
+
+    // MARK: Link preview (LinkPreview.swift)
+
+    /// The panel, made the first time the pointer rests on a link.
+    var linkPreview: LinkPreviewView?
+    /// The link the pointer is on (waiting out the delay, or previewed).
+    var hoveredLink: LinkHover?
+    /// Checks the pointer while it's on a link.
+    var hoverTimer: Timer?
+    /// Where the pointer is, in window coordinates (nil: the real pointer). Checks put in their own.
+    var pointerLocation: (() -> NSPoint)?
+    /// Previews show only in the key window of the active app (checks' quiet windows never are).
+    var linkPreviewNeedsKeyWindow = true
+
+    override func keyDown(with event: NSEvent) {
+        endLinkPreview()
+        super.keyDown(with: event)
     }
 
     override func cursorUpdate(with event: NSEvent) {
         if let cursor = resizeCursor(for: event) { cursor.set(); return }
+        if isOverLinkPreview(convert(event.locationInWindow, from: nil)) { NSCursor.pointingHand.set(); return }
         if isOverPageBox(event) { return }
         super.cursorUpdate(with: event)
     }
@@ -881,6 +906,7 @@ final class ReaderView: PDFView {
 
     override var document: PDFDocument? {
         didSet {
+            endLinkPreview()
             lastScrollOrigin = nil
             lastClipSize = nil
             lastScale = nil
@@ -891,14 +917,17 @@ final class ReaderView: PDFView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        endLinkPreview()
         watchScrolling()
         refreshPageBox()
     }
 
-    /// PDFKit adds its own views; keep the box on top of them.
+    /// PDFKit adds its own views; keep the box, and the link preview over it, on top of them.
     override func didAddSubview(_ subview: NSView) {
         super.didAddSubview(subview)
-        if subview !== pageBox, pageBox.superview === self { addSubview(pageBox) }
+        guard subview !== pageBox, subview !== linkPreview else { return }
+        if pageBox.superview === self { addSubview(pageBox) }
+        if let linkPreview { addSubview(linkPreview) }
     }
 
     override func resizeSubviews(withOldSize oldSize: NSSize) {
@@ -952,6 +981,7 @@ final class ReaderView: PDFView {
         lastClipSize = size
         lastScale = scale
         guard let last, abs(origin.x - last.x) >= 1 || abs(origin.y - last.y) >= 1 else { return }
+        endLinkPreview()   // the link moved out from under the pointer
         refreshPageBox()   // keep the number right either way
         if now >= refitUntil { showPageBox(linger: Self.pageBoxLinger) }
     }
@@ -1104,6 +1134,7 @@ final class ReaderView: PDFView {
     override func setFrameSize(_ newSize: NSSize) {
         let old = frame.size
         let page = fitsPage && newSize != old ? middlePage : nil
+        if newSize != old { endLinkPreview() }
         super.setFrameSize(newSize)
         guard let page, applyFitPageScale(for: page) else { return }
         layoutDocumentView()
@@ -1115,6 +1146,7 @@ final class ReaderView: PDFView {
     }
 
     @objc private func scaleChanged(_ notification: Notification) {
+        endLinkPreview()
         guard fitsPage, !settingFitScale, let fitScale, abs(scaleFactor - fitScale) > 0.0001 else { return }
         fitsPage = false
     }
@@ -1141,6 +1173,7 @@ final class ReaderView: PDFView {
     // A click on a link: PDFKit follows it itself, during or right after the click. Rather than depend
     // on how, remember where the reader was and report a jump once the page has moved.
     override func mouseDown(with event: NSEvent) {
+        endLinkPreview()
         linkClickedFrom = isLinkInsidePDF(at: event) ? readingPosition : nil
         super.mouseDown(with: event)
         reportLinkJumpIfMoved()
@@ -1166,10 +1199,7 @@ final class ReaderView: PDFView {
 
     /// Whether the event is on a link to a place in this PDF (not a web link).
     func isLinkInsidePDF(at event: NSEvent) -> Bool {
-        let point = convert(event.locationInWindow, from: nil)
-        guard let page = page(for: point, nearest: false),
-              let annotation = page.annotation(at: convert(point, to: page)) else { return false }
-        return annotation.destination != nil || annotation.action is PDFActionGoTo
+        internalLink(at: convert(event.locationInWindow, from: nil)) != nil
     }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { PDFDrop.operation(for: sender) }

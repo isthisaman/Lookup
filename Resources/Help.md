@@ -143,6 +143,15 @@ number (like "xii" or "45") or the file's page. `Esc` cancels.
 {goForward} goes forward again. Scrolling and searching aren't remembered, so Back always returns to a real jump.
 Each tab has its own history.
 
+## Link previews
+
+Rest the pointer on a link to another place in the PDF, such as a citation, an equation or a figure, and a small
+preview of where it goes appears above the link (below it when there's no room above). Move the pointer into the
+preview and scroll to read on, onto the next pages too; click the preview to go there. Move the pointer away, scroll
+the page or click elsewhere to close it. Clicking the link itself still follows it, and {goBack} brings you back
+either way. Web links have no preview. In
+[Settings ▸ General](settings:general) you can turn previews off, or set how long they wait and how big they get.
+
 ## Zoom
 
 Pinch on the trackpad to zoom. Each tab keeps its own zoom.

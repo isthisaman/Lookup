@@ -223,7 +223,7 @@ final class LibraryHarness {
         check("Settings has the quick-tap checkbox, ticked, naming the key", boxes.count == 1 && boxes.first?.state == .on
               && boxes.first?.title.contains("⌃⇥") == true, boxes.first?.title ?? "none")
         let field = all(NSTextField.self, in: view).first { $0.accessibilityLabel() == "Quick tap time in milliseconds" }
-        let stepper = all(NSStepper.self, in: view).first
+        let stepper = all(NSStepper.self, in: view).first { $0.accessibilityLabel() == "Quick tap time in milliseconds" }
         check("…and the time, 200 ms", field?.integerValue == 200 && stepper?.integerValue == 200)
         Preferences.quickTapGoesBack = false
         check("unticked: the time is greyed out", field?.isEnabled == false && stepper?.isEnabled == false

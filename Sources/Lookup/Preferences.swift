@@ -107,6 +107,34 @@ enum Preferences {
         set { defaults.set(newValue, forKey: "warnsBeforeQuitting"); changed() }
     }
 
+    /// Whether resting the pointer on a link to another place in the PDF shows a preview of where it goes.
+    static var showsLinkPreviews: Bool {
+        get { defaults.object(forKey: "showsLinkPreviews") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "showsLinkPreviews"); changed() }
+    }
+
+    /// Link previews: how long the pointer rests on a link before its preview shows (ms), and the preview's largest
+    /// width and height (points). Kept within these ranges.
+    nonisolated static let linkPreviewDelayRange = 100...2000
+    nonisolated static let linkPreviewWidthRange = 200...1200
+    nonisolated static let linkPreviewHeightRange = 100...800
+    static var linkPreviewDelay: Int {
+        get { clamp(defaults.object(forKey: "linkPreviewDelay") as? Int ?? 400, linkPreviewDelayRange) }
+        set { defaults.set(clamp(newValue, linkPreviewDelayRange), forKey: "linkPreviewDelay"); changed() }
+    }
+    static var linkPreviewWidth: Int {
+        get { clamp(defaults.object(forKey: "linkPreviewWidth") as? Int ?? 600, linkPreviewWidthRange) }
+        set { defaults.set(clamp(newValue, linkPreviewWidthRange), forKey: "linkPreviewWidth"); changed() }
+    }
+    static var linkPreviewHeight: Int {
+        get { clamp(defaults.object(forKey: "linkPreviewHeight") as? Int ?? 240, linkPreviewHeightRange) }
+        set { defaults.set(clamp(newValue, linkPreviewHeightRange), forKey: "linkPreviewHeight"); changed() }
+    }
+
+    nonisolated static func clamp(_ value: Int, _ range: ClosedRange<Int>) -> Int {
+        min(max(value, range.lowerBound), range.upperBound)
+    }
+
     /// Tells every window that settings changed (after Restore Defaults removed some).
     static func notifyChanged() { changed() }
 

@@ -54,8 +54,8 @@ code many features share: `ReaderView`, how `ReaderWindowController` shows, swit
 checks when adding features. Each `Checks/<name>/main.swift` is compiled with
 `Sources/Lookup/*.swift` **minus `main.swift`** (it must define `launchStart`). Window-free ones (shortcuts,
 contents-index, search-matcher, search-titles, find-matcher, navigation, split-layout, page-numbers, folder-scan,
-help-content) just run. Test apps (animation, contents, find, fitpage, help, history, library, memory, pagebox, peek, search,
-split, tabs, windows) get their
+help-content, link-layout) just run. Test apps (animation, contents, find, fitpage, help, history, library, linkpreview,
+memory, pagebox, peek, search, split, tabs, windows) get their
 own bundle id `local.lookup.test.<id>` (`build/Lookup.app` shares UserDefaults with the owner's real app) and report
 `PASS` / `FAIL` / `SKIP` lines and a `RESULT` line. Test PDFs come from `Checks/tools` (made on first run). macOS
 doesn't hand a test app its files in the order given to `open`, and not reliably sorted by name either (it has grouped
@@ -296,6 +296,32 @@ height or the width, and centres it (clip view scroll; the document view is in p
 change it didn't make (`.PDFViewScaleChanged`) or `autoScales = true` ends it. Saved as `ReadingPosition.fitsPage`
 (optional), so unloading, ⇧⌘T and sessions bring it back fitted to the new size. Each split half has its own.
 
+**Link preview** (LinkPreview.swift, `ReaderView` "Link preview"). Resting the pointer on a link to another place
+in the PDF (`internalLink(at:)`: a destination or a GoTo action, the same test the Back history uses; web links
+never) for `LinkPreviewLook.delay` (Settings, default 0.4 s) shows a `LinkPreviewView` (the find bar's look, 2pt dark
+frame) with one `CGImage`: from the spot clicking would bring to the top of the window (`LinkPreviewLayout.region`, a
+little left of / above the destination point; an unspecified coordinate = page edge/top), at the reader's zoom
+clamped to 1…2, at most `LinkPreviewLook.maxSize` (Settings, default 600×240). Placed **above the link** (the owner's
+choice), below only if there's no room above, else on the roomier side, shorter (`LinkPreviewLayout.frame`, pure, y
+up; `upright` converts for a flipped view); kept inside the page view, so a split half has its own.
+- **What it shows** is a `LinkPreviewPosition` (page, `down` from its top — past the page's height is the gap below
+  it —, `left`), drawn by `LinkPreview.image(of:at:…)` as a strip: white pages, then `pageGap` of the page-area
+  colour and the next page. `LinkPreviewLayout.scrolled` (pure) moves it across pages and keeps it in the document
+  (not above page 1, not past the last page's end, not past a page's sides).
+- **Inside it:** while shown, the panel's `hitTest` returns itself, so scrolls (`scrollLinkPreview`: re-draws, the page
+  doesn't move; a wheel step is `wheelStep` points) and clicks (`goToLinkPreview`: the panel's top-left to the
+  window's top, in `recordingJump`, so ⌘[ undoes it) go to it; the pointer is a pointing hand there. Moving from the
+  link into the panel keeps it (the panel's frame grown by the gap counts); off both, a shown preview waits
+  `leaveGrace` (0.15 s) before going, a waiting one goes at once.
+- **Watching:** `mouseMoved` starts it; a 0.05 s timer then re-checks the real pointer
+  (`window.mouseLocationOutsideOfEventStream`, or `pointerLocation` in checks), that the page isn't covered there (hit
+  test: a peeking sidebar, the ⌘K bar), and key window + active app (`linkPreviewNeedsKeyWindow`, off in checks). Ends
+  on page scroll, zoom, resize, a click on the page, keyDown, tab switch, document change; hiding drops the image.
+- A subview of `ReaderView` made on first use (`didAddSubview` keeps it over the page box). Drawing takes 1–3 ms
+  (typed PDFs), ~12 ms (a scanned page); ~+4 MB while shown. Turned pages (rotation ≠ 0) get no preview. Settings
+  (General, not in Help's box): `showsLinkPreviews`, and under it `linkPreviewDelay` (ms, 100…2000),
+  `linkPreviewWidth` (200…1200) and `linkPreviewHeight` (100…800), greyed out while previews are off.
+
 **Split view** (Split.swift, ReaderWindowController "Split view"). Two tabs of one window at once, side by side or
 stacked (`Preferences.splitStacked`, ⌃⌘\; divider ratio `Preferences.splitRatio`). The half the reader is in shows
 `selectedTab`; `splitPartner` is the other half's tab and `focusedFirst` says whether the current half is left/top.
@@ -378,7 +404,8 @@ current shortcut (or its menu path when it has none, `ShortcutStore.menuPath`), 
 black page area, #3B3B3B selected row, 28pt rows on a 30pt pitch). Reader windows force `.darkAqua`.
 
 **Preferences** (`UserDefaults`): `tabPosition`, `tabsHidden`, `contentsShown`, `showsSidebarAtLeftEdge`,
-`warnsBeforeQuitting`, `splitStacked`, `searchesFolders`, `searchFolders`, `quickTapGoesBack`, `quickTapMilliseconds`
+`warnsBeforeQuitting`, `splitStacked`, `searchesFolders`, `searchFolders`, `quickTapGoesBack`, `quickTapMilliseconds`,
+`showsLinkPreviews`, `linkPreviewDelay`, `linkPreviewWidth`, `linkPreviewHeight`
 (changes post `Preferences.didChange`, and every window relayouts), `splitRatio`, `sidebarWidth`,
 `contentsWidth`, `tabBarAnimationDuration` (used by both bars and the peek). The last session is under `"lastSession"`.
 
