@@ -149,7 +149,7 @@ Rest the pointer on a link to another place in the PDF, such as a citation, an e
 preview of where it goes appears above the link (below it when there's no room above). Move the pointer into the
 preview and scroll to read on, onto the next pages too; click the preview to go there. Move the pointer away, scroll
 the page or click elsewhere to close it. Clicking the link itself still follows it, and {goBack} brings you back
-either way. Web links have no preview. In
+either way. A web link shows its address instead, such as arxiv.org/abs/2301.01234. In
 [Settings ▸ General](settings:general) you can turn previews off, or set how long they wait and how big they get.
 
 ## Zoom

@@ -101,8 +101,8 @@ enum SettingsList {
                                    get: { Preferences.showsLinkPreviews },
                                    set: { Preferences.showsLinkPreviews = $0 }),
                 inHelp: false,
-                tooltip: "For links to another place in the PDF, such as a citation, an equation or a figure. "
-                    + "Web links have no preview."),
+                tooltip: "Links to another place in the PDF, such as a citation, an equation or a figure, show "
+                    + "a preview of that place. Web links show their address."),
         Setting("linkPreviewDelay", page: .general, label: "",
                 control: .number(label: "Show it after", range: Preferences.linkPreviewDelayRange, step: 50, unit: "ms",
                                  get: { Preferences.linkPreviewDelay }, set: { Preferences.linkPreviewDelay = $0 }),

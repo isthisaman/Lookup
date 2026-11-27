@@ -89,9 +89,13 @@ final class LinkPreviewHarness {
         goTo.action = PDFActionGoTo(destination: PDFDestination(page: other, at: NSPoint(x: 72, y: 740)))
         let web = PDFAnnotation(bounds: NSRect(x: 350, y: 300, width: 150, height: 20), forType: .link, withProperties: nil)
         web.url = URL(string: "https://example.com")
+        let urlAction = PDFAnnotation(bounds: NSRect(x: 350, y: 200, width: 150, height: 20), forType: .link, withProperties: nil)
+        urlAction.action = PDFActionURL(url: URL(string: "https://arxiv.org/abs/2301.01234")!)
+        let longWeb = PDFAnnotation(bounds: NSRect(x: 350, y: 400, width: 150, height: 20), forType: .link, withProperties: nil)
+        longWeb.url = URL(string: "https://example.com/" + String(repeating: "a-very-long-path/", count: 30) + "end")
         let high = PDFAnnotation(bounds: NSRect(x: 72, y: 770, width: 200, height: 16), forType: .link, withProperties: nil)
         high.destination = PDFDestination(page: target, at: NSPoint(x: 72, y: 740))
-        [toPage, goTo, web, high].forEach(shown10.addAnnotation)
+        [toPage, goTo, web, urlAction, longWeb, high].forEach(shown10.addAnnotation)
         let onLink = NSPoint(x: 150, y: 310), plainText = NSPoint(x: 150, y: 255)   // between two links, below the panel
         func show() { view.go(to: PDFDestination(page: shown10, at: NSPoint(x: 0, y: 792))) }
         show()
@@ -189,7 +193,7 @@ final class LinkPreviewHarness {
         move(to: onLink, on: shown10)
         await pause(600)
         pointer = NSPoint(x: -50, y: -50)   // out of the window, with no mouse move to say so
-        await pause(300)
+        await pause(600)   // noticed at the next resting check (0.25 s), then the leave grace (0.15 s)
         check("the pointer leaving the window hides it", !shown)
 
         // Other kinds of links.
@@ -199,9 +203,35 @@ final class LinkPreviewHarness {
         moveInWindow(to: NSPoint(x: -50, y: -50))   // away, so the preview goes (the web link is under where it was)
         await pause(300)
         move(to: NSPoint(x: 420, y: 310), on: shown10)
+        await pause(200)
+        check("a web link: nothing before the wait", view.linkAddress?.isShown != true)
+        await pause(400)
+        let address = view.linkAddress, webRect = windowRect(web)
+        let addressRect = address.map { $0.convert($0.bounds, to: nil) } ?? .zero
+        check("a web link: its address, without https://", address?.isShown == true && address?.text == "example.com" && !shown,
+              "\(String(describing: address?.text))")
+        check("…in a box above the link", addressRect.minY >= webRect.maxY + LinkPreviewLook.gap - 0.5
+              && addressRect.height == LinkPreviewLook.addressHeight && addressRect.width < 200, "\(addressRect), link \(webRect)")
+        check("…that never takes clicks", address.map { $0.hitTest(NSPoint(x: $0.frame.midX, y: $0.frame.midY)) == nil } == true)
+        move(to: plainText, on: shown10)
+        check("moving off a web link hides it at once", view.linkAddress?.isShown != true)
+        move(to: NSPoint(x: 420, y: 210), on: shown10)
         await pause(600)
-        check("a web link: none", !shown && view.hoveredLink == nil,
-              "shown \(shown), hovering \(String(describing: view.hoveredLink?.annotation.url))")
+        check("a link with a web address action: its address", view.linkAddress?.isShown == true
+              && view.linkAddress?.text == "arxiv.org/abs/2301.01234", "\(String(describing: view.linkAddress?.text))")
+        move(to: plainText, on: shown10)
+        move(to: NSPoint(x: 420, y: 410), on: shown10)
+        await pause(600)
+        let longFrame = view.linkAddress?.frame ?? .zero
+        check("a long address: as wide as the preview may be, cut short in the middle", view.linkAddress?.isShown == true
+              && longFrame.width == CGFloat(Preferences.linkPreviewWidth) && view.linkAddress?.isCutInMiddle == true,
+              "\(longFrame)")
+        move(to: plainText, on: shown10)
+        move(to: onLink, on: shown10)
+        await pause(600)
+        check("an address box and a preview never show together", shown && view.linkAddress?.isShown != true)
+        moveInWindow(to: NSPoint(x: -50, y: -50))
+        await pause(300)
 
         // No room above: below.
         view.go(to: PDFDestination(page: shown10, at: NSPoint(x: 0, y: 792)))
@@ -222,6 +252,7 @@ final class LinkPreviewHarness {
         show(); await pause(200)
         move(to: onLink, on: shown10)
         await pause(600)
+        check("(shown before zooming)", shown)
         view.scaleFactor *= 1.2
         await pause(100)
         check("zooming hides it", !shown)
@@ -229,9 +260,11 @@ final class LinkPreviewHarness {
         show(); await pause(300)
         move(to: onLink, on: shown10)
         await pause(600)
+        let viewBefore = view
+        check("(shown before switching tabs)", shown)
         select("a")
         await pause(200)
-        check("switching tabs hides it", !shown)
+        check("switching tabs hides it", viewBefore.linkPreview?.isShown != true && viewBefore.linkPreview?.image == nil)
         select("test-500")
         await pause(300)
         setUpView()
@@ -240,6 +273,9 @@ final class LinkPreviewHarness {
         move(to: onLink, on: shown10)
         await pause(600)
         check("turned off in Settings: none", !shown)
+        move(to: NSPoint(x: 420, y: 310), on: shown10)
+        await pause(600)
+        check("…and no web address either", view.linkAddress?.isShown != true)
         Preferences.showsLinkPreviews = true
 
         // Settings ▸ General: the largest size and the wait.
@@ -288,11 +324,60 @@ final class LinkPreviewHarness {
             check("Settings window builds", false)
         }
 
+        await splitChecks()
+
         if !QuietMode.isOn { await clickChecks(onLink, on: shown10) } else {
             skips += 1; print("SKIP  clicking a link while its preview shows: needs focus")
         }
         shown10.annotations.forEach(shown10.removeAnnotation)
         print("RESULT \(passes) passed, \(failures) failed, \(skips) skipped"); fflush(stdout)
+    }
+
+    /// In a split, clicking a preview in the other half makes that half current, so ⌘[ undoes the jump there.
+    func splitChecks() async {
+        guard let reader else { return }
+        select("a")
+        await pause(150)
+        select("test-500")
+        await pause(150)
+        reader.toggleSplit()   // test-500 here, "a" in the other half
+        await pause(400)
+        guard let partner = reader.splitPartner, partner.title == "a", let other = partner.pdfView, let otherDoc = other.document,
+              let first = otherDoc.page(at: 0), let third = otherDoc.page(at: 2) else {
+            check("split with a.pdf", false, "partner \(reader.splitPartner?.title ?? "none")"); return
+        }
+        other.linkPreviewNeedsKeyWindow = false
+        other.pointerLocation = { [unowned self] in self.pointer }
+        let link = PDFAnnotation(bounds: NSRect(x: 72, y: 300, width: 200, height: 20), forType: .link, withProperties: nil)
+        link.destination = PDFDestination(page: third, at: NSPoint(x: 72, y: 700))
+        first.addAnnotation(link)
+        defer { first.removeAnnotation(link) }
+        other.go(to: PDFDestination(page: first, at: NSPoint(x: 0, y: 792)))
+        await pause(300)
+        let onIt = other.convert(other.convert(NSPoint(x: 150, y: 310), from: first), to: nil)
+        pointer = onIt
+        other.mouseMoved(with: NSEvent.mouseEvent(with: .mouseMoved, location: onIt, modifierFlags: [], timestamp: 0,
+                                                  windowNumber: reader.window?.windowNumber ?? 0, context: nil, eventNumber: 0,
+                                                  clickCount: 0, pressure: 0)!)
+        await pause(600)
+        check("split: a preview in the other half", other.linkPreview?.isShown == true && reader.selectedTab?.title == "test-500")
+        if let preview = other.linkPreview, let event = NSEvent.mouseEvent(with: .leftMouseDown, location: onIt, modifierFlags: [],
+                                                                           timestamp: 0, windowNumber: reader.window?.windowNumber ?? 0,
+                                                                           context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+            preview.mouseDown(with: event)
+        }
+        await pause(300)
+        let otherPage = other.currentPage.flatMap { otherDoc.index(for: $0) } ?? -1
+        check("split: clicking it jumps that half and makes it the current one", otherPage == 2 && reader.selectedTab === partner,
+              "page \(otherPage + 1), current \(reader.selectedTab?.title ?? "-")")
+        reader.navigate(back: true)
+        let backPage = other.currentPage.flatMap { otherDoc.index(for: $0) } ?? -1
+        check("split: ⌘[ then goes back in that half", backPage == 0, "page \(backPage + 1)")
+        reader.toggleSplit()
+        await pause(300)
+        select("test-500")
+        await pause(200)
+        setUpView()
     }
 
     /// Focus runs: a real click on the link while its preview shows hides it and still follows the link (and ⌘[ can

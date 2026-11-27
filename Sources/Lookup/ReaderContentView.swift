@@ -861,8 +861,9 @@ final class ReaderView: PDFView {
 
     // MARK: Link preview (LinkPreview.swift)
 
-    /// The panel, made the first time the pointer rests on a link.
+    /// The panel, made the first time the pointer rests on a link (and the address box, for web links).
     var linkPreview: LinkPreviewView?
+    var linkAddress: LinkAddressView?
     /// The link the pointer is on (waiting out the delay, or previewed).
     var hoveredLink: LinkHover?
     /// Checks the pointer while it's on a link.
@@ -925,9 +926,10 @@ final class ReaderView: PDFView {
     /// PDFKit adds its own views; keep the box, and the link preview over it, on top of them.
     override func didAddSubview(_ subview: NSView) {
         super.didAddSubview(subview)
-        guard subview !== pageBox, subview !== linkPreview else { return }
+        guard subview !== pageBox, subview !== linkPreview, subview !== linkAddress else { return }
         if pageBox.superview === self { addSubview(pageBox) }
         if let linkPreview { addSubview(linkPreview) }
+        if let linkAddress { addSubview(linkAddress) }
     }
 
     override func resizeSubviews(withOldSize oldSize: NSSize) {

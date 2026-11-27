@@ -296,28 +296,39 @@ height or the width, and centres it (clip view scroll; the document view is in p
 change it didn't make (`.PDFViewScaleChanged`) or `autoScales = true` ends it. Saved as `ReadingPosition.fitsPage`
 (optional), so unloading, ⇧⌘T and sessions bring it back fitted to the new size. Each split half has its own.
 
-**Link preview** (LinkPreview.swift, `ReaderView` "Link preview"). Resting the pointer on a link to another place
-in the PDF (`internalLink(at:)`: a destination or a GoTo action, the same test the Back history uses; web links
-never) for `LinkPreviewLook.delay` (Settings, default 0.4 s) shows a `LinkPreviewView` (the find bar's look, 2pt dark
+**Link preview** (LinkPreview.swift, `ReaderView` "Link preview"). Resting the pointer on a link
+(`linkTarget(at:)`: `.place` for a destination or a GoTo action — `internalLink(at:)`, the same test the Back history
+uses — or `.address` for a web link) for `LinkPreviewLook.delay` (Settings, default 0.4 s) shows a `LinkPreviewView` (the find bar's look, 2pt dark
 frame) with one `CGImage`: from the spot clicking would bring to the top of the window (`LinkPreviewLayout.region`, a
 little left of / above the destination point; an unspecified coordinate = page edge/top), at the reader's zoom
 clamped to 1…2, at most `LinkPreviewLook.maxSize` (Settings, default 600×240). Placed **above the link** (the owner's
 choice), below only if there's no room above, else on the roomier side, shorter (`LinkPreviewLayout.frame`, pure, y
 up; `upright` converts for a flipped view); kept inside the page view, so a split half has its own.
 - **What it shows** is a `LinkPreviewPosition` (page, `down` from its top — past the page's height is the gap below
-  it —, `left`), drawn by `LinkPreview.image(of:at:…)` as a strip: white pages, then `pageGap` of the page-area
-  colour and the next page. `LinkPreviewLayout.scrolled` (pure) moves it across pages and keeps it in the document
+  it —, `left`), counted from the page *as shown* (`PDFPage.shownSize`: its box, turned by its rotation), drawn by
+  `LinkPreview.image(of:at:…)` as a strip: white pages, then `pageGap` of the page-area colour and the next page.
+  `draw(with:to:)` puts the shown page at 0,0 in its own space (box corner removed, rotation applied; checked against
+  PDFKit's thumbnails), so parts are cut in that space, never in page space (a crop box away from 0,0 once shifted
+  the picture). Previews *into* a turned page are skipped; turned pages scrolled onto are fine. `LinkPreviewLayout.scrolled` (pure) moves it across pages and keeps it in the document
   (not above page 1, not past the last page's end, not past a page's sides).
 - **Inside it:** while shown, the panel's `hitTest` returns itself, so scrolls (`scrollLinkPreview`: re-draws, the page
   doesn't move; a wheel step is `wheelStep` points) and clicks (`goToLinkPreview`: the panel's top-left to the
-  window's top, in `recordingJump`, so ⌘[ undoes it) go to it; the pointer is a pointing hand there. Moving from the
+  window's top, mapped back to page space with `transform(for:).inverted()`, in `recordingJump`, so ⌘[ undoes it;
+  it first makes this view first responder, so a split's other half becomes current, as a link click does) go to it; the pointer is a pointing hand there. Moving from the
   link into the panel keeps it (the panel's frame grown by the gap counts); off both, a shown preview waits
   `leaveGrace` (0.15 s) before going, a waiting one goes at once.
-- **Watching:** `mouseMoved` starts it; a 0.05 s timer then re-checks the real pointer
+- **Watching:** `mouseMoved` starts it; a timer (`watchPointer`: 0.05 s while waiting out the delay or the leave
+  grace, 0.25 s once it was tried — one try per hover, `LinkHover.tried`) re-checks the real pointer
   (`window.mouseLocationOutsideOfEventStream`, or `pointerLocation` in checks), that the page isn't covered there (hit
-  test: a peeking sidebar, the ⌘K bar), and key window + active app (`linkPreviewNeedsKeyWindow`, off in checks). Ends
+  test: a peeking sidebar, the ⌘K bar, the page box), and key window + active app (`linkPreviewNeedsKeyWindow`, off in checks). Ends
   on page scroll, zoom, resize, a click on the page, keyDown, tab switch, document change; hiding drops the image.
-- A subview of `ReaderView` made on first use (`didAddSubview` keeps it over the page box). Drawing takes 1–3 ms
+- **Web links** (`linkTarget(at:)` → `.address`: a URL or a URL action) get a `LinkAddressView` instead: one line,
+  `LinkPreviewLayout.address` (the real host from `URLComponents.encodedHost` — no "name@", lookalikes stay xn-- —,
+  no "https://"/"www.", path and query decoded, control and format characters such as RLO dropped; mailto: the
+  address), cut in the middle when wider
+  than the preview's width setting, `addressHeight` tall, placed by the same `frame` (with `minHeight` = its own
+  height, so it never shrinks). Not interactive: it hides as soon as the pointer leaves the link.
+- Subviews of `ReaderView` made on first use (`didAddSubview` keeps them over the page box). Drawing takes 1–3 ms
   (typed PDFs), ~12 ms (a scanned page); ~+4 MB while shown. Turned pages (rotation ≠ 0) get no preview. Settings
   (General, not in Help's box): `showsLinkPreviews`, and under it `linkPreviewDelay` (ms, 100…2000),
   `linkPreviewWidth` (200…1200) and `linkPreviewHeight` (100…800), greyed out while previews are off.
