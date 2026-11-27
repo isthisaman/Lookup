@@ -143,6 +143,13 @@ number (like "xii" or "45") or the file's page. `Esc` cancels.
 {goForward} goes forward again. Scrolling and searching aren't remembered, so Back always returns to a real jump.
 Each tab has its own history.
 
+## Page layout
+
+View ▸ Page Layout shows a PDF as {layoutSinglePageContinuous} (the usual), {layoutSinglePage}, {layoutTwoPagesContinuous}
+or {layoutTwoPages}, as the page's right-click menu does. With two pages, {coverAlone} puts the first page on its own,
+so later pages pair up as in a printed book. Each tab keeps its own layout, also when it's reopened, and {fitPage} fits
+a whole two-page spread.
+
 ## Link previews
 
 Rest the pointer on a link to another place in the PDF, such as a citation, an equation or a figure, and a small

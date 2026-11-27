@@ -55,9 +55,18 @@ var fitted = ReadingPosition(page: 3, x: 0, y: 700, scale: 0.8)
 fitted.fitsPage = true
 let fittedDecoded = (try? JSONEncoder().encode(fitted)).flatMap { try? JSONDecoder().decode(ReadingPosition.self, from: $0) }
 check("a fitted page (⌘0) is saved with the position", fittedDecoded?.fitsPage == true && fittedDecoded == fitted)
+var laidOut = ReadingPosition(page: 5, x: 0, y: 700, scale: nil)
+laidOut.layout = "twoPagesContinuous"
+laidOut.coverAlone = true
+let laidOutDecoded = (try? JSONEncoder().encode(laidOut)).flatMap { try? JSONDecoder().decode(ReadingPosition.self, from: $0) }
+check("a tab's page layout (and Cover Alone) is saved with the position", laidOutDecoded == laidOut)
 let olderPosition = #"{"page":2,"x":0,"y":700}"#.data(using: .utf8)!
-check("positions saved before Fit Page still load", (try? JSONDecoder().decode(ReadingPosition.self, from: olderPosition))
-      .map { $0.page == 2 && $0.fitsPage == nil && $0.scale == nil } == true)
+let olderLoaded = try? JSONDecoder().decode(ReadingPosition.self, from: olderPosition)
+let olderIsPlain: Bool = olderLoaded?.fitsPage == nil && olderLoaded?.scale == nil && olderLoaded?.layout == nil
+    && olderLoaded?.coverAlone == nil
+check("positions saved before Fit Page and page layouts still load", olderLoaded?.page == 2 && olderIsPlain)
+let unknownLayout: PageLayout = PageLayout(rawValue: "sideways") ?? .standard
+check("an unknown layout reads as Single Page Continuous", unknownLayout == .singlePageContinuous)
 
 // The quit warning.
 check("asks on ⌘Q with PDFs open", QuitWarning.shouldAsk(enabled: true, openTabs: 3, fromAppleEvent: false))

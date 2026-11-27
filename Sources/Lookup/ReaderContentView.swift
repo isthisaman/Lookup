@@ -1115,9 +1115,14 @@ final class ReaderView: PDFView {
             borderType: scrollView.borderType, controlSize: .regular, scrollerStyle: scrollView.scrollerStyle)
         var size = page.bounds(for: displayBox).size
         if page.rotation % 180 != 0 { size = NSSize(width: size.height, height: size.width) }
-        // The gaps between pages grow with the zoom, like the page.
+        // The gaps between pages grow with the zoom, like the page. With two pages, a row is two pages, each
+        // with its gaps; one page (or spread) at a time, the document is exactly what's shown.
         let gaps = displaysPageBreaks ? pageBreakMargins : NSEdgeInsetsZero
-        let width = size.width + gaps.left + gaps.right, height = size.height + gaps.top + gaps.bottom
+        var width = size.width + gaps.left + gaps.right, height = size.height + gaps.top + gaps.bottom
+        if pageLayout == .twoPagesContinuous { width *= 2 }
+        if !pageLayout.isContinuous, let document = documentView?.frame.size, document.width > 0, document.height > 0 {
+            (width, height) = (document.width, document.height)
+        }
         guard area.width >= 1, area.height >= 1, width > 0, height > 0 else { return false }
         settingFitScale = true
         autoScales = false

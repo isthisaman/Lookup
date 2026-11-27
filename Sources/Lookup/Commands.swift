@@ -119,6 +119,16 @@ enum Commands {
         id: "fitPage", title: "Fit Page",
         action: #selector(ReaderWindowController.fitPageInView(_:)), shortcut: Shortcut("0", .command))
 
+    /// View ▸ Page Layout: the four layouts (one action, the tag says which) and Cover Alone. No default shortcuts.
+    static let pageLayouts: [Command] = PageLayout.allCases.enumerated().map { index, layout in
+        Command(id: "layout" + layout.rawValue.prefix(1).uppercased() + layout.rawValue.dropFirst(), title: layout.title,
+                settingsTitle: "Page Layout: \(layout.title)", action: #selector(ReaderWindowController.setPageLayout(_:)),
+                shortcut: nil, tag: index)
+    }
+    static let coverAlone = Command(
+        id: "coverAlone", title: "Cover Alone", settingsTitle: "Page Layout: Cover Alone (Two Pages Like a Book)",
+        action: #selector(ReaderWindowController.toggleCoverAlone(_:)), shortcut: nil)
+
     /// Page colours: ⇧⌘D goes to the next theme (Normal → Sepia → Dark → the owner's own); making and editing themes.
     static let cyclePageColors = Command(
         id: "cyclePageColors", title: "Next Page Colours", settingsTitle: "Next Page Colours Theme",
@@ -174,7 +184,8 @@ enum Commands {
         ("Find", [find, findNext, findPrevious, findWithSelection]),
         ("Tabs", [searchTabs, recentTab, recentTabReverse, nextTab, previousTab] + goToTab),
         ("Windows", [searchWindows, openInNewWindow, nameWindow, mergeAllWindows]),
-        ("View", [toggleTabPosition, toggleTabsHidden, toggleContents, fitPage, cyclePageColors, newPageTheme, editPageThemes]),
+        ("View", [toggleTabPosition, toggleTabsHidden, toggleContents, fitPage] + pageLayouts
+            + [coverAlone, cyclePageColors, newPageTheme, editPageThemes]),
         ("Split View", [toggleSplit, splitWithChosen, switchSplitHalf, swapSplitHalves, toggleSplitStacked]),
         ("Help", [showHelp, showShortcutsHelp]),
     ]

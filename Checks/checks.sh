@@ -140,6 +140,7 @@ wanted split && ui split split "EXTRA_PDF=$P/extra.pdf" "$P/toc/toc.pdf" "$P/tes
 wanted library && ui library library "$P/a.pdf" "$P/b.pdf" "$P/c.pdf" "$P/d.pdf"
 wanted pagebox && ui pagebox pagebox "$P/labels.pdf" "$P/test-500.pdf"
 wanted fitpage && ui fitpage fitpage "$P/test-500.pdf" "$P/a.pdf" "$P/b.pdf" "$P/c.pdf"
+wanted pagelayout && ui pagelayout pagelayout "$P/test-500.pdf" "$P/a.pdf" "$P/b.pdf" "$P/c.pdf"
 wanted linkpreview && ui linkpreview linkpreview "$P/test-500.pdf" "$P/a.pdf"
 wanted pagecolors && ui pagecolors pagecolors "$P/test-500.pdf" "$P/a.pdf"
 wanted history && ui history history "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/d.pdf"

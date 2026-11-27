@@ -61,7 +61,7 @@ checks when adding features. Each `Checks/<name>/main.swift` is compiled with
 `Sources/Lookup/*.swift` **minus `main.swift`** (it must define `launchStart`). Window-free ones (shortcuts,
 contents-index, search-matcher, search-titles, find-matcher, navigation, split-layout, page-numbers, folder-scan,
 help-content, link-layout, page-colors) just run. Test apps (animation, contents, find, fitpage, help, history, library,
-linkpreview, memory, pagebox, pagecolors, peek, search, split, tabs, windows) get their
+linkpreview, memory, pagebox, pagecolors, pagelayout, peek, search, split, tabs, windows) get their
 own bundle id `local.lookup.test.<id>` (`build/Lookup.app` shares UserDefaults with the owner's real app) and report
 `PASS` / `FAIL` / `SKIP` lines and a `RESULT` line. Test PDFs come from `Checks/tools` (made on first run). macOS
 doesn't hand a test app its files in the order given to `open`, and not reliably sorted by name either (it has grouped
@@ -301,6 +301,16 @@ height or the width, and centres it (clip view scroll; the document view is in p
 `fitsPage` stays on until another zoom: `setFrameSize` (window, sidebar, split) fits the middle page again, a scale
 change it didn't make (`.PDFViewScaleChanged`) or `autoScales = true` ends it. Saved as `ReadingPosition.fitsPage`
 (optional), so unloading, ⇧⌘T and sessions bring it back fitted to the new size. Each split half has its own.
+
+**Page layout** (PageLayout.swift; View ▸ Page Layout). PDFKit's four display modes (Single Page, Single Page
+Continuous — the default —, Two Pages, Two Pages Continuous; the same as its right-click menu) and Cover Alone
+(`displaysAsBook`: page 1 alone, then 2–3), for the tab in the half you're in (`ReaderWindowController.setPageLayout`,
+one action, the item's tag is the layout; `toggleCoverAlone`, two-page layouts only), ticked by validation. Each tab
+keeps its own: `ReadingPosition.layout` (raw value; nil = the default) and `coverAlone` are saved with the position,
+and `go(to:applyingScale: true)` applies them first, so unloading, ⇧⌘T and sessions bring them back. Switching keeps the
+spot (`relayOut`) and refits a fitted page. Fit Page measures a row: Two Pages Continuous is two pages each with their
+gaps (PDFKit lays them 2 × (page + 8) wide); one page or spread at a time, the document view is exactly what's shown,
+so it fits that. No default shortcuts (commands `layoutSinglePage` … and `coverAlone`, assignable in Settings).
 
 **Link preview** (LinkPreview.swift, `ReaderView` "Link preview"). Resting the pointer on a link
 (`linkTarget(at:)`: `.place` for a destination or a GoTo action — `internalLink(at:)`, the same test the Back history

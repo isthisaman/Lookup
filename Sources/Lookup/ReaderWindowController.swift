@@ -865,6 +865,19 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         selectedTab?.pdfView?.fitPage()
     }
 
+    /// View ▸ Page Layout: one of the four layouts (the item's tag is its place in `PageLayout.allCases`), in the
+    /// half you're in.
+    @objc func setPageLayout(_ sender: NSMenuItem) {
+        guard isKey, PageLayout.allCases.indices.contains(sender.tag) else { return }
+        selectedTab?.pdfView?.setPageLayout(PageLayout.allCases[sender.tag])
+    }
+
+    /// View ▸ Page Layout ▸ Cover Alone (two pages only).
+    @objc func toggleCoverAlone(_ sender: Any?) {
+        guard isKey, let view = selectedTab?.pdfView, view.pageLayout.isTwoPages else { return }
+        view.setCoverAlone(!view.displaysAsBook)
+    }
+
     /// Goes back to where the selected tab was before its last jump, or forward again (no key-window
     /// check: the checks call this directly).
     func navigate(back: Bool) {
@@ -1076,6 +1089,13 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         case #selector(fitPageInView(_:)):
             item.state = selectedTab?.pdfView?.fitsPage == true ? .on : .off
             return isKey && selectedTab?.pdfView != nil
+        case #selector(setPageLayout(_:)):
+            let current = selectedTab?.pdfView?.pageLayout
+            item.state = PageLayout.allCases.indices.contains(item.tag) && PageLayout.allCases[item.tag] == current ? .on : .off
+            return isKey && current != nil
+        case #selector(toggleCoverAlone(_:)):
+            item.state = selectedTab?.pdfView?.displaysAsBook == true ? .on : .off
+            return isKey && selectedTab?.pdfView?.pageLayout.isTwoPages == true
         case #selector(goBackInPDF(_:)):
             return isKey && selectedTab?.history.canGoBack == true
         case #selector(goForwardInPDF(_:)):

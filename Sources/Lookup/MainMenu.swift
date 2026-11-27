@@ -51,6 +51,10 @@ enum MainMenu {
         add(Commands.toggleContents, to: view)      // "Show / Hide Table of Contents"
         view.addItem(.separator())
         add(Commands.fitPage, to: view)             // checked while the page is kept fitted
+        let layouts = submenu("Page Layout", in: view)   // the tab's layout checked
+        Commands.pageLayouts.forEach { add($0, to: layouts) }
+        layouts.addItem(.separator())
+        add(Commands.coverAlone, to: layouts)
         // The themes (the one in use checked) are listed afresh each time it opens, above these.
         let colours = submenu("Page Colours", in: view)
         colours.addItem(.separator())
