@@ -47,7 +47,11 @@ Checks/checks.sh focus search tabs    # only the named checks (either mode)
 A focus run keeps the display awake (`caffeinate`). If the screen locks anyway (`loginwindow` in front), focus checks
 abort and window teardown is delayed, so rerun them rather than trusting those results.
 
-Run the quiet suite after changes; extend it when adding features. Each `Checks/<name>/main.swift` is compiled with
+After a change, run the window-free checks and the test apps for what it touched (`Checks/checks.sh` with their
+names; the build always runs). The full quiet suite (~10 min: every check compiles the whole app) is for changes to
+code many features share: `ReaderView`, how `ReaderWindowController` shows, switches and unloads tabs,
+`ReaderContentView` layout, `ReadingPosition` and sessions, `Preferences`, `Commands`/`ShortcutStore`. Extend the
+checks when adding features. Each `Checks/<name>/main.swift` is compiled with
 `Sources/Lookup/*.swift` **minus `main.swift`** (it must define `launchStart`). Window-free ones (shortcuts,
 contents-index, search-matcher, search-titles, find-matcher, navigation, split-layout, page-numbers, folder-scan,
 help-content) just run. Test apps (animation, contents, find, fitpage, help, history, library, memory, pagebox, peek, search,
