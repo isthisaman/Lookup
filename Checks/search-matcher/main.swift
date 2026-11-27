@@ -125,6 +125,29 @@ MainActor.assumeIsolated {
     let hidden = make(NSSize(width: 1000, height: 800), 3)
     hidden.reset()
     check("reset drops the results", hidden.results.isEmpty)
+
+    // A folder scan finishing while the bar is open swaps in a new list: the highlight stays on the chosen PDF.
+    let bar = TabSearchView(frame: NSRect(x: 0, y: 0, width: 1000, height: 800))
+    let first = [tab("Alpha notes", "~/Docs", 3), tab("Beta notes", "~/Docs", 2), tab("Gamma notes", "~/Docs", 1)]
+    bar.begin(first)
+    let editor = NSTextView()
+    for _ in 0..<2 { _ = bar.control(bar.field, textView: editor, doCommandBy: #selector(NSResponder.moveDown(_:))) }
+    check("↓↓ highlights the third result", bar.highlighted?.title == "Gamma notes", bar.highlighted?.title ?? "-")
+    let scanned = TabSearchCandidate(title: "Aardvark", folder: "~/Drive/Books", kind: .folder, recency: 9, isCurrent: false)
+    bar.replaceCandidates(first + [scanned])
+    check("a refreshed list keeps the highlight on the chosen PDF", bar.highlighted?.title == "Gamma notes",
+          bar.highlighted?.title ?? "-")
+    bar.field.stringValue = "notes"
+    bar.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: bar.field))
+    _ = bar.control(bar.field, textView: editor, doCommandBy: #selector(NSResponder.moveDown(_:)))
+    let picked = bar.highlighted?.title
+    let better = TabSearchCandidate(title: "Notes", folder: "~/Drive/Books", kind: .folder, recency: 9, isCurrent: false)
+    bar.replaceCandidates(first + [better])
+    check("…even when a better match arrives above it", picked == "Beta notes" && bar.highlighted?.title == "Beta notes"
+          && bar.results.first.map { (first + [better])[$0.index].title } == "Notes", "\(picked ?? "-") → \(bar.highlighted?.title ?? "-")")
+    bar.replaceCandidates(first.filter { $0.title != "Beta notes" })
+    check("if the chosen PDF has gone, the best match is highlighted", bar.highlighted?.title == "Alpha notes",
+          bar.highlighted?.title ?? "-")
 }
 
 print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")

@@ -17,6 +17,11 @@ struct TabSearchCandidate: Sendable {
     /// folder and the window it's in.
     var detail: String? = nil
 
+    /// Whether `other` is the same PDF (or window) in a newer list of candidates.
+    func isSame(as other: TabSearchCandidate) -> Bool {
+        kind == other.kind && title == other.title && folder == other.folder
+    }
+
     /// The folder holding `url`, with the home folder written as "~".
     static func folder(of url: URL) -> String {
         let path = url.deletingLastPathComponent().path
@@ -371,13 +376,16 @@ final class TabSearchView: NSView, NSTextFieldDelegate, NSTableViewDataSource, N
 
     // MARK: Showing
 
-    /// Starts a search over `candidates`, with an empty field.
-    /// Swaps in a new list of candidates (a folder scan finished) while keeping what's typed.
+    /// Swaps in a new list of candidates (a folder scan finished) while keeping what's typed, and the highlight on
+    /// the same PDF if it's still listed (it mustn't jump to the top under the reader, who may be about to press
+    /// Return).
     func replaceCandidates(_ candidates: [TabSearchCandidate]) {
+        let chosen = highlighted
         self.candidates = candidates
-        updateResults()
+        updateResults(keeping: chosen)
     }
 
+    /// Starts a search over `candidates`, with an empty field.
     func begin(_ candidates: [TabSearchCandidate]) {
         self.candidates = candidates
         field.stringValue = ""
@@ -404,14 +412,21 @@ final class TabSearchView: NSView, NSTextFieldDelegate, NSTableViewDataSource, N
         table.reloadData()
     }
 
-    private func updateResults() {
+    /// Ranks the candidates for what's typed and highlights the best match, or `keeping` if it's still listed.
+    private func updateResults(keeping kept: TabSearchCandidate? = nil) {
         results = TabSearchMatcher.rank(field.stringValue, candidates)
         table.reloadData()
         if !results.isEmpty {
-            table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
-            table.scrollRowToVisible(0)
+            let row = kept.flatMap { kept in results.firstIndex { candidates[$0.index].isSame(as: kept) } } ?? 0
+            table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+            table.scrollRowToVisible(row)
         }
         layoutPanels()
+    }
+
+    /// The highlighted result's candidate.
+    var highlighted: TabSearchCandidate? {
+        results.indices.contains(table.selectedRow) ? candidates[results[table.selectedRow].index] : nil
     }
 
     // MARK: Layout

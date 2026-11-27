@@ -198,6 +198,34 @@ final class PeekHarness {
         Preferences.tabsHidden = true
         await pause(500)
 
+        // A panel narrower than the sidebar: while the sidebar peeks over it, the panel's resize strip would lie
+        // under the sidebar (it's layered above it), and mustn't take the clicks meant for the tabs.
+        watchPointer()
+        root?.resizeContents(to: 160)
+        Preferences.contentsShown = true
+        await pause(400)
+        let stripPoint = NSPoint(x: panel?.frame.maxX ?? 160, y: H / 2)   // on the panel's right edge
+        func stripCursor() -> NSCursor? { root.flatMap { $0.resizeCursor(atWindowPoint: $0.convert(stripPoint, to: nil)) } }
+        check("a narrow panel's resize strip works with the sidebar hidden", panel?.frame.width == 160 && stripCursor() != nil,
+              "panel \(panel?.frame ?? .zero)")
+        await focus()
+        await touchEdge()
+        await pause(500)
+        keyCheck("peeking over a narrow panel: the sidebar's tabs get the clicks, not the panel's strip",
+                 barEdge == 220 && stripCursor() == nil, "edge \(barEdge)")
+        if barEdge > 0 {
+            await move(to: 500)
+            await pause(700)
+        }
+        if barEdge == 0 {
+            check("once the sidebar has gone, the strip works again", stripCursor() != nil)
+        } else {
+            skips += 1; print("SKIP  strip after the peek — the sidebar didn't slide away (real pointer)")
+        }
+        Preferences.contentsShown = false
+        root?.resizeContents(to: 260)
+        await pause(400)
+
         // Focus moving to another window ends a peek.
         watchPointer()
         await touchEdge()

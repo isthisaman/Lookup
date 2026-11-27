@@ -197,8 +197,7 @@ final class ReaderContentView: NSView {
         contentsResizeHandle.onDrag = { [weak self] point in
             guard let self else { return }
             // The divider on the panel's right edge follows the pointer, like the sidebar's.
-            contentsWidth = min(max(point.x - contentsLeftEdge(tabs: tabsReveal), Self.minContentsWidth), maxContentsWidthForWindow)
-            relayout()
+            resizeContents(to: point.x - contentsLeftEdge(tabs: tabsReveal), saving: false)
         }
         contentsResizeHandle.onDragEnd = { [weak self] in
             guard let self else { return }
@@ -481,6 +480,14 @@ final class ReaderContentView: NSView {
     private var currentSidebarWidth: CGFloat { min(sidebarWidth, maxSidebarWidthForWindow) }
     private var currentContentsWidth: CGFloat { min(contentsWidth, maxContentsWidthForWindow) }
 
+    /// Makes the contents panel `width` wide (within its limits), as dragging its edge does; `saving` also
+    /// remembers it (the checks call this).
+    func resizeContents(to width: CGFloat, saving: Bool = true) {
+        contentsWidth = min(max(width, Self.minContentsWidth), maxContentsWidthForWindow)
+        if saving { Preferences.contentsWidth = Double(contentsWidth) }
+        relayout()
+    }
+
     /// Height of the transparent title bar over the top of this view (0 in full screen).
     private var titlebarHeight: CGFloat {
         guard let window else { return 0 }
@@ -547,6 +554,9 @@ final class ReaderContentView: NSView {
             contentsDivider.frame = NSRect(x: edge, y: panelTop, width: 1, height: height)
             let handleTop = max(panelTop, top)
             contentsResizeHandle.frame = NSRect(x: edge - 3, y: handleTop, width: 7, height: max(0, bounds.height - handleTop))
+            // A peeking sidebar lies over the panel. Where it covers the panel's resize strip (a panel narrower than
+            // the sidebar), the strip, which sits above the sidebar, mustn't take the clicks meant for its tabs.
+            if overlaying, tabsShowing, contentsResizeHandle.frame.intersects(bar.frame) { contentsResizeHandle.isHidden = true }
         }
 
         let pageFrame = currentPageFrame()
