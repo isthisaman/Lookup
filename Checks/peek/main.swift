@@ -93,6 +93,17 @@ final class PeekHarness {
 
     func run() async {
         await pause(900)
+        // Out of the real pointer's way: the peek follows it, so a pointer resting where the window is (the owner
+        // away, the mouse left there) would skip every check. The window goes to the other half of the screen.
+        if let window = reader?.window, let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? window.screen {
+            let area = screen.visibleFrame, mouse = NSEvent.mouseLocation
+            var frame = window.frame
+            frame.size.width = min(frame.width, area.width / 2 - 20)
+            frame.size.height = min(frame.height, area.height)
+            frame.origin.x = mouse.x < area.midX ? area.maxX - frame.width : area.minX
+            frame.origin.y = max(area.minY, min(frame.origin.y, area.maxY - frame.height))
+            window.setFrame(frame, display: false)
+        }
         reader?.window?.orderFrontRegardless()
         await focus()
         print("key window: \(isKey), visible: \(reader?.window?.occlusionState.contains(.visible) == true)")

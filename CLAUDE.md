@@ -164,7 +164,8 @@ of the sidebar or out of the window, re-checking the real pointer first. `overla
 fully gone. Showing the sidebar for real (⌃⌘S) or moving tabs to the top drops the peek on the spot; losing key
 status ends it. Testing: posted mouse events don't reliably drive tracking areas (AppKit uses the real pointer), so
 call the zone's `mouseEntered`/`mouseExited` and the view's `mouseMoved` directly, and skip checks if the real
-pointer crossed the test window.
+pointer crossed the test window (the check first moves its window to the other half of the screen from the pointer,
+so a mouse left resting while the owner is away doesn't skip them all).
 `TabStripView` is a single view with vertical/horizontal orientation. Rows are sized from `bounds` and the scroller is
 forced to overlay, because legacy scroll bars otherwise crush the 36pt top bar. `slots()` (first row frame + step)
 places the rows for both the layout and dragging.

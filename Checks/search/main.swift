@@ -115,8 +115,13 @@ final class SearchHarness {
         check("⌘K opens the search bar", isOpen)
         check("typing goes to the field", fieldHasFocus, String(describing: reader?.window?.firstResponder))
         check("overlay fills the window", overlay?.frame == root?.bounds, "\(overlay?.frame ?? .zero)")
-        check("empty query lists the other tabs first, the current one last, then the recent PDF",
-              rows == ["test-500", "toc", "toc-big", "extra"] || rows == ["toc", "test-500", "toc-big", "extra"], rows.joined(separator: ", "))
+        // macOS may hand the files over in another order, so which tab is current (and which were used before it)
+        // isn't fixed: expect the rule, from the tabs as they are.
+        let current = reader?.selectedTab
+        let others = (reader?.tabs ?? []).filter { $0 !== current }.sorted { $0.lastUsed > $1.lastUsed }.map(\.title)
+        let expected = others + [current?.title ?? "-", "extra"]
+        check("empty query lists the other tabs first (most recent first), the current one last, then the recent PDF",
+              rows == expected, "\(rows.joined(separator: ", ")) vs \(expected.joined(separator: ", "))")
         check("first row selected", selectedRow == 0)
         snapshot("search-1-open")
 

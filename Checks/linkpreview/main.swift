@@ -394,6 +394,8 @@ final class LinkPreviewHarness {
         move(to: point, on: page)
         await pause(600)
         check("focus: preview in the key window", shown)
+        // A fresh history: Back keeps one entry per spot, and earlier checks already left one from this spot.
+        reader.selectedTab?.history = NavigationHistory()
         let before = reader.selectedTab?.history.back.count ?? 0
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             NSApp.postEvent(NSEvent.mouseEvent(with: type, location: pointer, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
@@ -402,8 +404,10 @@ final class LinkPreviewHarness {
             if type == .leftMouseDown { await pause(100) }
         }
         await pause(400)
-        check("focus: clicking hides the preview and follows the link", !shown && self.page == 400
-              && (reader.selectedTab?.history.back.count ?? 0) == before + 1, "page \(self.page + 1)")
+        let backCount = reader.selectedTab?.history.back.count ?? 0
+        check("focus: clicking hides the preview and follows the link (Back remembers page 10)", !shown && self.page == 400
+              && backCount == before + 1 && reader.selectedTab?.history.back.last?.page == 9,
+              "page \(self.page + 1), preview shown \(shown), back list \(before) → \(backCount)")
     }
 }
 
