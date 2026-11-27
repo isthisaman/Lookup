@@ -54,8 +54,8 @@ code many features share: `ReaderView`, how `ReaderWindowController` shows, swit
 checks when adding features. Each `Checks/<name>/main.swift` is compiled with
 `Sources/Lookup/*.swift` **minus `main.swift`** (it must define `launchStart`). Window-free ones (shortcuts,
 contents-index, search-matcher, search-titles, find-matcher, navigation, split-layout, page-numbers, folder-scan,
-help-content, link-layout) just run. Test apps (animation, contents, find, fitpage, help, history, library, linkpreview,
-memory, pagebox, peek, search, split, tabs, windows) get their
+help-content, link-layout, page-colors) just run. Test apps (animation, contents, find, fitpage, help, history, library,
+linkpreview, memory, pagebox, pagecolors, peek, search, split, tabs, windows) get their
 own bundle id `local.lookup.test.<id>` (`build/Lookup.app` shares UserDefaults with the owner's real app) and report
 `PASS` / `FAIL` / `SKIP` lines and a `RESULT` line. Test PDFs come from `Checks/tools` (made on first run). macOS
 doesn't hand a test app its files in the order given to `open`, and not reliably sorted by name either (it has grouped
@@ -333,6 +333,40 @@ up; `upright` converts for a flipped view); kept inside the page view, so a spli
   (General, not in Help's box): `showsLinkPreviews`, and under it `linkPreviewDelay` (ms, 100…2000),
   `linkPreviewWidth` (200…1200) and `linkPreviewHeight` (100…800), greyed out while previews are off.
 
+**Page colours** (PageColors.swift, PageThemeSettings.swift; View ▸ Page Colours, ⇧⌘D cycles, Settings ▸ General). A
+`PageTheme` is a name plus what white paper and black text become (`paper`, `ink`). Normal, Sepia (#F4ECD8 / #5B4636)
+and Dark (#1E1E1E / #DCDCDC) are built in (fixed ids "normal"/"sepia"/"dark"); the owner's own are saved as JSON under
+`"pageThemes"` (`Preferences.customPageThemes`, add / update / delete), and `"pageColors"` holds the chosen theme's id
+(a deleted one means Normal; old values still load). A name is required and no two may match ignoring case and outer
+spaces (`PageTheme.nameProblem`). One choice for every PDF, plus `leavesFiguresAlone` (`"pageColorsLeaveFigures"`).
+- **Drawing:** `AppDelegate.loadDocument` sets each document's delegate to `ThemedPages.shared`, whose `classForPage`
+  makes its pages `ThemedPage`s (⌘F's text-reading copy stays plain). `ThemedPage.draw` draws the page into a bitmap
+  the size of the clip in device pixels (`drawRecoloured`), maps every pixel with vImage (`recolourPixels`: lightness
+  from black…white to ink…paper, the pixel's own colourfulness kept: out = ink + (paper − ink)·Y + (c − Y), one affine
+  colour matrix), and draws that back one to one. A grey lands exactly on the theme; red stays red, blue stays blue,
+  on any paper. ~1 ms per page on top of drawing it (scanned page 26 ms either way). An earlier version recoloured with
+  blend-mode fills plus a `.color` pass to keep hues; that turned tinted themes' text and paper grey (fine only for
+  grey themes), so it went.
+- **Figures** (`leavesFiguresAlone`): `PageFigures.rects` reads the page's drawing instructions (CGPDFScanner: q/Q/cm,
+  "Do" of an Image or Form XObject → its rect), cached per page; anything covering ≥80% of the page is the page
+  itself (a scanned page) and is recoloured. After recolouring, the page is drawn again inside those rects on white.
+  Inline images and figures drawn straight into the page (TikZ, old papers) aren't found. **`ThemedPage` must keep no
+  stored properties**: PDFKit makes pages past Swift's initialisers, so a stored property read as zeroes and crashed;
+  the cache is an associated object.
+- PDFKit draws page tiles **on background threads** (measured: all of them), so the choice is read from
+  `PageColors.current` (an `OSAllocatedUnfairLock`, set by `Preferences.changed()`, so Restore Defaults too).
+  `ReaderView.settingsChanged` sees a new choice (`drawnColors`), ends a link preview and sets `needsDisplay` — the
+  only nudge that made PDFKit redraw the pages on screen; PDFKit doesn't keep the flag readable, so checks count
+  `ThemedPage.drawCount`. Link previews draw through the same pages, so they follow. Find highlights and selections
+  are drawn by PDFKit on top, not recoloured.
+- **Settings ▸ General ▸ Page colours** is `PageThemesView` (the list; the selected row is the theme in use; + / − /
+  Edit…, built-ins can't be edited or deleted; − asks first) and the figures checkbox. `PageThemeEditor` is the New /
+  Edit Theme sheet on Settings (kept in `PageThemeEditor.current` while open: a window doesn't keep its controller):
+  name, paper and text colour wells, a preview (text, a link, red/green/blue) drawn with `recolourPixels`, Create /
+  Save off while `nameProblem`. View ▸ Page Colours lists the themes afresh when it opens (`PageThemesMenu`, items
+  tagged by position in `Preferences.pageThemes`) above New Theme…, Edit Themes… and Next Page Colours (commands).
+  Restore Defaults resets the choice and the figures checkbox but keeps the owner's themes.
+
 **Split view** (Split.swift, ReaderWindowController "Split view"). Two tabs of one window at once, side by side or
 stacked (`Preferences.splitStacked`, ⌃⌘\; divider ratio `Preferences.splitRatio`). The half the reader is in shows
 `selectedTab`; `splitPartner` is the other half's tab and `focusedFirst` says whether the current half is left/top.
@@ -416,7 +450,8 @@ black page area, #3B3B3B selected row, 28pt rows on a 30pt pitch). Reader window
 
 **Preferences** (`UserDefaults`): `tabPosition`, `tabsHidden`, `contentsShown`, `showsSidebarAtLeftEdge`,
 `warnsBeforeQuitting`, `splitStacked`, `searchesFolders`, `searchFolders`, `quickTapGoesBack`, `quickTapMilliseconds`,
-`showsLinkPreviews`, `linkPreviewDelay`, `linkPreviewWidth`, `linkPreviewHeight`
+`showsLinkPreviews`, `linkPreviewDelay`, `linkPreviewWidth`, `linkPreviewHeight`, `pageColors` (the theme's id),
+`pageThemes`, `pageColorsLeaveFigures`
 (changes post `Preferences.didChange`, and every window relayouts), `splitRatio`, `sidebarWidth`,
 `contentsWidth`, `tabBarAnimationDuration` (used by both bars and the peek). The last session is under `"lastSession"`.
 

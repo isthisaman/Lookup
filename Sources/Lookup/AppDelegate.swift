@@ -87,7 +87,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// Reads a PDF, or says why it can't (and returns nil).
     func loadDocument(_ url: URL) -> PDFDocument? {
-        if let document = PDFDocument(url: url) { return document }
+        if let document = PDFDocument(url: url) {
+            document.delegate = ThemedPages.shared   // its pages draw in the page colours (made on first use)
+            return document
+        }
         let alert = NSAlert()
         alert.messageText = "Couldn’t open “\(url.lastPathComponent)”"
         alert.informativeText = FileManager.default.fileExists(atPath: url.path)
@@ -274,6 +277,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         Preferences.splitStacked.toggle()
     }
 
+    /// View ▸ Page Colours: a theme (the item's tag is its place in `Preferences.pageThemes`), for every PDF.
+    @objc func setPageTheme(_ sender: NSMenuItem) {
+        let themes = Preferences.pageThemes
+        guard themes.indices.contains(sender.tag) else { return }
+        Preferences.pageTheme = themes[sender.tag]
+    }
+
+    /// ⇧⌘D: the next theme (Normal → Sepia → Dark → the owner's own → Normal).
+    @objc func cyclePageColors(_ sender: Any?) {
+        Preferences.pageTheme = Preferences.pageTheme.next(in: Preferences.pageThemes)
+    }
+
+    /// View ▸ Page Colours ▸ New Theme…: Settings ▸ General with the New Theme box open.
+    @objc func newPageTheme(_ sender: Any?) {
+        SettingsWindowController.shared.show(.general)
+        PageThemeEditor.begin(editing: nil)
+    }
+
+    /// View ▸ Page Colours ▸ Edit Themes…: Settings ▸ General, where the themes are.
+    @objc func editPageThemes(_ sender: Any?) {
+        SettingsWindowController.shared.show(.general)
+    }
+
     /// ⌘W in a window without tabs (e.g. Settings) closes that window.
     /// Reader windows handle `closeTab(_:)` themselves before it gets here.
     @objc func closeTab(_ sender: Any?) {
@@ -292,6 +318,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             item.title = (Preferences.contentsShown ? "Hide" : "Show") + " Table of Contents"
         case #selector(toggleSplitStacked(_:)):
             item.title = Preferences.splitStacked ? "Place Halves Side by Side" : "Stack Halves"
+        case #selector(setPageTheme(_:)):
+            let themes = Preferences.pageThemes
+            item.state = themes.indices.contains(item.tag) && themes[item.tag].id == Preferences.pageTheme.id ? .on : .off
         case #selector(closeTab(_:)):
             return NSApp.keyWindow != nil
         case #selector(reopenClosedTab(_:)):

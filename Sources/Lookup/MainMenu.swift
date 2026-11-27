@@ -51,6 +51,15 @@ enum MainMenu {
         add(Commands.toggleContents, to: view)      // "Show / Hide Table of Contents"
         view.addItem(.separator())
         add(Commands.fitPage, to: view)             // checked while the page is kept fitted
+        // The themes (the one in use checked) are listed afresh each time it opens, above these.
+        let colours = submenu("Page Colours", in: view)
+        colours.addItem(.separator())
+        add(Commands.newPageTheme, to: colours)
+        add(Commands.editPageThemes, to: colours)
+        colours.addItem(.separator())
+        add(Commands.cyclePageColors, to: colours)
+        colours.delegate = PageThemesMenu.shared
+        PageThemesMenu.shared.menuNeedsUpdate(colours)
         view.addItem(.separator())
         add(Commands.toggleSplit, to: view)         // "Split View With Previous Tab" / "Close Split View"
         add(Commands.splitWithChosen, to: view)
@@ -109,6 +118,22 @@ enum MainMenu {
         item.submenu = menu
         parent.addItem(item)
         return menu
+    }
+}
+
+/// View ▸ Page Colours: every theme (Normal, Sepia, Dark, the owner's own), listed afresh each time it opens, above
+/// New Theme…, Edit Themes… and Next Page Colours (which are commands, kept as they are).
+@MainActor
+final class PageThemesMenu: NSObject, NSMenuDelegate {
+    static let shared = PageThemesMenu()
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        for item in menu.items where item.action == #selector(AppDelegate.setPageTheme(_:)) { menu.removeItem(item) }
+        for (index, theme) in Preferences.pageThemes.enumerated() {
+            let item = NSMenuItem(title: theme.name, action: #selector(AppDelegate.setPageTheme(_:)), keyEquivalent: "")
+            item.tag = index
+            menu.insertItem(item, at: index)
+        }
     }
 }
 

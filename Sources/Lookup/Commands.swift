@@ -119,6 +119,17 @@ enum Commands {
         id: "fitPage", title: "Fit Page",
         action: #selector(ReaderWindowController.fitPageInView(_:)), shortcut: Shortcut("0", .command))
 
+    /// Page colours: ⇧⌘D goes to the next theme (Normal → Sepia → Dark → the owner's own); making and editing themes.
+    static let cyclePageColors = Command(
+        id: "cyclePageColors", title: "Next Page Colours", settingsTitle: "Next Page Colours Theme",
+        action: #selector(AppDelegate.cyclePageColors(_:)), shortcut: Shortcut("D", [.command, .shift]))
+    static let newPageTheme = Command(
+        id: "newPageTheme", title: "New Theme…", settingsTitle: "New Page Colours Theme",
+        action: #selector(AppDelegate.newPageTheme(_:)), shortcut: nil)
+    static let editPageThemes = Command(
+        id: "editPageThemes", title: "Edit Themes…", settingsTitle: "Edit Page Colours Themes",
+        action: #selector(AppDelegate.editPageThemes(_:)), shortcut: nil)
+
     static let toggleTabPosition = Command(
         id: "toggleTabPosition", title: "Move Tabs to Top", settingsTitle: "Move Tabs Between Side and Top",
         action: #selector(AppDelegate.toggleTabPosition(_:)), shortcut: Shortcut("t", [.command, .option]))
@@ -163,7 +174,7 @@ enum Commands {
         ("Find", [find, findNext, findPrevious, findWithSelection]),
         ("Tabs", [searchTabs, recentTab, recentTabReverse, nextTab, previousTab] + goToTab),
         ("Windows", [searchWindows, openInNewWindow, nameWindow, mergeAllWindows]),
-        ("View", [toggleTabPosition, toggleTabsHidden, toggleContents, fitPage]),
+        ("View", [toggleTabPosition, toggleTabsHidden, toggleContents, fitPage, cyclePageColors, newPageTheme, editPageThemes]),
         ("Split View", [toggleSplit, splitWithChosen, switchSplitHalf, swapSplitHalves, toggleSplitStacked]),
         ("Help", [showHelp, showShortcutsHelp]),
     ]

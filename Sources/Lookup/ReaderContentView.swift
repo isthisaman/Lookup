@@ -1070,6 +1070,20 @@ final class ReaderView: PDFView {
         (window?.contentView as? ReaderContentView)?.resizeCursor(atWindowPoint: event.locationInWindow)
     }
 
+    // MARK: Page colours (PageColors.swift)
+
+    /// The page colours this view's pages were last drawn in (the theme, and whether figures are left alone).
+    private(set) var drawnColors = PageColors.current
+
+    /// New page colours (another theme, an edited one, figures on or off): draw the pages on screen again (pages
+    /// drawn later follow by themselves).
+    @objc private func settingsChanged(_ notification: Notification) {
+        guard PageColors.current != drawnColors else { return }
+        drawnColors = PageColors.current
+        endLinkPreview()   // drawn in the old colours
+        needsDisplay = true
+    }
+
     // MARK: Fit page (⌘0)
 
     /// Whether the zoom keeps the whole page in view. Set by ⌘0; while it's on, a change of the view's size
@@ -1160,6 +1174,7 @@ final class ReaderView: PDFView {
         registerForDraggedTypes([.fileURL])
         setUpPageBox()
         NotificationCenter.default.addObserver(self, selector: #selector(scaleChanged(_:)), name: .PDFViewScaleChanged, object: self)
+        NotificationCenter.default.addObserver(self, selector: #selector(settingsChanged(_:)), name: Preferences.didChange, object: nil)
     }
 
     @available(*, unavailable)

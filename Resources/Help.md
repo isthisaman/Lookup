@@ -190,6 +190,23 @@ ask. Tick "Don't ask again" in the question, or turn it off below.
 
 Reader windows are always dark, with a black page area, so the pages stand out.
 
+## Page colours
+
+View ▸ Page Colours shows every PDF's pages in a theme: Normal, Sepia (warm paper, dark brown text), Dark (light text
+on dark grey) or one of your own. {cyclePageColors} goes to the next one. Links and figures keep their colours; in Dark
+and your own themes only their lightness turns over.
+
+To make your own, choose {newPageTheme}, or + under Page colours in [Settings ▸ General](settings:general). Give it a
+name (every theme needs one, and no two can share it), a paper colour and a text colour; the preview shows text, a link
+and red, green and blue as they'll look. {editPageThemes} opens the list, where Edit… changes one of yours and −
+deletes it. Normal, Sepia and Dark stay as they are.
+
+"Leave figures and images as they are" (also in Settings ▸ General) keeps pictures and embedded figures in their own
+colours, on white. Scanned books are recoloured anyway (each page is one picture), and so are figures drawn straight
+into the page instead of embedded, as in some older papers.
+
+## Layout
+
 - Drag the edge of the sidebar, the table of contents or the split divider to resize them. Lookup remembers the
   sizes.
 - The sidebar, tab bar and table of contents slide in and out. Set how fast, or turn it off, in

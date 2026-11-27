@@ -135,10 +135,58 @@ enum Preferences {
         min(max(value, range.lowerBound), range.upperBound)
     }
 
+    /// Page colours (PageColors.swift): the owner's own themes, in the order they were made.
+    static var customPageThemes: [PageTheme] {
+        get { PageThemeStorage.customThemes(in: defaults) }
+        set {
+            defaults.set(try? JSONEncoder().encode(newValue), forKey: PageThemeStorage.themesKey)
+            changed()
+        }
+    }
+
+    /// Every theme: Normal, Sepia, Dark, then the owner's own (the menu's and ⇧⌘D's order).
+    static var pageThemes: [PageTheme] { PageTheme.builtIn + customPageThemes }
+
+    /// The theme every PDF's pages are drawn in (a deleted one means Normal).
+    static var pageTheme: PageTheme {
+        get { PageThemeStorage.choice(in: defaults).theme }
+        set { defaults.set(newValue.id, forKey: PageThemeStorage.choiceKey); changed() }
+    }
+
+    /// Whether pictures and embedded figures keep their own colours (on white) while the rest is recoloured.
+    static var leavesFiguresAlone: Bool {
+        get { defaults.bool(forKey: PageThemeStorage.figuresKey) }
+        set { defaults.set(newValue, forKey: PageThemeStorage.figuresKey); changed() }
+    }
+
+    /// Adds one of the owner's own themes and uses it.
+    @discardableResult
+    static func addPageTheme(name: String, paper: ThemeColor, ink: ThemeColor) -> PageTheme {
+        let theme = PageTheme.custom(name: name, paper: paper, ink: ink)
+        defaults.set(try? JSONEncoder().encode(customPageThemes + [theme]), forKey: PageThemeStorage.themesKey)
+        pageTheme = theme
+        return theme
+    }
+
+    /// Saves changes to one of the owner's own themes (pages in it redraw).
+    static func updatePageTheme(_ theme: PageTheme) {
+        var themes = customPageThemes
+        guard let index = themes.firstIndex(where: { $0.id == theme.id }) else { return }
+        themes[index] = theme
+        customPageThemes = themes
+    }
+
+    /// Deletes one of the owner's own themes; if it was in use, pages go back to Normal.
+    static func deletePageTheme(id: String) {
+        if pageTheme.id == id { defaults.set(PageTheme.normal.id, forKey: PageThemeStorage.choiceKey) }
+        customPageThemes = customPageThemes.filter { $0.id != id }
+    }
+
     /// Tells every window that settings changed (after Restore Defaults removed some).
     static func notifyChanged() { changed() }
 
     private static func changed() {
+        PageColors.use(PageThemeStorage.choice(in: defaults))   // read by page drawing on other threads (also after Restore Defaults)
         NotificationCenter.default.post(name: didChange, object: nil)
     }
 }
