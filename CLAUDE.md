@@ -14,13 +14,19 @@ Only the Command Line Tools are installed (no Xcode), so there is no XCTest and 
 
 ```bash
 swift build -c release   # compile check (Swift 6 language mode; fix all warnings)
-./build.sh               # build + bundle into build/Lookup.app (Info.plist from Resources/, ad-hoc signed)
+./build.sh               # build + bundle into build/Lookup.app (Info.plist from Resources/, signed: see below)
 ./build.sh open          # same, then launch
 open -a "$PWD/build/Lookup.app" file.pdf          # open -a needs an absolute app path
 open -n --env LOOKUP_TIMING=1 --stdout /tmp/t.txt -a "$PWD/build/Lookup.app" file.pdf   # ms to first window, frames/cost of each bar slide
 ```
 
 Running the binary directly with a file argument no longer opens the file on this macOS; go through `open` as above.
+
+**Signing:** `build.sh` signs with the owner's self-signed "Lookup local signing" certificate (login keychain, Code
+Signing; `security` lists it as not trusted, which doesn't matter) when it's there, so the app's identity
+(`identifier "local.lookup.reader" and certificate leaf = H"2bcc…"`) is the same every build and macOS keeps its
+permissions, such as Downloads access. With an ad-hoc signature (the fallback, and what checks.sh's test apps use)
+macOS identifies the app by a hash of this build, so it asked for Downloads again after every rebuild.
 
 **App icon:** `Resources/AppIcon.svg` is the source (two eyes looking up over a page; Apple's 824 px icon shape on a
 1024 canvas). `build.sh` turns it into `build/AppIcon.icns` with `Resources/make_icon.swift` (AppKit reads SVG itself,
