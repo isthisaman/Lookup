@@ -103,14 +103,25 @@ final class TocHarness {
         if !visible { print("NOTE  window is covered: slide animations can't run, so their checks are skipped") }
         print("tabs: " + (reader?.tabs.map(\.url.lastPathComponent).joined(separator: ", ") ?? "none"))
         if Preferences.contentsShown {
-            // Launched with the panel already open: the list fills in right after the window draws.
-            check("launch with panel open: list filled in for the last opened tab", rows == 60 && list?.isHidden == false,
-                  "\(rows) rows, list hidden \(String(describing: list?.isHidden))")
-            check("launch with panel open: current chapter highlighted", selected == "Chapter 1", selected)
-            await selectTab(named: "toc.pdf")
-            check("launch with panel open: other tab uses the PDF's open flags", rows == 8, "\(rows)")
-            await selectTab(named: "test-500.pdf")
-            check("launch with panel open: empty message for a PDF without contents", emptyLabel?.isHidden == false)
+            // Launched with the panel already open, with the two PDFs that have a table of contents. macOS doesn't
+            // always hand files over in the order given (nor sorted by name), so check whichever is on screen: its
+            // list fills in right after the window draws.
+            let expected = ["toc-big.pdf": (rows: 60, chapter: "Chapter 1"), "toc.pdf": (rows: 8, chapter: "Preface")]
+            let onScreen = reader?.selectedTab?.url.lastPathComponent ?? "none"
+            let other = onScreen == "toc.pdf" ? "toc-big.pdf" : "toc.pdf"
+            check("launch with panel open: list filled in for the tab on screen",
+                  rows == expected[onScreen]?.rows && list?.isHidden == false,
+                  "\(onScreen): \(rows) rows, list hidden \(String(describing: list?.isHidden))")
+            check("launch with panel open: current chapter highlighted", selected == expected[onScreen]?.chapter,
+                  "\(onScreen): \(selected)")
+            await selectTab(named: other)
+            check("launch with panel open: the other tab fills in too (toc.pdf uses the PDF's open flags)",
+                  rows == expected[other]?.rows, "\(other): \(rows) rows")
+            let extra = ProcessInfo.processInfo.environment["EXTRA_PDF"] ?? ""
+            (NSApp.delegate as? AppDelegate)?.open([URL(fileURLWithPath: extra)])
+            await pause(300)
+            check("launch with panel open: empty message for a PDF without contents",
+                  reader?.selectedTab?.url.lastPathComponent == "test-500.pdf" && emptyLabel?.isHidden == false)
             print("RESULT \(passes) passed, \(failures) failed, \(skips) skipped"); fflush(stdout)
             return
         }

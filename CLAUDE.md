@@ -31,7 +31,10 @@ The `ld: warning: search path ... not found` lines come from the missing Xcode t
 For memory, use `footprint <pid>` (phys_footprint); RSS overstates it. Measure once it's steady: right after drawing,
 graphics memory (IOSurface) is counted until macOS marks it reclaimable a second or two later (flipping through
 Help's topics read +80 MB at once, +20 MB a second later; `Checks/help` has `steadyFootprint`). A window covering
-another one also lets the covered one's page drawings go, which can make a reading drop below the baseline.
+another one also lets the covered one's page drawings go, which can make a reading drop below the baseline. A closed
+window that something still holds keeps its last drawing (~33 MB, shown as "Owned physical footprint (unmapped)")
+counted against the app while the screen is on, and not while it's locked; so a check measuring a window close must
+not hold its controller (`Checks/memory` keeps it only inside a helper and checks it's let go).
 
 ## Checks (no test target)
 
@@ -51,8 +54,9 @@ help-content) just run. Test apps (animation, contents, find, fitpage, help, his
 split, tabs, windows) get their
 own bundle id `local.lookup.test.<id>` (`build/Lookup.app` shares UserDefaults with the owner's real app) and report
 `PASS` / `FAIL` / `SKIP` lines and a `RESULT` line. Test PDFs come from `Checks/tools` (made on first run). macOS
-may hand a test app its files grouped by folder and sorted by name rather than in the order given to `open`, so a
-check that depends on tab order puts the tabs in order itself (split does). Everything
+doesn't hand a test app its files in the order given to `open`, and not reliably sorted by name either (it has grouped
+them by folder; once smallest file first), so a check that depends on tab order puts the tabs in order itself (split
+does) or checks whichever tab is on screen (contents-at-launch does). Everything
 generated goes to `Checks/out/`, which git ignores. Screen capture is blocked here.
 
 **Quiet by default — the owner works on this Mac while checks run.** Test apps must never appear or take focus:

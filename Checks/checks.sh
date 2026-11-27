@@ -131,7 +131,7 @@ echo "== test apps ($([ $QUIET = 1 ] && echo quiet || echo 'focus: they come to 
 wanted animation && ui animation animation "$P/test-500.pdf"
 wanted contents && ui contents contents "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/toc/toc-big.pdf"
 wanted contents-at-launch && PREFS="contentsShown -bool true" ui contents contents-at-launch \
-   "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/toc/toc-big.pdf"
+   "EXTRA_PDF=$P/test-500.pdf" "$P/toc/toc.pdf" "$P/toc/toc-big.pdf"
 wanted find && ui find find "$P/toc/toc.pdf" "$P/test-500.pdf"
 wanted split && ui split split "EXTRA_PDF=$P/extra.pdf" "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/a.pdf" "$P/b.pdf" \
    "$P/c.pdf" "$P/d.pdf" "$P/e.pdf" "$P/f.pdf"

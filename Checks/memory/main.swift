@@ -48,8 +48,28 @@ final class MemoryCheck {
 
     func run() async {
         await pause(1500)
+        guard let afterClosing = await useBooksAndCloseTwo() else { return }
+
+        // Close the window as the app does, with nothing here keeping it (only a weak reference, to see it go). A
+        // closed window that's still around keeps its last drawing (~33 MB), counted against the app while the
+        // screen is on; so this check once failed whenever the owner was using the Mac.
+        weak var closing = reader
+        closing?.window?.close()
+        await settle()
+        check("the closed window is let go", closing == nil)
+        guard let afterWindow = await footprint(3) else { check("measured memory", false); return }
+        print(String(format: "      memory: %.0f MB after closing the window", afterWindow))
+        check("closing the window gives the last book's memory back too (≥ 20 MB)", afterClosing - afterWindow >= 20,
+              String(format: "freed %.0f MB", afterClosing - afterWindow))
+
+        print("RESULT \(passes) passed, \(failures) failed"); fflush(stdout)
+    }
+
+    /// Uses every tab, then closes two of the three books. Returns the memory after that (nil: stop here). The window
+    /// is held only in here, so it isn't kept once `run` closes it.
+    func useBooksAndCloseTwo() async -> Double? {
         guard let reader, reader.tabs.count == 8 else {
-            print("ABORT  expected 8 tabs, got \(reader?.tabs.count ?? 0)"); failures += 1; return
+            print("ABORT  expected 8 tabs, got \(reader?.tabs.count ?? 0)"); failures += 1; return nil
         }
         let titles = reader.tabs.map(\.title)
         print("tabs: \(titles.joined(separator: ", "))")
@@ -72,27 +92,19 @@ final class MemoryCheck {
               loaded.joined(separator: ", "))
         check("older tabs gave theirs up", reader.tabs.filter { ["d", "e", "f", "g", "h"].contains($0.title) }.allSatisfy { $0.pdfView == nil })
 
-        guard let before = await footprint(1) else { check("measured memory", false); return }
+        guard let before = await footprint(1) else { check("measured memory", false); return nil }
         weak var closedDocument = reader.tabs.first { $0.title == "book1" }?.document
         for title in ["book1", "book2"] {
             if let index = reader.tabs.firstIndex(where: { $0.title == title }) { reader.closeTab(at: index) }
         }
         await settle()
-        guard let afterClosing = await footprint(2) else { check("measured memory", false); return }
+        guard let afterClosing = await footprint(2) else { check("measured memory", false); return nil }
         print(String(format: "      memory: %.0f MB with 3 books, %.0f MB after closing 2 of them", before, afterClosing))
         check("closing two books gives their memory back (≥ 40 MB)", before - afterClosing >= 40,
               String(format: "freed %.0f MB", before - afterClosing))
         check("a closed tab no longer holds its PDF's pages in a view", reader.tabs.allSatisfy { $0.title != "book1" })
         _ = closedDocument
-
-        reader.window?.close()
-        await settle()
-        guard let afterWindow = await footprint(3) else { check("measured memory", false); return }
-        print(String(format: "      memory: %.0f MB after closing the window", afterWindow))
-        check("closing the window gives the last book's memory back too (≥ 20 MB)", afterClosing - afterWindow >= 20,
-              String(format: "freed %.0f MB", afterClosing - afterWindow))
-
-        print("RESULT \(passes) passed, \(failures) failed"); fflush(stdout)
+        return afterClosing
     }
 }
 
