@@ -51,6 +51,13 @@ check("a window's name is saved with the session", namedDecoded?.name == "Physic
 let older = #"{"tabs":[{"path":"/tmp/c.pdf"}],"selected":0}"#.data(using: .utf8)!
 check("sessions saved before names still load", (try? JSONDecoder().decode(SavedWindow.self, from: older))?.name == nil
       && (try? JSONDecoder().decode(SavedWindow.self, from: older))?.tabs.count == 1)
+var fitted = ReadingPosition(page: 3, x: 0, y: 700, scale: 0.8)
+fitted.fitsPage = true
+let fittedDecoded = (try? JSONEncoder().encode(fitted)).flatMap { try? JSONDecoder().decode(ReadingPosition.self, from: $0) }
+check("a fitted page (⌘0) is saved with the position", fittedDecoded?.fitsPage == true && fittedDecoded == fitted)
+let olderPosition = #"{"page":2,"x":0,"y":700}"#.data(using: .utf8)!
+check("positions saved before Fit Page still load", (try? JSONDecoder().decode(ReadingPosition.self, from: olderPosition))
+      .map { $0.page == 2 && $0.fitsPage == nil && $0.scale == nil } == true)
 
 // The quit warning.
 check("asks on ⌘Q with PDFs open", QuitWarning.shouldAsk(enabled: true, openTabs: 3, fromAppleEvent: false))

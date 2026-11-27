@@ -857,6 +857,14 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         selectedTab?.pdfView?.beginPageEntry()
     }
 
+    // MARK: Zoom
+
+    /// ⌘0: the whole page in view, in the half you're in.
+    @objc func fitPageInView(_ sender: Any?) {
+        guard isKey else { return }
+        selectedTab?.pdfView?.fitPage()
+    }
+
     /// Goes back to where the selected tab was before its last jump, or forward again (no key-window
     /// check: the checks call this directly).
     func navigate(back: Bool) {
@@ -1064,6 +1072,9 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         case #selector(switchSplitHalf(_:)), #selector(swapSplitHalves(_:)):
             return isKey && splitPartner != nil
         case #selector(goToPageNumber(_:)):
+            return isKey && selectedTab?.pdfView != nil
+        case #selector(fitPageInView(_:)):
+            item.state = selectedTab?.pdfView?.fitsPage == true ? .on : .off
             return isKey && selectedTab?.pdfView != nil
         case #selector(goBackInPDF(_:)):
             return isKey && selectedTab?.history.canGoBack == true

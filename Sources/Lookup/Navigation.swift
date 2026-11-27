@@ -13,6 +13,8 @@ struct ReadingPosition: Codable, Equatable, Sendable {
     var x: Double
     var y: Double
     var scale: Double?
+    /// Whether the page was kept fitted in the view (⌘0). Optional, so older sessions still load.
+    var fitsPage: Bool? = nil
 
     /// Whether `other` is somewhere else (a different page, or moved by more than a couple of points).
     func isFar(from other: ReadingPosition) -> Bool {
@@ -24,15 +26,20 @@ extension PDFView {
     /// Where the reader is now (the top-left of the view), with the zoom if it isn't "fit width".
     var readingPosition: ReadingPosition? {
         guard let destination = currentDestination, let document else { return nil }
-        return ReadingPosition(destination: destination, in: document, scale: autoScales ? nil : scaleFactor)
+        var position = ReadingPosition(destination: destination, in: document, scale: autoScales ? nil : scaleFactor)
+        if (self as? ReaderView)?.fitsPage == true { position?.fitsPage = true }
+        return position
     }
 
-    /// Scrolls to `position`. With `applyingScale`, also restores its zoom (nil = fit width).
+    /// Scrolls to `position`. With `applyingScale`, also restores its zoom (nil = fit width; a fitted page is
+    /// fitted again, to this view's size).
     func go(to position: ReadingPosition, applyingScale: Bool) {
         guard let document, document.pageCount > 0,
               let page = document.page(at: min(max(position.page, 0), document.pageCount - 1)) else { return }
         if applyingScale {
-            if let scale = position.scale {
+            if position.fitsPage == true, let view = self as? ReaderView, view.applyFitPageScale(for: page) {
+                // fitted below
+            } else if let scale = position.scale {
                 autoScales = false
                 scaleFactor = CGFloat(scale)
             } else {
@@ -41,6 +48,8 @@ extension PDFView {
             layoutDocumentView()
         }
         go(to: PDFDestination(page: page, at: NSPoint(x: position.x, y: position.y)))
+        // The saved point is on a page, so the gap above a fitted page is lost: centre it again.
+        if applyingScale, position.fitsPage == true { (self as? ReaderView)?.centerPageIfWhollyInView() }
     }
 }
 

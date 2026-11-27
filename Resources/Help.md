@@ -147,6 +147,8 @@ Each tab has its own history.
 
 Pinch on the trackpad to zoom. Each tab keeps its own zoom.
 
+{fitPage} fits the whole page in view, and keeps it fitted when the window changes size, until you zoom again.
+
 # Split view {#split settings=split}
 
 Split view shows two tabs of a window at once, side by side or one above the other.

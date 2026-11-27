@@ -1037,6 +1037,87 @@ final class ReaderView: PDFView {
     private func resizeCursor(for event: NSEvent) -> NSCursor? {
         (window?.contentView as? ReaderContentView)?.resizeCursor(atWindowPoint: event.locationInWindow)
     }
+
+    // MARK: Fit page (⌘0)
+
+    /// Whether the zoom keeps the whole page in view. Set by ⌘0; while it's on, a change of the view's size
+    /// (the window, a sidebar, a split) fits the page again. Any other zoom (a pinch, PDFKit's own menu) ends it.
+    private(set) var fitsPage = false
+    /// The zoom the page was last fitted at, to tell it apart from other zooms.
+    private var fitScale: CGFloat?
+    private var settingFitScale = false
+
+    /// The page in the middle of the view.
+    private var middlePage: PDFPage? { page(for: NSPoint(x: bounds.midX, y: bounds.midY), nearest: true) }
+
+    /// ⌘0: zooms so the whole page in the middle of the view fits, and centres it.
+    func fitPage() {
+        guard let page = middlePage, applyFitPageScale(for: page) else { return }
+        layoutDocumentView()
+        center(page)
+    }
+
+    /// Sets the zoom at which `page` (with the gaps around it) fills the view's height or width, whichever comes
+    /// first, and keeps fitting from now on. False if the view has no room yet.
+    @discardableResult
+    func applyFitPageScale(for page: PDFPage) -> Bool {
+        guard let scrollView = documentView?.enclosingScrollView else { return false }
+        // The visible area, less a vertical scroll bar when scroll bars are always shown.
+        let area = NSScrollView.contentSize(
+            forFrameSize: scrollView.frame.size, horizontalScrollerClass: nil,
+            verticalScrollerClass: scrollView.hasVerticalScroller ? NSScroller.self : nil,
+            borderType: scrollView.borderType, controlSize: .regular, scrollerStyle: scrollView.scrollerStyle)
+        var size = page.bounds(for: displayBox).size
+        if page.rotation % 180 != 0 { size = NSSize(width: size.height, height: size.width) }
+        // The gaps between pages grow with the zoom, like the page.
+        let gaps = displaysPageBreaks ? pageBreakMargins : NSEdgeInsetsZero
+        let width = size.width + gaps.left + gaps.right, height = size.height + gaps.top + gaps.bottom
+        guard area.width >= 1, area.height >= 1, width > 0, height > 0 else { return false }
+        settingFitScale = true
+        autoScales = false
+        scaleFactor = min(area.width / width, area.height / height)
+        settingFitScale = false
+        fitScale = scaleFactor   // as PDFKit took it (it keeps the zoom within its limits)
+        fitsPage = true
+        return true
+    }
+
+    /// Scrolls so `page` is in the middle of the view.
+    private func center(_ page: PDFPage) {
+        guard let documentView, let scrollView = documentView.enclosingScrollView else { return }
+        let clip = scrollView.contentView
+        let rect = documentView.convert(convert(page.bounds(for: displayBox), from: page), from: self)
+        let size = clip.bounds.size
+        let wanted = NSRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2, width: size.width, height: size.height)
+        clip.scroll(to: clip.constrainBoundsRect(wanted).origin)
+        scrollView.reflectScrolledClipView(clip)
+    }
+
+    /// Centres the page in the middle of the view if all of it is in view (not when the reader had scrolled
+    /// part-way to the next page).
+    func centerPageIfWhollyInView() {
+        guard let page = middlePage, let clip = documentView?.enclosingScrollView?.contentView else { return }
+        let rect = convert(page.bounds(for: displayBox), from: page)
+        if convert(clip.bounds, from: clip).insetBy(dx: -1, dy: -1).contains(rect) { center(page) }
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        let old = frame.size
+        let page = fitsPage && newSize != old ? middlePage : nil
+        super.setFrameSize(newSize)
+        guard let page, applyFitPageScale(for: page) else { return }
+        layoutDocumentView()
+        center(page)
+    }
+
+    override var autoScales: Bool {
+        didSet { if autoScales { fitsPage = false } }
+    }
+
+    @objc private func scaleChanged(_ notification: Notification) {
+        guard fitsPage, !settingFitScale, let fitScale, abs(scaleFactor - fitScale) > 0.0001 else { return }
+        fitsPage = false
+    }
     /// Where the reader was when a link to somewhere in this PDF was clicked, until the page moves.
     private var linkClickedFrom: ReadingPosition?
 
@@ -1044,6 +1125,7 @@ final class ReaderView: PDFView {
         super.init(frame: frame)
         registerForDraggedTypes([.fileURL])
         setUpPageBox()
+        NotificationCenter.default.addObserver(self, selector: #selector(scaleChanged(_:)), name: .PDFViewScaleChanged, object: self)
     }
 
     @available(*, unavailable)

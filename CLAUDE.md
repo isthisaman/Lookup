@@ -47,7 +47,7 @@ abort and window teardown is delayed, so rerun them rather than trusting those r
 Run the quiet suite after changes; extend it when adding features. Each `Checks/<name>/main.swift` is compiled with
 `Sources/Lookup/*.swift` **minus `main.swift`** (it must define `launchStart`). Window-free ones (shortcuts,
 contents-index, search-matcher, search-titles, find-matcher, navigation, split-layout, page-numbers, folder-scan,
-help-content) just run. Test apps (animation, contents, find, help, history, library, memory, pagebox, peek, search,
+help-content) just run. Test apps (animation, contents, find, fitpage, help, history, library, memory, pagebox, peek, search,
 split, tabs, windows) get their
 own bundle id `local.lookup.test.<id>` (`build/Lookup.app` shares UserDefaults with the owner's real app) and report
 `PASS` / `FAIL` / `SKIP` lines and a `RESULT` line. Test PDFs come from `Checks/tools` (made on first run). macOS
@@ -280,6 +280,13 @@ area still works, so resting the pointer there shows it.
   never handles `scrollWheel:`. `ReaderView.mouseMoved` leaves the pointer to the box while over it.
 - `Checks/out/pdfs/labels.pdf` (i–iv, then 1…) comes from `make_toc_pdf.py … labels`, outside `pdfs/toc/` (the
   contents-index check reads every PDF there).
+
+**Fit page** (⌘0, View ▸ Fit Page, checked while on; `ReaderView` "Fit page"). Zooms so the page in the middle of
+the view, plus PDFKit's page-break gaps (`pageBreakMargins`, in page points: they grow with the zoom), fills the
+height or the width, and centres it (clip view scroll; the document view is in page points, zoom is magnification).
+`fitsPage` stays on until another zoom: `setFrameSize` (window, sidebar, split) fits the middle page again, a scale
+change it didn't make (`.PDFViewScaleChanged`) or `autoScales = true` ends it. Saved as `ReadingPosition.fitsPage`
+(optional), so unloading, ⇧⌘T and sessions bring it back fitted to the new size. Each split half has its own.
 
 **Split view** (Split.swift, ReaderWindowController "Split view"). Two tabs of one window at once, side by side or
 stacked (`Preferences.splitStacked`, ⌃⌘\; divider ratio `Preferences.splitRatio`). The half the reader is in shows

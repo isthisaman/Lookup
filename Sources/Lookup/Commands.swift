@@ -114,6 +114,11 @@ enum Commands {
         id: "mergeAllWindows", title: "Merge All Windows",
         action: #selector(ReaderWindowController.mergeAllReaderWindows(_:)), shortcut: Shortcut("W", [.control, .shift]))
 
+    /// ⌘0: the whole page in view. It keeps fitting when the view changes size, until another zoom.
+    static let fitPage = Command(
+        id: "fitPage", title: "Fit Page",
+        action: #selector(ReaderWindowController.fitPageInView(_:)), shortcut: Shortcut("0", .command))
+
     static let toggleTabPosition = Command(
         id: "toggleTabPosition", title: "Move Tabs to Top", settingsTitle: "Move Tabs Between Side and Top",
         action: #selector(AppDelegate.toggleTabPosition(_:)), shortcut: Shortcut("t", [.command, .option]))
@@ -158,7 +163,7 @@ enum Commands {
         ("Find", [find, findNext, findPrevious, findWithSelection]),
         ("Tabs", [searchTabs, recentTab, recentTabReverse, nextTab, previousTab] + goToTab),
         ("Windows", [searchWindows, openInNewWindow, nameWindow, mergeAllWindows]),
-        ("View", [toggleTabPosition, toggleTabsHidden, toggleContents]),
+        ("View", [toggleTabPosition, toggleTabsHidden, toggleContents, fitPage]),
         ("Split View", [toggleSplit, splitWithChosen, switchSplitHalf, swapSplitHalves, toggleSplitStacked]),
         ("Help", [showHelp, showShortcutsHelp]),
     ]
