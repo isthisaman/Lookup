@@ -79,11 +79,23 @@ final class SplitHarness {
 
     func run() async {
         await pause(900)
-        guard let reader, reader.tabs.count == 8, let first = tab?.pdfView else {
+        guard let reader, reader.tabs.count == 8 else {
             print("ABORT  expected one window with 8 tabs, got \(titles)"); failures += 1; return
         }
         Preferences.tabBarAnimationDuration = 0
-        print("tabs: \(titles), selected \(tab?.title ?? "-")")
+        print("tabs as opened: \(titles), selected \(tab?.title ?? "-")")
+        // macOS doesn't always hand the files over in the order given (it may group them by folder and sort them by
+        // name), so put the tabs in the order these checks expect and use them in that order, as opening them one by
+        // one would: f current, e the tab used before it.
+        let order = ["toc", "test-500", "a", "b", "c", "d", "e", "f"]
+        for (index, title) in order.enumerated() {
+            if let from = reader.tabs.firstIndex(where: { $0.title == title }) { reader.moveTab(from: from, to: index) }
+        }
+        for title in order { select(title); await pause(50) }
+        await pause(300)
+        guard titles == order, tab?.title == "f", let first = tab?.pdfView else {
+            print("ABORT  couldn't put the tabs in order: \(titles), selected \(tab?.title ?? "-")"); failures += 1; return
+        }
         let area = first.frame
         check("not split to start with", partner == nil && focusLine?.isHidden == true)
         await pause(600)

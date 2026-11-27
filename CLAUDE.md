@@ -50,7 +50,9 @@ contents-index, search-matcher, search-titles, find-matcher, navigation, split-l
 help-content) just run. Test apps (animation, contents, find, help, history, library, memory, pagebox, peek, search,
 split, tabs, windows) get their
 own bundle id `local.lookup.test.<id>` (`build/Lookup.app` shares UserDefaults with the owner's real app) and report
-`PASS` / `FAIL` / `SKIP` lines and a `RESULT` line. Test PDFs come from `Checks/tools` (made on first run). Everything
+`PASS` / `FAIL` / `SKIP` lines and a `RESULT` line. Test PDFs come from `Checks/tools` (made on first run). macOS
+may hand a test app its files grouped by folder and sorted by name rather than in the order given to `open`, so a
+check that depends on tab order puts the tabs in order itself (split does). Everything
 generated goes to `Checks/out/`, which git ignores. Screen capture is blocked here.
 
 **Quiet by default — the owner works on this Mac while checks run.** Test apps must never appear or take focus:
