@@ -306,14 +306,26 @@ change it didn't make (`.PDFViewScaleChanged`) or `autoScales = true` ends it. S
 **Copying text** (CopyText.swift; Settings ▸ General ▸ Copying, `Preferences.copiesCleanText`, default on).
 `ReaderView.copy(_:)` (⌘C and PDFKit's right-click Copy) puts `CleanText.text(of:)` on `copyPasteboard` (the general
 pasteboard; checks set a private one so the owner's clipboard is never touched): the selection's lines
-(`selectionsByLine`, with their bounds) joined into paragraphs by `CleanText.paragraphs` (pure). PDFKit marks no
-paragraphs, so a new one starts where the next line is indented (0.8–4 line heights in), after a short line ending
-in . ? ! :, or after extra space (> 0.8 line heights); a line higher up (the next column, equation pieces) and a page
-break run on. A hyphen at a line's end goes if the joined word is a word in the owner's main spelling language
-(`NSSpellChecker.language()` — with all 34 of their languages "wellknown" passed), stays before a capital or digit
-("Navier-Stokes", "10-12"); a soft hyphen always goes. Ligatures (U+FB00–FB06) become letters; paragraphs are
-separated by a blank line. Off, Copy is PDFKit's own. Edit ▸ Copy As Laid Out (⌥⌘C, `copyAsLaidOut`) copies
-`selection.string` as is.
+(`selectionsByLine`, with their bounds mapped through the page's rotation, so turned pages are measured as shown; a
+line with null or empty bounds is skipped before PDFKit is asked for its text — on some pages, e.g. Schwartz p535,
+asking crashes inside PDFKit) joined into paragraphs by `CleanText.paragraphs` (pure). PDFKit marks no paragraphs, so a new one starts where the
+next line is indented (0.8–4 line heights in; not a hanging indent — the line sticking out runs to the column's far
+side and starts with a list mark such as •, [12], [Ein05], 3., (b) — a bullet only on its own or before a space,
+letter or digit —, or the lines after stay in; not when that line is a paragraph's later line, after a full line
+that starts no item, unless it has a bullet or bracketed label, or a weaker mark after a line ending a sentence; a
+marked line coming back out starts a new item only after such an item), after a short line ending a sentence (. ? ! : … 。！？, past
+closing quotes and brackets, and past a footnote mark: up to 3 trailing digits in a smaller font, read from the
+selection's attributed string), or after extra space. Extra space is measured against the page's usual gap between
+full lines inside sentences (a spaced list's gaps don't count) when it repeats (at least 3 gaps, half alike) and the
+page is spaced out (double spacing then isn't a
+paragraph per line; with few lines selected the whole page is measured); otherwise it's > 0.8 line heights, as
+before. A line higher up (the next column, equation pieces) and a page break run on.
+Right-to-left lines (most letters RTL) measure indents and short lines from the right. A hyphen at a line's end goes
+if the joined word is a word in the owner's main spelling language (`NSSpellChecker.language()` — with all 34 of
+their languages "wellknown" passed), stays before a capital or digit ("Navier-Stokes", "10-12"); a soft hyphen always
+goes. Lines of Chinese, Japanese, Thai and the like join with no space. Ligatures (U+FB00–FB06) become letters;
+paragraphs are separated by a blank line. Joining appends in place (a whole book's Select All + Copy: ~0.1 s; it was
+quadratic). Off, Copy is PDFKit's own. Edit ▸ Copy As Laid Out (⌥⌘C, `copyAsLaidOut`) copies `selection.string` as is.
 
 **Page layout** (PageLayout.swift; View ▸ Page Layout). PDFKit's four display modes (Single Page, Single Page
 Continuous — the default —, Two Pages, Two Pages Continuous; the same as its right-click menu) and Cover Alone
