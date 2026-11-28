@@ -17,6 +17,12 @@ final class TocHarness {
     var panel: ContentsPanelView? { root?.contentsPanel }
     var outline: NSOutlineView? { panel.flatMap { find(NSOutlineView.self, in: $0) } }
     var list: NSScrollView? { panel.flatMap { find(NSScrollView.self, in: $0) } }
+    /// The Contents | Bookmarks switch sits `inset` from the panel's top (under the title bar, or 0), the list right below it.
+    func listStarts(below inset: CGFloat) -> Bool {
+        guard let panel, let list else { return false }
+        return panel.sideSwitch.frame.minY >= inset && panel.sideSwitch.frame.maxY <= inset + ContentsPanelView.headerHeight
+            && list.frame.minY == inset + ContentsPanelView.headerHeight
+    }
     var emptyLabel: NSTextField? { panel?.subviews.compactMap { $0 as? NSTextField }.first }
     var pdfView: PDFView? { reader?.selectedTab?.pdfView }
     var pdf: NSRect { pdfView?.frame ?? .zero }
@@ -140,7 +146,7 @@ final class TocHarness {
            let pi = rv.subviews.firstIndex(of: p), let bi = rv.subviews.firstIndex(of: bar) {
             check("panel is layered under the sidebar (slides out from under it)", pi < bi, "panel \(pi), sidebar \(bi)")
         }
-        check("list starts under the title bar", list?.frame.minY == titlebar, "\(list?.frame ?? .zero), title bar \(titlebar)")
+        check("switch and list start under the title bar", listStarts(below: titlebar), "\(list?.frame ?? .zero), title bar \(titlebar)")
         check("top level + Part 1's chapters (PDF marks it open) = 8 rows", rows == 8,
               "\(rows): " + (0..<max(0, rows)).map(label).joined(separator: " | "))
         check("at the start, Preface is highlighted", selected == "Preface", selected)
@@ -285,7 +291,7 @@ final class TocHarness {
         check("sidebar hidden: panel at the left edge, page right of it",
               panel?.frame.minX == 0 && pdf == NSRect(x: 261, y: titlebar, width: W - 261, height: H - titlebar),
               "panel \(panel?.frame ?? .zero), page \(pdf)")
-        check("sidebar hidden: list starts under the title bar (window buttons)", list?.frame.minY == titlebar)
+        check("sidebar hidden: switch and list start under the title bar (window buttons)", listStarts(below: titlebar))
         snapshot("toc-4-no-sidebar")
         Preferences.tabsHidden = false
         await pause(150)
@@ -299,7 +305,7 @@ final class TocHarness {
               "panel \(panel?.frame ?? .zero), page \(pdf)")
         check("tabs on top: panel at the left edge, page right of it", panel?.frame.minX == 0 && pdf.minX == 261 && pdf.maxX == W,
               "panel \(panel?.frame ?? .zero), page \(pdf)")
-        check("tabs on top: no title-bar gap inside the panel", list?.frame.minY == 0, "\(list?.frame ?? .zero)")
+        check("tabs on top: no title-bar gap inside the panel", listStarts(below: 0), "\(list?.frame ?? .zero)")
         snapshot("toc-3-top")
         if onScreen {
         Preferences.tabBarAnimationDuration = 0.25
@@ -309,7 +315,7 @@ final class TocHarness {
         check("top bar hiding: panel top moves up with it", midPanel > 0 && midPanel < barBottom + 1, "\(midPanel)")
         await pause(400)
         check("top bar hidden: panel runs to the top edge, list under the title bar",
-              panel?.frame.minY == 0 && list?.frame.minY == titlebar, "\(panel?.frame ?? .zero)")
+              panel?.frame.minY == 0 && listStarts(below: titlebar), "\(panel?.frame ?? .zero)")
         } else { print("SKIP  top bar slide checks") }
         Preferences.tabBarAnimationDuration = 0
         Preferences.tabsHidden = false

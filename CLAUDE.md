@@ -60,7 +60,7 @@ code many features share: `ReaderView`, how `ReaderWindowController` shows, swit
 checks when adding features. Each `Checks/<name>/main.swift` is compiled with
 `Sources/Lookup/*.swift` **minus `main.swift`** (it must define `launchStart`). Window-free ones (shortcuts,
 contents-index, search-matcher, search-titles, find-matcher, navigation, split-layout, page-numbers, folder-scan,
-help-content, link-layout, page-colors, copy-text) just run. Test apps (animation, contents, find, fitpage, help, history, library,
+help-content, link-layout, page-colors, copy-text, bookmarks-store) just run. Test apps (animation, bookmarks, contents, find, fitpage, help, history, library,
 linkpreview, memory, pagebox, pagecolors, pagelayout, copytext, peek, search, split, tabs, windows) get their
 own bundle id `local.lookup.test.<id>` (`build/Lookup.app` shares UserDefaults with the owner's real app) and report
 `PASS` / `FAIL` / `SKIP` lines and a `RESULT` line. Test PDFs come from `Checks/tools` (made on first run). macOS
@@ -204,8 +204,8 @@ overlay `ReaderContentView.overlay`:
   icon sizes, rows) is in the file-level `Look` enum in TabSearch.swift; keep new ones there.
 - **Keys:** the field keeps focus (the table refuses first responder). `control(_:textView:doCommandBy:)` maps
   ↑↓/⌃P⌃N/⇥/page keys, Return and Esc, and does nothing while text is being composed (`hasMarkedText`).
-- **Modes** (`ReaderWindowController.searchMode`): `.tabs` (⌘K), `.split` (⇧⌘\) and `.windows` (⌘L, Search
-  Windows…): one `TabSearchView`, so the geometry is the same by construction. ⌘L lists `.window` candidates
+- **Modes** (`ReaderWindowController.searchMode`): `.tabs` (⌘K), `.split` (⇧⌘\), `.windows` (⌘L, Search
+  Windows…) and `.contents` (⌘;, see Bookmarks): one `TabSearchView`, so the geometry is the same by construction. ⌘L lists `.window` candidates
   (title = window name or its PDF, `folder` = its tabs' titles for matching, `detail` = "3 tabs: a, b, c", shown only,
   cut at the end); the window you're in comes last; choosing one calls `bringToFront()` (deminiaturizes). ⌘L over an
   open ⌘K bar switches lists, ⌘L over ⌘L closes. In ⌘K, a tab in another window shows "folder · in Physics" (or
@@ -324,6 +324,33 @@ and `go(to:applyingScale: true)` applies them first, so unloading, ⇧⌘T and s
 spot (`relayOut`) and refits a fitted page. Fit Page measures a row: Two Pages Continuous is two pages each with their
 gaps (PDFKit lays them 2 × (page + 8) wide); one page or spread at a time, the document view is exactly what's shown,
 so it fits that. No default shortcuts (commands `layoutSinglePage` … and `coverAlone`, assignable in Settings).
+
+**Bookmarks** (Bookmarks.swift; Go menu, the contents panel, ⌘;). ⌘D (`addBookmark` → `addBookmarkHere`, the half
+you're in) marks the spot at the top of the window (`readingPosition`, zoom dropped) with an automatic name, never
+asking: the contents entry there + " · p. " + the printed page (`BookmarkNaming`), or just "p. N". The same spot
+(`isAt`, within 2pt) is never added twice; the title banner says "Bookmarked: …" / "Already bookmarked: …". No ribbon,
+not in ⌘K (the owner's choices).
+- **Saved** in `BookmarkStore.shared`: Application Support/<bundle id>/bookmarks.json (test apps: their own), read on
+  first use (never at launch), written after each change, posts `BookmarkStore.didChange`. Never in the PDF. A PDF's
+  entry (`BookmarkMatching`, pure) is the one with its path; else, when that path no longer exists (renamed or moved),
+  one with the same permanent ID (`PDFDocument.permanentID`, the trailer's first /ID) and page count, whose path is
+  then updated. Copies share the ID but keep their own (path wins); a PDF without an ID goes by path only.
+- **Go menu:** Add Bookmark, Bookmarks (`BookmarksMenu`, filled in `menuNeedsUpdate`, item tag = position in page
+  order → `goToBookmark:`), Next / Previous Bookmark (no default keys; `stepBookmark`, from the spot at the top, by
+  `ReadingPosition.comesBefore`; a beep past the end). Every jump goes through `recordingJump`, so ⌘[ comes back.
+- **Contents panel** (ContentsPanel.swift): a Contents | Bookmarks switch at the top (`sideSwitch`, remembered in
+  `Preferences.contentsShowsBookmarks`); the Bookmarks side is a `BookmarkTableView` in page order, name + page, with
+  the last bookmark at or above the reading line highlighted. Click jumps; Return or double-click renames in place
+  (`beginRenaming`: Return saves, Esc or a blank name keeps the old one); ⌫ deletes, ⌘Z (the window's undo manager,
+  selector-based undo) brings it back; Esc gives keys back to the page. Unlike the contents list it takes first
+  responder, so those keys reach it. Empty: "No bookmarks yet. Press ⌘D to mark this spot." (the current shortcut).
+- **⌘; Search Contents and Bookmarks** (`searchContents`, `openContentsSearch`, search mode `.contents`): the ⌘K bar
+  over the current PDF's bookmarks (`Kind.bookmark`) and every contents entry (`.chapter`, in book order through
+  `recency`; folder/detail = "in <top-level entry>" for anything deeper), matched like ⌘K, the page on the right
+  (`TabSearchCandidate.trailing`). Nothing typed: bookmarks, then the contents; the entry being read is picked first
+  (`begin(selecting:)`). Return jumps (recorded), Esc closes, works with the panel closed; with neither:
+  "This PDF has no table of contents or bookmarks." (`nothingToSearch`). Folder rescans don't replace this list.
+- Checks: bookmarks-store (window-free: matching, names, order, saving, ⌘; ranking) and the bookmarks test app.
 
 **Link preview** (LinkPreview.swift, `ReaderView` "Link preview"). Resting the pointer on a link
 (`linkTarget(at:)`: `.place` for a destination or a GoTo action — `internalLink(at:)`, the same test the Back history
@@ -480,7 +507,7 @@ black page area, #3B3B3B selected row, 28pt rows on a 30pt pitch). Reader window
 **Preferences** (`UserDefaults`): `tabPosition`, `tabsHidden`, `contentsShown`, `showsSidebarAtLeftEdge`,
 `warnsBeforeQuitting`, `splitStacked`, `searchesFolders`, `searchFolders`, `quickTapGoesBack`, `quickTapMilliseconds`,
 `showsLinkPreviews`, `linkPreviewDelay`, `linkPreviewWidth`, `linkPreviewHeight`, `pageColors` (the theme's id),
-`pageThemes`, `pageColorsLeaveFigures`, `copiesCleanText`
+`pageThemes`, `pageColorsLeaveFigures`, `copiesCleanText`, `contentsShowsBookmarks`
 (changes post `Preferences.didChange`, and every window relayouts), `splitRatio`, `sidebarWidth`,
 `contentsWidth`, `tabBarAnimationDuration` (used by both bars and the peek). The last session is under `"lastSession"`.
 

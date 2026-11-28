@@ -135,6 +135,12 @@ enum Preferences {
         min(max(value, range.lowerBound), range.upperBound)
     }
 
+    /// Which side of the contents panel shows: the table of contents, or the PDF's bookmarks (the side last used).
+    static var contentsShowsBookmarks: Bool {
+        get { defaults.bool(forKey: "contentsShowsBookmarks") }
+        set { defaults.set(newValue, forKey: "contentsShowsBookmarks"); changed() }
+    }
+
     /// Whether ⌘C copies selected text as clean paragraphs (CopyText.swift); off, as laid out.
     static var copiesCleanText: Bool {
         get { defaults.object(forKey: "copiesCleanText") as? Bool ?? true }

@@ -20,6 +20,12 @@ struct ReadingPosition: Codable, Equatable, Sendable {
     var layout: String? = nil
     var coverAlone: Bool? = nil
 
+    /// Whether this is earlier in the PDF than `other` (an earlier page, or higher up the same one by more than a
+    /// couple of points).
+    func comesBefore(_ other: ReadingPosition) -> Bool {
+        page != other.page ? page < other.page : y > other.y + 2
+    }
+
     /// Whether `other` is somewhere else (a different page, or moved by more than a couple of points).
     func isFar(from other: ReadingPosition) -> Bool {
         page != other.page || abs(x - other.x) > 2 || abs(y - other.y) > 2

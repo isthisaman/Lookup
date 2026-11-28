@@ -14,7 +14,7 @@ final class ReaderTab {
     /// Back / forward after jumps (⌘[ / ⌘]). Kept here, so it survives the view being unloaded.
     var history = NavigationHistory()
     /// The table of contents and how the panel left it. Made the first time the panel shows this tab.
-    private(set) lazy var contents = ContentsState(document: document)
+    private(set) lazy var contents = ContentsState(document: document, url: url)
     /// When this tab was last used, across all windows (larger = more recent). Orders the ⌘K results.
     var lastUsed: UInt64 = 0
     /// What the find bar last looked for in this tab; ⌘F brings it back.
@@ -111,6 +111,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         case tabs      // ⌘K: tabs, recent and folder PDFs; switch to it
         case split     // ⇧⌘\: the same list; put it in the other half of a split
         case windows   // ⌘L: reader windows; bring it to the front
+        case contents  // ⌘;: this PDF's bookmarks and contents entries; go there
     }
     private(set) var searchMode = SearchMode.tabs
     /// The find bar (⌘F), made on first use.
@@ -122,6 +123,9 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         weak var tab: ReaderTab?
         weak var reader: ReaderWindowController?
         var recentURL: URL?
+        /// ⌘;: where a contents entry or bookmark goes.
+        var destination: PDFDestination?
+        var action: PDFAction?
     }
 
     private let readerView = ReaderContentView()
@@ -552,15 +556,71 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
     }
 
     private func showSearch(_ mode: SearchMode, _ candidates: [TabSearchCandidate], _ targets: [SearchTarget],
-                            placeholder: String) {
+                            placeholder: String, selecting: Int? = nil, nothingToSearch: String? = nil) {
         finishRecentSwitch()
         let search = tabSearch ?? makeTabSearch()
         searchTargets = targets
         searchMode = mode
         search.setPlaceholder(placeholder)
         readerView.overlay = search
-        search.begin(candidates)
+        search.begin(candidates, selecting: selecting, nothingToSearch: nothingToSearch)
         search.focusField()
+    }
+
+    // MARK: Search contents and bookmarks (⌘;)
+
+    /// ⌘;: a bar in ⌘K's look over this PDF's bookmarks and contents (the half you're in). Pressed again it closes;
+    /// over another list it switches.
+    @objc func searchContentsAndBookmarks(_ sender: Any?) {
+        guard isKey else { return }
+        if readerView.overlay != nil, searchMode == .contents {
+            closeTabSearch(restoreFocus: true)
+            return
+        }
+        openContentsSearch()
+    }
+
+    /// No key-window check: the checks call this directly.
+    func openContentsSearch() {
+        guard let tab = selectedTab else { return }
+        let (candidates, targets, current) = contentsCandidates(for: tab)
+        showSearch(.contents, candidates, targets, placeholder: "Search contents and bookmarks of “\(tab.title)”",
+                   selecting: current, nothingToSearch: "This PDF has no table of contents or bookmarks.")
+    }
+
+    /// The tab's bookmarks, then every contents entry in book order (a sub-section says which chapter it's in), and
+    /// the index of the entry being read (highlighted first, so ↑↓ go to its neighbours).
+    private func contentsCandidates(for tab: ReaderTab) -> ([TabSearchCandidate], [SearchTarget], Int?) {
+        var candidates: [TabSearchCandidate] = []
+        var targets: [SearchTarget] = []
+        let document = tab.document
+        for bookmark in tab.bookmarks {
+            let page = document.page(at: bookmark.position.page)
+            candidates.append(TabSearchCandidate(title: bookmark.name, folder: "", kind: .bookmark, recency: 0, isCurrent: false,
+                                                 trailing: page?.label))
+            targets.append(SearchTarget(destination: page.map { PDFDestination(page: $0, at: NSPoint(x: bookmark.position.x, y: bookmark.position.y)) }))
+        }
+        var entries: [(item: PDFOutline, chapter: String?)] = []
+        func collect(_ parent: PDFOutline, chapter: String?) {
+            for i in 0..<parent.numberOfChildren {
+                guard let item = parent.child(at: i) else { continue }
+                entries.append((item, chapter))
+                collect(item, chapter: chapter ?? item.displayLabel)
+            }
+        }
+        if let root = tab.contents.root { collect(root, chapter: nil) }
+        var current: Int?
+        let reading = tab.pdfView?.readingPosition.flatMap { position in
+            tab.contents.root == nil ? nil : tab.contents.index.entry(page: position.page, y: CGFloat(position.y))
+        }
+        for (order, entry) in entries.enumerated() {
+            if entry.item === reading { current = candidates.count }
+            candidates.append(TabSearchCandidate(
+                title: entry.item.displayLabel, folder: entry.chapter ?? "", kind: .chapter, recency: UInt64(entries.count - order),
+                isCurrent: false, detail: entry.chapter.map { "in \($0)" } ?? "", trailing: entry.item.target?.page?.label))
+            targets.append(SearchTarget(destination: entry.item.target, action: entry.item.action))
+        }
+        return (candidates, targets, current)
     }
 
     private func makeTabSearch() -> TabSearchView {
@@ -633,7 +693,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
 
     /// A folder scan finished while the search bar is open: show what it found, keeping what's typed.
     @objc private func folderLibraryChanged(_ notification: Notification) {
-        guard readerView.overlay != nil, searchMode != .windows, let search = tabSearch else { return }
+        guard readerView.overlay != nil, searchMode == .tabs || searchMode == .split, let search = tabSearch else { return }
         let (candidates, targets) = searchCandidates()
         searchTargets = targets
         search.replaceCandidates(candidates)
@@ -648,6 +708,11 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         switch mode {
         case .split:
             chooseForSplit(target)
+        case .contents:
+            guard let view = selectedTab?.pdfView else { return }
+            view.recordingJump {
+                if let destination = target.destination { view.go(to: destination) } else if let action = target.action { view.perform(action) }
+            }
         case .windows:
             // The window may have closed meanwhile; then there's nothing to do.
             guard let reader = target.reader, !reader.isClosed, reader !== self else { return }
@@ -878,6 +943,60 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         view.setCoverAlone(!view.displaysAsBook)
     }
 
+    // MARK: Bookmarks (Bookmarks.swift)
+
+    /// ⌘D: marks the spot at the top of the window, in the half you're in.
+    @objc func addBookmark(_ sender: Any?) {
+        guard isKey else { return }
+        addBookmarkHere()
+    }
+
+    /// Marks the spot (nothing new if it's already marked); the title banner says which. No key-window check: the
+    /// checks call this directly. Returns whether a bookmark was added.
+    @discardableResult
+    func addBookmarkHere() -> Bool {
+        guard let tab = selectedTab, let position = tab.pdfView?.readingPosition else { return false }
+        if let existing = tab.bookmarks.first(where: { $0.isAt(position) }) {
+            readerView.flashTitle("Already bookmarked: \(existing.name)")
+            return false
+        }
+        let bookmark = Bookmark(name: tab.bookmarkName(at: position), position: position)
+        BookmarkStore.shared.add(bookmark, for: tab.document, at: tab.url)
+        readerView.flashTitle("Bookmarked: \(bookmark.name)")
+        return true
+    }
+
+    /// Go ▸ Bookmarks ▸ one of them (the item's tag is its place in the tab's bookmarks).
+    @objc func goToBookmark(_ sender: NSMenuItem) {
+        guard isKey, let list = selectedTab?.bookmarks, list.indices.contains(sender.tag) else { return }
+        go(to: list[sender.tag])
+    }
+
+    /// Goes to `bookmark` in the half you're in, as a jump ⌘[ can undo.
+    func go(to bookmark: Bookmark) {
+        guard let view = selectedTab?.pdfView else { return }
+        view.recordingJump { view.go(to: bookmark.position, applyingScale: false) }
+    }
+
+    @objc func nextBookmark(_ sender: Any?) {
+        guard isKey else { return }
+        stepBookmark(forward: true)
+    }
+
+    @objc func previousBookmark(_ sender: Any?) {
+        guard isKey else { return }
+        stepBookmark(forward: false)
+    }
+
+    /// The next bookmark after the spot at the top of the window (or the one before it); a beep at the end.
+    func stepBookmark(forward: Bool) {
+        guard let tab = selectedTab, let here = tab.pdfView?.readingPosition else { return }
+        let list = tab.bookmarks
+        let target = forward ? list.first { here.comesBefore($0.position) } : list.last { $0.position.comesBefore(here) }
+        guard let target else { NSSound.beep(); return }
+        go(to: target)
+    }
+
     /// Goes back to where the selected tab was before its last jump, or forward again (no key-window
     /// check: the checks call this directly).
     func navigate(back: Bool) {
@@ -1086,6 +1205,10 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
             return isKey && splitPartner != nil
         case #selector(goToPageNumber(_:)):
             return isKey && selectedTab?.pdfView != nil
+        case #selector(addBookmark(_:)), #selector(searchContentsAndBookmarks(_:)):
+            return isKey && selectedTab?.pdfView != nil
+        case #selector(nextBookmark(_:)), #selector(previousBookmark(_:)):
+            return isKey && selectedTab?.pdfView != nil && selectedTab?.bookmarks.isEmpty == false
         case #selector(fitPageInView(_:)):
             item.state = selectedTab?.pdfView?.fitsPage == true ? .on : .off
             return isKey && selectedTab?.pdfView != nil

@@ -124,6 +124,24 @@ there; {goBack} brings you back to where you were.
 - Drag the panel's edge to make it wider or narrower.
 - A PDF without a table of contents says so.
 
+## Bookmarks
+
+{addBookmark} marks the spot at the top of the window. The bookmark is named after the chapter you're reading and the
+printed page, such as "3.1 Transport and Magnetization Currents · p. 16"; pressing it again at the same spot adds
+nothing. Bookmarks are kept by Lookup, never inside the PDF, and they stay with a PDF you rename or move.
+
+- The switch at the top of the panel shows the PDF's bookmarks instead of its contents, in page order, with the one
+  you're at highlighted. Click one to go there ({goBack} brings you back). Press `Return` or double-click to rename
+  it, `Delete` to delete it (Undo puts it back), and `Esc` to go back to the page.
+- Go ▸ Bookmarks lists them too, and {nextBookmark} and {previousBookmark} go from one to the next.
+
+## Searching contents and bookmarks
+
+{searchContents} opens a search bar over the PDF you're in: type part of a chapter's or bookmark's name, such as "mag
+cur" for "Magnetization Currents", and press `Return` to go there. With nothing typed it lists the bookmarks, then the
+whole table of contents with the chapter you're reading picked, so the arrow keys go to the ones around it. A
+sub-section says which chapter it's in. `Esc` closes it; the contents panel doesn't need to be open.
+
 # Pages, back and forward {#pages}
 
 ## The page box

@@ -64,6 +64,21 @@ enum Commands {
         id: "copyAsLaidOut", title: "Copy As Laid Out", settingsTitle: "Copy Text As Laid Out (Line Breaks Kept)",
         action: #selector(ReaderView.copyAsLaidOut(_:)), shortcut: Shortcut("c", [.command, .option]))
 
+    /// Bookmarks: ⌘D marks the spot; Go ▸ Bookmarks lists them, with Next / Previous; ⌘; searches this PDF's
+    /// contents and bookmarks. ⌘; arrives as ";" (see the shortcut encoding notes).
+    static let addBookmark = Command(
+        id: "addBookmark", title: "Add Bookmark", settingsTitle: "Add a Bookmark Here",
+        action: #selector(ReaderWindowController.addBookmark(_:)), shortcut: Shortcut("d", .command))
+    static let nextBookmark = Command(
+        id: "nextBookmark", title: "Next Bookmark",
+        action: #selector(ReaderWindowController.nextBookmark(_:)), shortcut: nil)
+    static let previousBookmark = Command(
+        id: "previousBookmark", title: "Previous Bookmark",
+        action: #selector(ReaderWindowController.previousBookmark(_:)), shortcut: nil)
+    static let searchContents = Command(
+        id: "searchContents", title: "Search Contents and Bookmarks…", settingsTitle: "Search This PDF’s Contents and Bookmarks",
+        action: #selector(ReaderWindowController.searchContentsAndBookmarks(_:)), shortcut: Shortcut(";", .command))
+
     /// The find bar over the page: search the PDF's text.
     static let find = Command(
         id: "find", title: "Find…", settingsTitle: "Find in PDF",
@@ -187,6 +202,7 @@ enum Commands {
         ("File", [open, reopenClosedTab, restoreSession, closeTab, closeWindow]),
         ("Edit", [copyAsLaidOut]),
         ("Go", [goBack, goForward, goToPage]),
+        ("Bookmarks", [addBookmark, nextBookmark, previousBookmark, searchContents]),
         ("Find", [find, findNext, findPrevious, findWithSelection]),
         ("Tabs", [searchTabs, recentTab, recentTabReverse, nextTab, previousTab] + goToTab),
         ("Windows", [searchWindows, openInNewWindow, nameWindow, mergeAllWindows]),

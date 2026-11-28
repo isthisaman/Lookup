@@ -77,6 +77,13 @@ enum MainMenu {
         add(Commands.goForward, to: go)
         go.addItem(.separator())
         add(Commands.goToPage, to: go)
+        add(Commands.searchContents, to: go)
+        go.addItem(.separator())
+        add(Commands.addBookmark, to: go)
+        let bookmarks = submenu("Bookmarks", in: go)   // this PDF's, listed afresh each time it opens
+        bookmarks.delegate = BookmarksMenu.shared
+        add(Commands.nextBookmark, to: go)
+        add(Commands.previousBookmark, to: go)
 
         let window = submenu("Window", in: bar)
         window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
@@ -123,6 +130,30 @@ enum MainMenu {
         item.submenu = menu
         parent.addItem(item)
         return menu
+    }
+}
+
+/// Go ▸ Bookmarks: the bookmarks of the PDF in the half you're in, in page order, listed afresh each time it opens.
+@MainActor
+final class BookmarksMenu: NSObject, NSMenuDelegate {
+    static let shared = BookmarksMenu()
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let reader = NSApp.keyWindow?.windowController as? ReaderWindowController
+            ?? (NSApp.delegate as? AppDelegate)?.readerControllers.first   // (checks' windows are never key)
+        let list = reader?.selectedTab?.bookmarks ?? []
+        guard !list.isEmpty else {
+            let none = NSMenuItem(title: "No Bookmarks", action: nil, keyEquivalent: "")
+            none.isEnabled = false
+            menu.addItem(none)
+            return
+        }
+        for (index, bookmark) in list.enumerated() {
+            let item = NSMenuItem(title: bookmark.name, action: #selector(ReaderWindowController.goToBookmark(_:)), keyEquivalent: "")
+            item.tag = index
+            menu.addItem(item)
+        }
     }
 }
 

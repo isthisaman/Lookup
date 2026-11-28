@@ -5,7 +5,8 @@ import AppKit
 /// Something the search bar can find: an open tab, a recently opened PDF, a PDF in a search folder, or (⌘L) a
 /// reader window.
 struct TabSearchCandidate: Sendable {
-    enum Kind: Sendable { case tab, recent, folder, window }
+    /// ⌘K lists tabs, recent and folder PDFs; ⌘L windows; ⌘; this PDF's bookmarks and contents entries.
+    enum Kind: Sendable { case tab, recent, folder, window, bookmark, chapter }
     let title: String
     /// Matched like a folder (word starts), and shown dimmed after the title unless there's a `detail`, e.g.
     /// "~/Downloads/Books". For a window: the names of its tabs.
@@ -16,6 +17,8 @@ struct TabSearchCandidate: Sendable {
     /// Shown dimmed instead of `folder` (only shown, never matched): a window's tab count and tabs, or a tab's
     /// folder and the window it's in.
     var detail: String? = nil
+    /// Shown dimmed at the row's right end (⌘;: the printed page).
+    var trailing: String? = nil
 
     /// Whether `other` is the same PDF (or window) in a newer list of candidates.
     func isSame(as other: TabSearchCandidate) -> Bool {
@@ -115,6 +118,8 @@ enum TabSearchMatcher {
         case .recent: 1
         case .folder: 2
         case .window: 3
+        case .bookmark: 4   // ⌘;: bookmarks first, then the contents (in book order: `recency` counts down)
+        case .chapter: 5
         }
     }
 }
@@ -271,6 +276,8 @@ final class TabSearchView: NSView, NSTextFieldDelegate, NSTableViewDataSource, N
 
     private var candidates: [TabSearchCandidate] = []
     private(set) var results: [TabSearchResult] = []
+    /// What the list says when there's nothing to search at all (nil: "No matches").
+    private var nothingToSearch: String?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -385,12 +392,23 @@ final class TabSearchView: NSView, NSTextFieldDelegate, NSTableViewDataSource, N
         updateResults(keeping: chosen)
     }
 
-    /// Starts a search over `candidates`, with an empty field.
-    func begin(_ candidates: [TabSearchCandidate]) {
+    /// Starts a search over `candidates`, with an empty field: `selecting` is the candidate highlighted first (else
+    /// the top one), `nothingToSearch` what the list says if there are no candidates at all.
+    func begin(_ candidates: [TabSearchCandidate], selecting: Int? = nil, nothingToSearch: String? = nil) {
         self.candidates = candidates
+        self.nothingToSearch = nothingToSearch
         field.stringValue = ""
         updateResults()
+        if let selecting, let row = results.firstIndex(where: { $0.index == selecting }) {
+            table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+            table.scrollRowToVisible(row)
+        }
     }
+
+    /// The row highlighted now, what's listed and what the empty list says (checks).
+    var highlightedRow: Int { table.selectedRow }
+    var listed: [TabSearchCandidate] { candidates }
+    var emptyText: String { emptyLabel.stringValue }
 
     /// The grey hint in the empty field (and its accessibility label).
     func setPlaceholder(_ text: String) {
@@ -468,6 +486,7 @@ final class TabSearchView: NSView, NSTextFieldDelegate, NSTableViewDataSource, N
         listPanel.isHidden = shownRows == 0
         scrollView.frame = NSRect(x: 0, y: Look.listPadding, width: width, height: max(0, listHeight - 2 * Look.listPadding))
         emptyLabel.isHidden = !results.isEmpty
+        emptyLabel.stringValue = candidates.isEmpty ? (nothingToSearch ?? "No matches") : "No matches"
         let labelHeight = emptyLabel.intrinsicContentSize.height
         emptyLabel.frame = NSRect(x: 20, y: (listHeight - labelHeight) / 2, width: max(0, width - 40), height: labelHeight)
     }
@@ -555,12 +574,15 @@ final class TabSearchView: NSView, NSTextFieldDelegate, NSTableViewDataSource, N
         case .recent: "clock"
         case .folder: "folder"
         case .window: "macwindow"
+        case .bookmark: "bookmark"
+        case .chapter: "list.bullet.indent"
         }
         cell.configure(title: candidate.title, matched: result.titleRanges,
                        detail: candidate.detail ?? (candidate.kind == .recent ? "Recent · \(candidate.folder)" : candidate.folder),
                        symbol: symbol,
-                       // A folder path says the most at its end; a window's list of tabs at its start.
-                       cutsEnd: candidate.kind == .window)
+                       // A folder path says the most at its end; a window's list of tabs (or a chapter's name) at its start.
+                       cutsEnd: candidate.kind == .window || candidate.kind == .chapter,
+                       trailing: candidate.trailing ?? "")
         return cell
     }
 
@@ -619,6 +641,7 @@ private final class TabSearchCellView: NSTableCellView {
     private let icon = NSImageView()
     private let title = NSTextField(labelWithString: "")
     private let detail = NSTextField(labelWithString: "")
+    private let trailing = NSTextField(labelWithString: "")
     private var plainTitle = ""
     private var matched: [NSRange] = []
 
@@ -634,18 +657,22 @@ private final class TabSearchCellView: NSTableCellView {
         detail.font = .systemFont(ofSize: Look.detailFontSize)
         detail.lineBreakMode = .byTruncatingHead      // the end of a folder path says the most (see `configure`)
         detail.maximumNumberOfLines = 1
-        [icon, title, detail].forEach(addSubview)
+        trailing.font = .monospacedDigitSystemFont(ofSize: Look.detailFontSize, weight: .regular)
+        trailing.alignment = .right
+        [icon, title, detail, trailing].forEach(addSubview)
         textField = title
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    func configure(title text: String, matched ranges: [NSRange], detail folder: String, symbol: String, cutsEnd: Bool) {
+    func configure(title text: String, matched ranges: [NSRange], detail folder: String, symbol: String, cutsEnd: Bool,
+                   trailing end: String = "") {
         plainTitle = text
         matched = ranges
         detail.lineBreakMode = cutsEnd ? .byTruncatingTail : .byTruncatingHead
         detail.stringValue = folder
+        trailing.stringValue = end
         icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         setAccessibilityLabel("\(text), \(folder)")
         refresh()
@@ -670,6 +697,7 @@ private final class TabSearchCellView: NSTableCellView {
         }
         title.attributedStringValue = text
         detail.textColor = isSelected ? Theme.text : Theme.dimText
+        trailing.textColor = detail.textColor
         icon.contentTintColor = base
         layoutParts()
     }
@@ -683,7 +711,10 @@ private final class TabSearchCellView: NSTableCellView {
         let iconBox = Look.rowIconSize + 2
         icon.frame = NSRect(x: 18, y: (height - iconBox) / 2, width: iconBox, height: iconBox)
         let titleSize = title.intrinsicContentSize
-        let textX = 18 + iconBox + 10, end = width - 18
+        let trailingWidth = trailing.stringValue.isEmpty ? 0 : ceil(trailing.intrinsicContentSize.width) + 4
+        let trailingHeight = trailing.intrinsicContentSize.height
+        trailing.frame = NSRect(x: width - 18 - trailingWidth, y: (height - trailingHeight) / 2, width: trailingWidth, height: trailingHeight)
+        let textX = 18 + iconBox + 10, end = width - 18 - (trailingWidth > 0 ? trailingWidth + 10 : 0)
         // The title gets what it needs, up to 70% of the row; the folder takes the rest. A label exactly
         // as wide as its text cuts off the end, so give it a little room.
         let titleWidth = min(ceil(titleSize.width) + 4, max(0, (end - textX) * 0.7))
