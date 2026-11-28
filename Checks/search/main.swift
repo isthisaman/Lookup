@@ -257,8 +257,9 @@ final class SearchHarness {
         }
         if let edit = NSApp.mainMenu?.item(withTitle: "Edit")?.submenu {
             let editTitles = edit.items.filter { !$0.isSeparatorItem }.map(\.title)
-            check("Edit menu starts with Undo, Redo, Cut, Copy, Paste, Select All (AppKit adds its own after)",
-                  Array(editTitles.prefix(6)) == ["Undo", "Redo", "Cut", "Copy", "Paste", "Select All"], editTitles.joined(separator: ", "))
+            check("Edit menu starts with Undo, Redo, Cut, Copy, Copy As Laid Out, Paste, Select All (AppKit adds its own after)",
+                  Array(editTitles.prefix(7)) == ["Undo", "Redo", "Cut", "Copy", "Copy As Laid Out", "Paste", "Select All"],
+                  editTitles.joined(separator: ", "))
         }
 
         // An open search mustn't keep a closed tab's PDF alive. Control: a tab closed without searching.
