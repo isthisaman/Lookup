@@ -610,9 +610,8 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         }
         if let root = tab.contents.root { collect(root, chapter: nil) }
         var current: Int?
-        let reading = tab.pdfView?.readingPosition.flatMap { position in
-            tab.contents.root == nil ? nil : tab.contents.index.entry(page: position.page, y: CGFloat(position.y))
-        }
+        let lines = tab.pdfView?.readingLines ?? []   // the entry the contents panel highlights
+        let reading = tab.contents.root == nil || lines.isEmpty ? nil : tab.contents.index.entry(lines: lines)
         for (order, entry) in entries.enumerated() {
             if entry.item === reading { current = candidates.count }
             candidates.append(TabSearchCandidate(
@@ -960,8 +959,8 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
             readerView.flashTitle("Already bookmarked: \(existing.name)")
             return false
         }
-        let bookmark = Bookmark(name: tab.bookmarkName(at: position), position: position)
-        BookmarkStore.shared.add(bookmark, for: tab.document, at: tab.url)
+        let bookmark = Bookmark(name: tab.bookmarkName(at: position, lines: tab.pdfView?.readingLinesBelowTop ?? []), position: position)
+        BookmarkStore.shared.add(bookmark, for: tab.bookmarkKey)
         readerView.flashTitle("Bookmarked: \(bookmark.name)")
         return true
     }
@@ -971,6 +970,10 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         guard isKey, let list = selectedTab?.bookmarks, list.indices.contains(sender.tag) else { return }
         go(to: list[sender.tag])
     }
+
+    /// Where Next / Previous Bookmark last went: the bookmark and where the view landed, in `bookmarkStepTab`.
+    private var lastBookmarkStep: (id: String, landed: ReadingPosition)?
+    private weak var bookmarkStepTab: ReaderTab?
 
     /// Goes to `bookmark` in the half you're in, as a jump ⌘[ can undo.
     func go(to bookmark: Bookmark) {
@@ -989,12 +992,29 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
     }
 
     /// The next bookmark after the spot at the top of the window (or the one before it); a beep at the end.
+    /// Going to a bookmark doesn't always put it at the top (a page shown whole, the right page of a spread, the end
+    /// of the PDF), so while the view is still where the last step left it, the next step counts from that
+    /// bookmark; and one that wouldn't move the view at all is passed over.
     func stepBookmark(forward: Bool) {
-        guard let tab = selectedTab, let here = tab.pdfView?.readingPosition else { return }
+        guard let tab = selectedTab, let view = tab.pdfView, let here = view.readingPosition else { return }
         let list = tab.bookmarks
-        let target = forward ? list.first { here.comesBefore($0.position) } : list.last { $0.position.comesBefore(here) }
-        guard let target else { NSSound.beep(); return }
-        go(to: target)
+        var ahead: [Bookmark]
+        if let last = lastBookmarkStep, bookmarkStepTab === tab, !last.landed.isFar(from: here),
+           let index = list.firstIndex(where: { $0.id == last.id }) {
+            ahead = forward ? Array(list[(index + 1)...]) : list[..<index].reversed()
+        } else {
+            ahead = forward ? list.filter { here.comesBefore($0.position, rotation: view.rotation(ofPage: $0.position.page)) }
+                : list.filter { $0.position.comesBefore(here, rotation: view.rotation(ofPage: $0.position.page)) }.reversed()
+        }
+        for target in ahead {
+            go(to: target)
+            if let landed = view.readingPosition, landed.isFar(from: here) {
+                lastBookmarkStep = (target.id, landed)
+                bookmarkStepTab = tab
+                return
+            }
+        }
+        NSSound.beep()
     }
 
     /// Goes back to where the selected tab was before its last jump, or forward again (no key-window
@@ -1088,6 +1108,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
 
     /// Takes out every tab, for another window to `adopt`, and closes this window.
     func takeAllTabs() -> [ReaderTab] {
+        window?.makeFirstResponder(nil)   // ends a rename in the bookmark list, keeping what's typed
         finishRecentSwitch()
         let taken = tabs
         taken.forEach { $0.unloadView() }
@@ -1205,7 +1226,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
             return isKey && splitPartner != nil
         case #selector(goToPageNumber(_:)):
             return isKey && selectedTab?.pdfView != nil
-        case #selector(addBookmark(_:)), #selector(searchContentsAndBookmarks(_:)):
+        case #selector(addBookmark(_:)), #selector(searchContentsAndBookmarks(_:)), #selector(goToBookmark(_:)):
             return isKey && selectedTab?.pdfView != nil
         case #selector(nextBookmark(_:)), #selector(previousBookmark(_:)):
             return isKey && selectedTab?.pdfView != nil && selectedTab?.bookmarks.isEmpty == false
@@ -1260,6 +1281,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
     func windowDidExitFullScreen(_ notification: Notification) { readerView.relayout() }
 
     func windowWillClose(_ notification: Notification) {
+        window?.makeFirstResponder(nil)   // ends a rename in the bookmark list (or any typing), keeping what's typed
         isClosed = true
         watchSplitGestures(false)
         closeTabSearch(restoreFocus: false)

@@ -4,7 +4,8 @@ import PDFKit
 // Bookmarks: ⌘D marks the spot at the top of the window, named after the contents entry being read there and the
 // printed page. A PDF's bookmarks are listed in the contents panel (Contents | Bookmarks) and in Go ▸ Bookmarks, and
 // ⌘; searches them along with the contents. They're kept in Lookup's own file, never in the PDF, read the first time
-// they're needed. A renamed or moved PDF finds its bookmarks by the permanent ID PDFs carry; copies keep their own.
+// they're needed. A renamed or moved PDF finds its bookmarks by the permanent ID PDFs carry (or, without one, by its
+// file's number on the disk); copies keep their own.
 
 /// A marked spot: where (the page and the point at the window's top-left), its name, and when it was made.
 struct Bookmark: Codable, Equatable, Sendable {
@@ -23,30 +24,65 @@ struct Bookmark: Codable, Equatable, Sendable {
     /// Whether `position` is this same spot (⌘D there again adds nothing).
     func isAt(_ position: ReadingPosition) -> Bool { !self.position.isFar(from: position) }
 
-    /// Page order: by page, then top to bottom.
-    nonisolated static func pageOrder(_ a: Bookmark, _ b: Bookmark) -> Bool {
-        a.position.page != b.position.page ? a.position.page < b.position.page : a.position.y > b.position.y
+    /// Page order: by page, then top to bottom as the page is shown (`rotation`: the page's, when both are on the
+    /// same page).
+    nonisolated static func pageOrder(_ a: Bookmark, _ b: Bookmark, rotation: Int = 0) -> Bool {
+        a.position.page != b.position.page ? a.position.page < b.position.page
+            : a.position.down(rotation: rotation) < b.position.down(rotation: rotation)
     }
 }
 
-/// One PDF's bookmarks as saved: its path, and its permanent ID and page count (to find it after a rename or move).
+/// One PDF's bookmarks as saved: its path, and its permanent ID, page count and file number (to find it after a
+/// rename or move). `fileID` is optional, so older files still load.
 struct BookmarkedFile: Codable, Equatable, Sendable {
     var path: String
     var pdfID: String?
     var pageCount: Int
+    var fileID: String? = nil
     var bookmarks: [Bookmark]
+}
+
+/// What the store needs to find a PDF's bookmarks: its path, permanent ID, page count and file number. It holds no
+/// PDFDocument, so what Undo keeps doesn't keep a closed tab's pages in memory.
+struct BookmarkKey: Sendable {
+    var path: String
+    var pdfID: String?
+    var pageCount: Int
+    var fileID: String?
+
+    @MainActor
+    init(document: PDFDocument, url: URL) {
+        path = url.standardizedFileURL.path
+        pdfID = document.permanentID
+        pageCount = document.pageCount
+        fileID = BookmarkKey.fileID(of: path)
+    }
+
+    /// The file's number on its disk ("volume UUID:inode"): it stays the same when the file is renamed or moved on
+    /// the same disk. Nil if the file can't be read.
+    nonisolated static func fileID(of path: String) -> String? {
+        let url = URL(fileURLWithPath: path)
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
+              let number = (attributes[.systemFileNumber] as? NSNumber)?.uint64Value,
+              let volume = try? url.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString else { return nil }
+        return "\(volume):\(number)"
+    }
 }
 
 /// Which saved entry belongs to a PDF. Pure, so the checks need no files.
 enum BookmarkMatching {
-    /// The entry for the PDF at `path`: the one saved with that path; else (a renamed or moved file) one with the same
-    /// permanent ID and page count whose saved path no longer exists. Copies of a PDF share its ID but each still has
-    /// its own path, so each keeps its own bookmarks; a PDF without an ID is matched by path only.
+    /// The entry for the PDF at `path`: the one saved with that path; else (a renamed or moved file) one whose saved
+    /// path no longer exists and with the same page count: first the same file (its number on the disk, unless the
+    /// PDFs' IDs differ), so copies of a PDF moved together each keep their own; else the same permanent ID (a PDF
+    /// moved to another disk, which makes it a new file there).
     nonisolated static func index(in files: [BookmarkedFile], path: String, pdfID: String?, pageCount: Int,
-                                  exists: (String) -> Bool) -> Int? {
+                                  fileID: String? = nil, exists: (String) -> Bool) -> Int? {
         if let same = files.firstIndex(where: { $0.path == path }) { return same }
-        guard let pdfID else { return nil }
-        return files.firstIndex { $0.pdfID == pdfID && $0.pageCount == pageCount && !exists($0.path) }
+        func moved(_ file: BookmarkedFile) -> Bool { file.pageCount == pageCount && !exists(file.path) }
+        if let fileID, let byFile = files.firstIndex(where: {
+            $0.fileID == fileID && ($0.pdfID == nil || pdfID == nil || $0.pdfID == pdfID) && moved($0) }) { return byFile }
+        if let pdfID, let byID = files.firstIndex(where: { $0.pdfID == pdfID && moved($0) }) { return byID }
+        return nil
     }
 }
 
@@ -90,7 +126,17 @@ final class BookmarkStore {
     private var files: [BookmarkedFile] {
         get {
             if let loaded { return loaded }
-            let read = (try? Data(contentsOf: fileURL)).flatMap { try? JSONDecoder().decode([BookmarkedFile].self, from: $0) } ?? []
+            var read: [BookmarkedFile] = []
+            if let data = try? Data(contentsOf: fileURL) {
+                if let decoded = try? JSONDecoder().decode([BookmarkedFile].self, from: data) {
+                    read = decoded
+                } else {
+                    // Unreadable (damaged, or from a newer Lookup): kept aside, never written over.
+                    let aside = fileURL.deletingLastPathComponent()
+                        .appendingPathComponent("bookmarks-unreadable-\(Int(Date().timeIntervalSince1970)).json")
+                    try? FileManager.default.moveItem(at: fileURL, to: aside)
+                }
+            }
             loaded = read
             return read
         }
@@ -104,44 +150,66 @@ final class BookmarkStore {
     /// Forgets what was read, so the next use reads the file again (checks).
     func reload() { loaded = nil }
 
-    /// The saved entry for this PDF; a renamed or moved one's saved path is brought up to date.
-    private func entry(for document: PDFDocument, at url: URL) -> Int? {
-        let path = url.standardizedFileURL.path
+    /// Whether the file has been read since launch (or `reload`): checks that it isn't read when not needed.
+    var hasRead: Bool { loaded != nil }
+
+    /// The saved entry for this PDF; a renamed or moved one's saved path (and file number) is brought up to date.
+    private func entry(for key: BookmarkKey) -> Int? {
         var all = files
-        guard let index = BookmarkMatching.index(in: all, path: path, pdfID: document.permanentID, pageCount: document.pageCount,
-                                                 exists: { FileManager.default.fileExists(atPath: $0) }) else { return nil }
-        if all[index].path != path {
-            all[index].path = path
+        guard let index = BookmarkMatching.index(in: all, path: key.path, pdfID: key.pdfID, pageCount: key.pageCount,
+                                                 fileID: key.fileID, exists: { FileManager.default.fileExists(atPath: $0) })
+        else { return nil }
+        if all[index].path != key.path || (key.fileID != nil && all[index].fileID != key.fileID) {
+            all[index].path = key.path
+            all[index].fileID = key.fileID ?? all[index].fileID
             files = all
         }
         return index
     }
 
-    /// This PDF's bookmarks, in page order.
-    func bookmarks(for document: PDFDocument, at url: URL) -> [Bookmark] {
-        guard let index = entry(for: document, at: url) else { return [] }
-        return files[index].bookmarks.sorted(by: Bookmark.pageOrder)
+    /// This PDF's bookmarks, as saved (`PDFDocument.inPageOrder` sorts them).
+    func bookmarks(for key: BookmarkKey) -> [Bookmark] {
+        guard let index = entry(for: key) else { return [] }
+        return files[index].bookmarks
     }
 
     /// Adds `bookmark` to this PDF's, unless one is already at that spot. Returns whether it was added.
     @discardableResult
-    func add(_ bookmark: Bookmark, for document: PDFDocument, at url: URL) -> Bool {
+    func add(_ bookmark: Bookmark, for key: BookmarkKey) -> Bool {
         var all = files
-        if let index = entry(for: document, at: url) {
+        if let index = entry(for: key) {
+            all = files   // (the entry may have just been brought up to date)
             guard !all[index].bookmarks.contains(where: { $0.isAt(bookmark.position) }) else { return false }
             all[index].bookmarks.append(bookmark)
         } else {
-            all.append(BookmarkedFile(path: url.standardizedFileURL.path, pdfID: document.permanentID,
-                                      pageCount: document.pageCount, bookmarks: [bookmark]))
+            all.append(BookmarkedFile(path: key.path, pdfID: key.pdfID, pageCount: key.pageCount, fileID: key.fileID,
+                                      bookmarks: [bookmark]))
         }
         files = all
         changed()
         return true
     }
 
-    func rename(_ id: String, to name: String, for document: PDFDocument, at url: URL) {
+    /// Puts a deleted bookmark back (Undo), name and all; one made at the same spot meanwhile gives way to it.
+    /// Returns those that gave way, so Redo can bring them back.
+    @discardableResult
+    func restore(_ bookmark: Bookmark, for key: BookmarkKey) -> [Bookmark] {
+        guard let index = entry(for: key) else {
+            add(bookmark, for: key)
+            return []
+        }
+        var all = files
+        let displaced = all[index].bookmarks.filter { $0.id != bookmark.id && $0.isAt(bookmark.position) }
+        all[index].bookmarks.removeAll { $0.id == bookmark.id || $0.isAt(bookmark.position) }
+        all[index].bookmarks.append(bookmark)
+        files = all
+        changed()
+        return displaced
+    }
+
+    func rename(_ id: String, to name: String, for key: BookmarkKey) {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, let index = entry(for: document, at: url) else { return }
+        guard !name.isEmpty, let index = entry(for: key) else { return }
         var all = files
         guard let at = all[index].bookmarks.firstIndex(where: { $0.id == id }), all[index].bookmarks[at].name != name else { return }
         all[index].bookmarks[at].name = name
@@ -151,8 +219,8 @@ final class BookmarkStore {
 
     /// Deletes a bookmark; returns it (for Undo).
     @discardableResult
-    func delete(_ id: String, for document: PDFDocument, at url: URL) -> Bookmark? {
-        guard let index = entry(for: document, at: url) else { return nil }
+    func delete(_ id: String, for key: BookmarkKey) -> Bookmark? {
+        guard let index = entry(for: key) else { return nil }
         var all = files
         guard let at = all[index].bookmarks.firstIndex(where: { $0.id == id }) else { return nil }
         let removed = all[index].bookmarks.remove(at: at)
@@ -166,14 +234,41 @@ final class BookmarkStore {
     }
 }
 
-extension ReaderTab {
-    /// This tab's bookmarks, in page order.
-    var bookmarks: [Bookmark] { BookmarkStore.shared.bookmarks(for: document, at: url) }
+extension PDFDocument {
+    /// `list` in page order: by page, then top to bottom as each page is shown (turned pages included).
+    func inPageOrder(_ list: [Bookmark]) -> [Bookmark] {
+        list.sorted { Bookmark.pageOrder($0, $1, rotation: page(at: $0.position.page)?.rotation ?? 0) }
+    }
 
-    /// The contents entry being read at `position` and the printed page there: a new bookmark's name.
-    func bookmarkName(at position: ReadingPosition) -> String {
+    /// The bookmark being read (`list` in page order) on a row of pages (`PDFView.readingLines`), as with the contents
+    /// entries: on a later page, the last one on that page at or above the line, if any; else the last one at or
+    /// above the line on the first page.
+    func bookmark(in list: [Bookmark], at lines: [ReadingPosition]) -> Bookmark? {
+        func rotation(_ index: Int) -> Int { page(at: index)?.rotation ?? 0 }
+        guard let first = lines.first else { return nil }
+        for line in lines.dropFirst().reversed() {
+            if let found = list.last(where: { $0.position.page == line.page && !line.comesBefore($0.position, rotation: rotation(line.page)) }) {
+                return found
+            }
+        }
+        return list.last { !first.comesBefore($0.position, rotation: rotation($0.position.page)) }
+    }
+}
+
+extension ReaderTab {
+    var bookmarkKey: BookmarkKey { BookmarkKey(document: document, url: url) }
+
+    /// This tab's bookmarks, in page order.
+    var bookmarks: [Bookmark] { document.inPageOrder(BookmarkStore.shared.bookmarks(for: bookmarkKey)) }
+
+    /// A new bookmark's name: the contents entry being read (at `lines`, `PDFView.readingLinesBelowTop`: the top of
+    /// the window itself lands a hair above a chapter's start after jumping there) and the printed page of
+    /// `position`.
+    func bookmarkName(at position: ReadingPosition, lines: [ReadingPosition]) -> String {
         let page = document.page(at: position.page)
-        let chapter = contents.root == nil ? nil : contents.index.entry(page: position.page, y: CGFloat(position.y))?.displayLabel
+        let entry = contents.root == nil ? nil
+            : lines.isEmpty ? contents.index.entry(page: position.page, y: CGFloat(position.y)) : contents.index.entry(lines: lines)
+        let chapter = entry?.displayLabel
         return BookmarkNaming.name(chapter: chapter, pageLabel: page?.label ?? "\(position.page + 1)")
     }
 }

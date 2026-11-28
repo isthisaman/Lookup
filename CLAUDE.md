@@ -339,28 +339,54 @@ so it fits that. No default shortcuts (commands `layoutSinglePage` … and `cove
 
 **Bookmarks** (Bookmarks.swift; Go menu, the contents panel, ⌘;). ⌘D (`addBookmark` → `addBookmarkHere`, the half
 you're in) marks the spot at the top of the window (`readingPosition`, zoom dropped) with an automatic name, never
-asking: the contents entry there + " · p. " + the printed page (`BookmarkNaming`), or just "p. N". The same spot
-(`isAt`, within 2pt) is never added twice; the title banner says "Bookmarked: …" / "Already bookmarked: …". No ribbon,
-not in ⌘K (the owner's choices).
+asking: the contents entry at the line a little below the top (`PDFView.readingLinesBelowTop`: the panel's reading
+line without its bottom-edge rule at the very end; the top of the window itself lands a hair above a chapter's start
+after jumping there) + " · p. " + the printed page of the spot, the page it opens at (`BookmarkNaming`), or just
+"p. N". The reading line (`readingLines`) is probed a quarter in from each side, giving one position per page it
+crosses: with two pages side by side, the right page's entry counts if it starts on that page at or above the line,
+otherwise the left page's (`ContentsIndex.entry(lines:)`, `PDFDocument.bookmark(in:at:)`); the contents highlight,
+⌘;'s pick, names and the bookmark highlight all use this rule. The same spot (`isAt`, within 2pt) is never added twice; the title banner says
+"Bookmarked: …" / "Already bookmarked: …". No ribbon, not in ⌘K (the owner's choices). Order is page order, then
+top to bottom as the page is *shown* (`ReadingPosition.down(rotation:)`: on a turned page "down" runs along x;
+`PDFDocument.inPageOrder`, `comesBefore(_:rotation:)`).
 - **Saved** in `BookmarkStore.shared`: Application Support/<bundle id>/bookmarks.json (test apps: their own), read on
-  first use (never at launch), written after each change, posts `BookmarkStore.didChange`. Never in the PDF. A PDF's
-  entry (`BookmarkMatching`, pure) is the one with its path; else, when that path no longer exists (renamed or moved),
-  one with the same permanent ID (`PDFDocument.permanentID`, the trailer's first /ID) and page count, whose path is
-  then updated. Copies share the ID but keep their own (path wins); a PDF without an ID goes by path only.
-- **Go menu:** Add Bookmark, Bookmarks (`BookmarksMenu`, filled in `menuNeedsUpdate`, item tag = position in page
-  order → `goToBookmark:`), Next / Previous Bookmark (no default keys; `stepBookmark`, from the spot at the top, by
-  `ReadingPosition.comesBefore`; a beep past the end). Every jump goes through `recordingJump`, so ⌘[ comes back.
+  first use (never at launch; `hasRead` for checks), written after each change, posts `BookmarkStore.didChange`. Never
+  in the PDF. An unreadable file is moved aside (bookmarks-unreadable-<time>.json), never written over. The store
+  takes a `BookmarkKey` (path, permanent ID, page count, file number), not a PDFDocument, so Undo's records don't keep
+  a closed tab's pages. A PDF's entry (`BookmarkMatching`, pure) is the one with its path; else, when that path no
+  longer exists (renamed or moved), one with the same page count and first the same file number ("volume UUID:inode",
+  `BookmarkKey.fileID`, unless the IDs differ: copies moved together each keep their own), else the same permanent ID
+  (`PDFDocument.permanentID`, the trailer's first /ID: a PDF moved to another disk is a new file there); its path and
+  number are then updated. Copies share the ID but keep their own (path wins). A window closing (`windowWillClose`,
+  `takeAllTabs`) or the app quitting first ends any typing (`makeFirstResponder(nil)`), so a rename in progress is
+  saved.
+- **Go menu:** Add Bookmark, Bookmarks (`BookmarksMenu`: the key window's bookmarks only — none behind About,
+  Settings or Help; checks set `reader` —, filled in `menuNeedsUpdate`, item tag = position in page order →
+  `goToBookmark:`, validated like the other tab actions), Next / Previous Bookmark (no default keys; `stepBookmark`,
+  from the spot at the top; going to a bookmark doesn't always put it at the top — a page shown whole, a spread's
+  right page, the PDF's end — so while the view is still where the last step left it (`lastBookmarkStep`), the next
+  step counts from that bookmark, and one that wouldn't move the view is passed over; a beep past the end). Every jump
+  goes through `recordingJump`, so ⌘[ comes back.
 - **Contents panel** (ContentsPanel.swift): a Contents | Bookmarks switch at the top (`sideSwitch`, remembered in
   `Preferences.contentsShowsBookmarks`); the Bookmarks side is a `BookmarkTableView` in page order, name + page, with
-  the last bookmark at or above the reading line highlighted. Click jumps; Return or double-click renames in place
-  (`beginRenaming`: Return saves, Esc or a blank name keeps the old one); ⌫ deletes, ⌘Z (the window's undo manager,
-  selector-based undo) brings it back; Esc gives keys back to the page. Unlike the contents list it takes first
-  responder, so those keys reach it. Empty: "No bookmarks yet. Press ⌘D to mark this spot." (the current shortcut).
+  the last bookmark at or above the reading line highlighted (a clicked one stays highlighted, across reloads, until
+  the reading line reaches another). Only the Bookmarks side reads the store, in `loadState` (after a new window's
+  first draw); changes while the Contents side shows or the panel is closed just mark it stale. Click jumps; Return or
+  double-click renames in place (`beginRenaming`: Return saves, Esc or a blank name keeps the old one; a rename carries
+  on through bookmark changes elsewhere — the list is read again when it ends — unless its bookmark is gone; ended by
+  a click elsewhere, the keys stay there: `finishRenaming(refocus:)`); ⌫ deletes, ⌘Z (the window's undo manager,
+  selector-based undo and redo) brings it back, replacing one made at that spot meanwhile (Redo puts that one back:
+  `DeletedBookmark.displaced`); Esc gives keys back to the page. Tab / ⇧Tab ends a rename like Return (keys stay in
+  the list). A rename ended by a click elsewhere holds reloads until that click is done (`holdsReloads`), so it acts on
+  the rows it was aimed at. Unlike the contents list it takes first responder, so those keys reach it; whenever the list goes away
+  (switching to Contents, emptied, the panel hiding: `isHidden` willSet) and has the keys, they go back to the page
+  (`releaseKeys`), or the window would keep them. Empty: "No bookmarks yet. Press ⌘D to mark this spot." (the
+  current shortcut, updated on `ShortcutStore.didChange`).
 - **⌘; Search Contents and Bookmarks** (`searchContents`, `openContentsSearch`, search mode `.contents`): the ⌘K bar
   over the current PDF's bookmarks (`Kind.bookmark`) and every contents entry (`.chapter`, in book order through
   `recency`; folder/detail = "in <top-level entry>" for anything deeper), matched like ⌘K, the page on the right
-  (`TabSearchCandidate.trailing`). Nothing typed: bookmarks, then the contents; the entry being read is picked first
-  (`begin(selecting:)`). Return jumps (recorded), Esc closes, works with the panel closed; with neither:
+  (`TabSearchCandidate.trailing`). Nothing typed: bookmarks, then the contents; the entry the panel would highlight
+  (at `readingLine`) is picked first (`begin(selecting:)`). Return jumps (recorded), Esc closes, works with the panel closed; with neither:
   "This PDF has no table of contents or bookmarks." (`nothingToSearch`). Folder rescans don't replace this list.
 - Checks: bookmarks-store (window-free: matching, names, order, saving, ⌘; ranking) and the bookmarks test app.
 

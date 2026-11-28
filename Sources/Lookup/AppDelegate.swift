@@ -177,6 +177,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
            !confirmQuit(openTabs: openTabs) {
             return .terminateCancel
         }
+        for reader in readerControllers { reader.window?.makeFirstResponder(nil) }   // ends renames, keeping what's typed
         saveSession()
         return .terminateNow
     }

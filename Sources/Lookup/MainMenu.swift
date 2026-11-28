@@ -138,11 +138,13 @@ enum MainMenu {
 final class BookmarksMenu: NSObject, NSMenuDelegate {
     static let shared = BookmarksMenu()
 
+    /// The reader whose bookmarks are listed: the key window's (none while Settings, Help or About is in front).
+    /// Checks, whose windows are never key, set their own.
+    var reader: () -> ReaderWindowController? = { NSApp.keyWindow?.windowController as? ReaderWindowController }
+
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        let reader = NSApp.keyWindow?.windowController as? ReaderWindowController
-            ?? (NSApp.delegate as? AppDelegate)?.readerControllers.first   // (checks' windows are never key)
-        let list = reader?.selectedTab?.bookmarks ?? []
+        let list = reader()?.selectedTab?.bookmarks ?? []
         guard !list.isEmpty else {
             let none = NSMenuItem(title: "No Bookmarks", action: nil, keyEquivalent: "")
             none.isEnabled = false

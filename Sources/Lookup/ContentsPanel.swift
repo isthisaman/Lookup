@@ -71,13 +71,28 @@ struct ContentsIndex {
 
     /// The entry being read at `y` on `page`: the last one that starts at or above that point.
     func entry(page: Int, y: CGFloat) -> PDFOutline? {
+        lastIndex(page: page, y: y).map { entries[$0].item }
+    }
+
+    /// The entry being read on a row of pages (`PDFView.readingLines`: the line on each page it crosses, in page
+    /// order): on a later page, the last entry starting on that page at or above the line, if there is one; else the
+    /// entry being read on the first page. (The first page's entries below the line don't count: they come later.)
+    func entry(lines: [ReadingPosition]) -> PDFOutline? {
+        guard let first = lines.first else { return nil }
+        for line in lines.dropFirst().reversed() {
+            if let index = lastIndex(page: line.page, y: CGFloat(line.y)), entries[index].page == line.page { return entries[index].item }
+        }
+        return entry(page: first.page, y: CGFloat(first.y))
+    }
+
+    private func lastIndex(page: Int, y: CGFloat) -> Int? {
         var low = 0, high = entries.count
         while low < high {
             let mid = (low + high) / 2
             let entry = entries[mid]
             if entry.page < page || (entry.page == page && entry.y >= y) { low = mid + 1 } else { high = mid }
         }
-        return low > 0 ? entries[low - 1].item : nil
+        return low > 0 ? low - 1 : nil
     }
 }
 
@@ -128,6 +143,14 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
     private var lastPositionBookmark: String?
     /// The bookmark being renamed (its row's title is a text field for now).
     private var renaming: (id: String, cell: ContentsCellView)?
+    /// The list must be read again before it's shown: the tab changed, or bookmarks changed while the Contents side
+    /// showed or the panel was closed (only the Bookmarks side reads the file).
+    private var bookmarksStale = true
+    /// Bookmarks changed during a rename: the list is read again once it ends.
+    private var reloadAfterRename = false
+    /// A rename just ended because a click took the keys: reloads wait until that click is done, so it acts on the
+    /// rows it was aimed at (`releaseHeldReloads`).
+    private var holdsReloads = false
     static let headerHeight: CGFloat = 36
 
     private var state: ContentsState?
@@ -239,6 +262,7 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
                            name: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil)
         center.addObserver(self, selector: #selector(bookmarksChanged), name: BookmarkStore.didChange, object: nil)
         center.addObserver(self, selector: #selector(settingsChanged), name: Preferences.didChange, object: nil)
+        center.addObserver(self, selector: #selector(shortcutsChanged), name: ShortcutStore.didChange, object: nil)
         sideSwitch.selectedSegment = Preferences.contentsShowsBookmarks ? 1 : 0
         updateVisibility()
     }
@@ -247,6 +271,12 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
     required init?(coder: NSCoder) { fatalError("not used") }
 
     override var isFlipped: Bool { true }
+
+    /// Closing (hidden at once, or at the end of the slide): if the bookmark list has the keys, they go back to the
+    /// page first. Once hidden, AppKit would give them to the window, and the page would ignore keys until clicked.
+    override var isHidden: Bool {
+        willSet { if newValue, !isHidden { releaseKeys() } }
+    }
 
     override func resizeSubviews(withOldSize oldSize: NSSize) {
         layoutParts()
@@ -283,8 +313,15 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
 
     @objc private func settingsChanged() {
         sideSwitch.selectedSegment = showsBookmarks ? 1 : 0
+        if showsBookmarks {
+            if bookmarksStale, isTracking, isLoaded { reloadBookmarks() } else { updateCurrentBookmark() }
+        }
         updateVisibility()
         updateBookmarkEmptyText()
+    }
+
+    @objc private func shortcutsChanged() {
+        updateBookmarkEmptyText()   // it names ⌘D's current shortcut
     }
 
     /// Shows the side chosen: the contents (or its "No table of contents") or the bookmarks (or how to make one).
@@ -292,45 +329,82 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
         let hasContents = state?.root != nil
         scrollView.isHidden = showsBookmarks || !isLoaded || !hasContents
         emptyLabel.isHidden = showsBookmarks || !isLoaded || state == nil || hasContents
-        bookmarkScroll.isHidden = !showsBookmarks || state == nil || bookmarks.isEmpty
-        bookmarkEmpty.isHidden = !showsBookmarks || state == nil || !bookmarks.isEmpty
+        let listsBookmarks = showsBookmarks && isLoaded && state != nil && !bookmarksStale
+        let listHidden = !listsBookmarks || bookmarks.isEmpty
+        if listHidden { releaseKeys() }
+        bookmarkScroll.isHidden = listHidden
+        bookmarkEmpty.isHidden = !listsBookmarks || !bookmarks.isEmpty
     }
 
     private func updateBookmarkEmptyText() {
         let key = ShortcutStore.shared.shortcut(for: Commands.addBookmark)?.displayString
-        bookmarkEmpty.stringValue = "No bookmarks yet. " + (key.map { "Press \($0) to mark this spot." } ?? "Choose Go ▸ Add Bookmark to mark this spot.")
+        let text = "No bookmarks yet. " + (key.map { "Press \($0) to mark this spot." } ?? "Choose Go ▸ Add Bookmark to mark this spot.")
+        guard bookmarkEmpty.stringValue != text else { return }
+        bookmarkEmpty.stringValue = text
         layoutParts()
     }
 
     // MARK: Bookmarks
 
-    @objc private func bookmarksChanged() {
-        reloadBookmarks()
+    /// What the store needs to find this tab's bookmarks.
+    private var bookmarkKey: BookmarkKey? {
+        state.flatMap { state in state.url.map { BookmarkKey(document: state.document, url: $0) } }
     }
 
-    /// Lists the tab's bookmarks afresh (they changed, or another tab shows).
+    @objc private func bookmarksChanged() {
+        if holdsReloads { reloadAfterRename = true; return }
+        if showsBookmarks, isTracking, isLoaded { reloadBookmarks() } else { bookmarksStale = true }
+    }
+
+    @objc private func releaseHeldReloads() {
+        holdsReloads = false
+        guard reloadAfterRename else { return }
+        reloadAfterRename = false
+        bookmarksChanged()
+    }
+
+    /// Reads the tab's bookmarks afresh. A rename in progress carries on (the list is read again when it ends),
+    /// unless its bookmark is gone.
     private func reloadBookmarks() {
-        if let renaming { finishRenaming(renaming, save: false) }
-        bookmarks = state.flatMap { state in state.url.map { BookmarkStore.shared.bookmarks(for: state.document, at: $0) } } ?? []
+        guard let state else { return }
+        let fresh = bookmarkKey.map { state.document.inPageOrder(BookmarkStore.shared.bookmarks(for: $0)) } ?? []
+        if let renaming {
+            if fresh.contains(where: { $0.id == renaming.id }) { reloadAfterRename = true; return }
+            finishRenaming(renaming, save: false, refocus: renaming.cell.textField?.currentEditor() != nil)   // it's gone
+        }
+        reloadAfterRename = false
+        bookmarksStale = false
+        bookmarks = fresh
         bookmarkTable.reloadData()
-        if let current = currentBookmark, !bookmarks.contains(where: { $0.id == current }) { currentBookmark = nil }
-        lastPositionBookmark = nil
+        if let current = currentBookmark, !bookmarks.contains(where: { $0.id == current }) {
+            currentBookmark = nil
+            lastPositionBookmark = nil   // so the one at the reading line is highlighted again
+        }
+        if let last = lastPositionBookmark, !bookmarks.contains(where: { $0.id == last }) { lastPositionBookmark = nil }
         updateBookmarkEmptyText()
         updateVisibility()
         updateCurrentBookmark()
     }
 
-    /// Highlights the last bookmark at or above the reading position (or keeps the one just clicked until the
-    /// reading position reaches another).
+    /// The last bookmark at or above the line being read (as the page is shown, turned or not; on a row of pages,
+    /// as with the contents entries).
+    private func bookmarkAtReadingLine() -> String? {
+        guard let lines = pdfView?.readingLines, let document = state?.document else { return nil }
+        return document.bookmark(in: bookmarks, at: lines)?.id
+    }
+
+    /// Highlights the last bookmark at or above the reading line, or keeps the one just clicked until the reading
+    /// line reaches another. Left alone during a rename.
     private func updateCurrentBookmark() {
-        guard !bookmarks.isEmpty, let position = readingPosition() else {
+        guard renaming == nil, showsBookmarks, !bookmarksStale else { return }
+        guard !bookmarks.isEmpty, pdfView != nil else {
             if bookmarks.isEmpty { bookmarkTable.deselectAll(nil) }
             return
         }
-        let here = bookmarks.last { $0.position.page < position.page || ($0.position.page == position.page && CGFloat($0.position.y) >= position.y - 2) }
-        if here?.id != lastPositionBookmark {
-            lastPositionBookmark = here?.id
-            currentBookmark = here?.id
+        let here = bookmarkAtReadingLine()
+        if here != lastPositionBookmark {
+            lastPositionBookmark = here
+            currentBookmark = here
         }
         highlightBookmark()
     }
@@ -346,10 +420,7 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
         guard bookmarks.indices.contains(row), let reader = pdfView as? ReaderView else { return }
         let bookmark = bookmarks[row]
         reader.recordingJump { reader.go(to: bookmark.position, applyingScale: false) }   // ⌘[ comes back
-        if let position = readingPosition() {
-            lastPositionBookmark = bookmarks.last { $0.position.page < position.page
-                || ($0.position.page == position.page && CGFloat($0.position.y) >= position.y - 2) }?.id
-        }
+        lastPositionBookmark = bookmarkAtReadingLine()
         currentBookmark = bookmark.id
         highlightBookmark()
     }
@@ -369,11 +440,11 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         guard let renaming, control === renaming.cell.textField else { return false }
         if selector == #selector(NSResponder.cancelOperation(_:)) {
-            finishRenaming(renaming, save: false)
+            finishRenaming(renaming, save: false, refocus: true)
             return true
         }
         if selector == #selector(NSResponder.insertNewline(_:)) {
-            finishRenaming(renaming, save: true)
+            finishRenaming(renaming, save: true, refocus: true)
             return true
         }
         return false
@@ -381,38 +452,70 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
 
     func controlTextDidEndEditing(_ notification: Notification) {
         guard let renaming, (notification.object as? NSTextField) === renaming.cell.textField else { return }
-        finishRenaming(renaming, save: true)   // clicking elsewhere keeps what's typed
+        // Tab / ⇧Tab: ended from the keyboard, so the keys stay in the list (nothing else would take them). Otherwise
+        // a click elsewhere took them: what's typed is kept, and the keys go there.
+        let movement = (notification.userInfo?["NSTextMovement"] as? Int).flatMap(NSTextMovement.init(rawValue:))
+        finishRenaming(renaming, save: true, refocus: movement == .tab || movement == .backtab)
     }
 
-    private func finishRenaming(_ editing: (id: String, cell: ContentsCellView), save: Bool) {
+    /// Ends a rename. With `refocus` (Return, Esc), the keys go back to the list; without it, something else is
+    /// taking them (a click on the page, a tab switch, the list going away) and they go there. (While the keys are
+    /// moving, AppKit still names the field as first responder, so this can't be read from the window.)
+    private func finishRenaming(_ editing: (id: String, cell: ContentsCellView), save: Bool, refocus: Bool) {
         renaming = nil
+        if !refocus, !holdsReloads {
+            holdsReloads = true   // let the click that took the keys finish on the rows it was aimed at
+            perform(#selector(releaseHeldReloads), with: nil, afterDelay: 0)
+        }
         let typed = editing.cell.endEditing()
-        if save, let state, let url = state.url {
-            BookmarkStore.shared.rename(editing.id, to: typed, for: state.document, at: url)
+        if save, let key = bookmarkKey {
+            BookmarkStore.shared.rename(editing.id, to: typed, for: key)
         }
         if let name = bookmarks.first(where: { $0.id == editing.id })?.name, !save || typed.trimmingCharacters(in: .whitespaces).isEmpty {
             editing.cell.configure(title: name, pageLabel: editing.cell.pageLabel)
         }
-        window?.makeFirstResponder(bookmarkTable)
+        if refocus { window?.makeFirstResponder(bookmarkTable) }
+        if !holdsReloads, reloadAfterRename { reloadBookmarks() }
     }
 
     /// ⌫: deletes the bookmark (⌘Z puts it back).
     func deleteBookmark(_ row: Int) {
-        guard bookmarks.indices.contains(row), let state, let url = state.url,
-              let removed = BookmarkStore.shared.delete(bookmarks[row].id, for: state.document, at: url) else { return }
-        let undo = window?.undoManager
-        undo?.registerUndo(withTarget: self, selector: #selector(restoreBookmark(_:)),
-                           object: DeletedBookmark(bookmark: removed, document: state.document, url: url))
-        undo?.setActionName("Delete Bookmark")
+        guard bookmarks.indices.contains(row), let key = bookmarkKey,
+              let removed = BookmarkStore.shared.delete(bookmarks[row].id, for: key) else { return }
+        registerUndo(#selector(restoreBookmark(_:)), DeletedBookmark(bookmark: removed, key: key))
     }
 
+    /// Undo of a delete: puts the bookmark back, name and all, even if its spot was marked again meanwhile.
     @objc private func restoreBookmark(_ deleted: DeletedBookmark) {
-        BookmarkStore.shared.add(deleted.bookmark, for: deleted.document, at: deleted.url)
+        deleted.displaced = BookmarkStore.shared.restore(deleted.bookmark, for: deleted.key)
+        registerUndo(#selector(deleteRestoredBookmark(_:)), deleted)
+    }
+
+    /// Redo of a delete: deletes it again, and puts back any bookmark that gave way to it.
+    @objc private func deleteRestoredBookmark(_ deleted: DeletedBookmark) {
+        BookmarkStore.shared.delete(deleted.bookmark.id, for: deleted.key)
+        for bookmark in deleted.displaced { BookmarkStore.shared.add(bookmark, for: deleted.key) }
+        deleted.displaced = []
+        registerUndo(#selector(restoreBookmark(_:)), deleted)
+    }
+
+    private func registerUndo(_ selector: Selector, _ deleted: DeletedBookmark) {
+        guard let undo = window?.undoManager else { return }
+        undo.registerUndo(withTarget: self, selector: selector, object: deleted)
+        undo.setActionName("Delete Bookmark")
     }
 
     /// Esc in the list: keys go back to the page.
     private func giveKeysToPage() {
         if let pdfView { window?.makeFirstResponder(pdfView) }
+    }
+
+    /// The bookmark list is going away (hidden, or the panel closing): if it has the keys, or a rename's field does,
+    /// they go back to the page (a rename keeps what's typed). Otherwise the window itself would get them, and the
+    /// page would ignore keys until clicked.
+    private func releaseKeys() {
+        guard let responder = window?.firstResponder as? NSView, responder.isDescendant(of: bookmarkScroll) else { return }
+        giveKeysToPage()
     }
 
     // MARK: NSTableViewDataSource / Delegate (bookmarks)
@@ -445,15 +548,19 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
         track(pdfView)
         guard state !== self.state else {
             updateCurrentItem(scrollToIt: true)
-            updateCurrentBookmark()
+            if showsBookmarks, bookmarksStale, isLoaded { reloadBookmarks() } else { updateCurrentBookmark() }
             return
         }
+        if let renaming { finishRenaming(renaming, save: true, refocus: false) }   // into the tab it belongs to
         saveState()
         self.state = state
         currentItem = nil
         lastPositionItem = nil
         currentBookmark = nil
-        reloadBookmarks()
+        lastPositionBookmark = nil
+        bookmarks = []
+        bookmarkTable.reloadData()
+        bookmarksStale = true
         NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(loadState), object: nil)
         if window?.isVisible == true {
             loadState()
@@ -472,6 +579,7 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
         outlineView.reloadData()
         restoreState()
         isLoaded = true
+        if showsBookmarks { reloadBookmarks() }   // the bookmarks file is read only for the Bookmarks side
         updateVisibility()
         updateCurrentItem(scrollToIt: true)
     }
@@ -479,6 +587,7 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
     /// Stops following the page while the panel is closed. What it shows stays as it is.
     func stopTracking() {
         guard isTracking else { return }
+        releaseKeys()   // the panel is closing
         saveState()
         track(nil)
     }
@@ -539,32 +648,11 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
         updateCurrentBookmark()
     }
 
-    /// Where the reader is: a point a little below the top edge of the page view. At the very end of
-    /// the PDF it's the bottom edge instead, since the last pages can't scroll up to the top.
-    private func readingPosition() -> (page: Int, y: CGFloat)? {
-        guard let pdfView, let document = pdfView.document, pdfView.bounds.height > 0 else { return nil }
-        let bounds = pdfView.bounds
-        let probeY: CGFloat
-        if isScrolledToEnd(pdfView) {
-            probeY = pdfView.isFlipped ? bounds.maxY - 1 : bounds.minY + 1
-        } else {
-            let drop = min(bounds.height * 0.15, 120)
-            probeY = pdfView.isFlipped ? bounds.minY + drop : bounds.maxY - drop
-        }
-        let probe = NSPoint(x: bounds.midX, y: probeY)
-        guard let page = pdfView.page(for: probe, nearest: true) else { return nil }
-        let index = document.index(for: page)
-        guard index != NSNotFound else { return nil }
-        return (index, pdfView.convert(probe, to: page).y)
-    }
-
-    /// True when the PDF is taller than its view and scrolled all the way down.
-    private func isScrolledToEnd(_ pdfView: PDFView) -> Bool {
-        guard let scrollView = pdfView.documentView?.enclosingScrollView, let document = scrollView.documentView else { return false }
-        let visible = scrollView.documentVisibleRect
-        let content = document.bounds
-        guard content.height > visible.height + 1 else { return false }
-        return document.isFlipped ? visible.maxY >= content.maxY - 1 : visible.minY <= content.minY + 1
+    /// The contents entry being read (`PDFView.readingLines`: a little below the top edge of the page view, or the
+    /// bottom edge at the very end of the PDF; with two pages side by side, the right one's entry if it starts there).
+    private func entryBeingRead() -> PDFOutline? {
+        guard let state, let lines = pdfView?.readingLines, !lines.isEmpty else { return nil }
+        return state.index.entry(lines: lines)
     }
 
     private func updateCurrentItem(scrollToIt: Bool) {
@@ -578,8 +666,8 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
             }
             return
         }
-        guard let position = readingPosition() else { return }
-        let item = state.index.entry(page: position.page, y: position.y)
+        guard pdfView?.readingLines.isEmpty == false else { return }
+        let item = entryBeingRead()
         guard item !== lastPositionItem else { return }
         lastPositionItem = item
         currentItem = item
@@ -625,9 +713,7 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
         if let reader = pdfView as? ReaderView { reader.recordingJump(jump) } else { jump() }
         // Keep the clicked entry highlighted (it may share a page with others, or sit too near the end
         // to scroll to the top) until scrolling reaches a different entry.
-        if let position = readingPosition() {
-            lastPositionItem = state?.index.entry(page: position.page, y: position.y)
-        }
+        if !pdfView.readingLines.isEmpty { lastPositionItem = entryBeingRead() }
         currentItem = item
         highlight(scrollToIt: false)
     }
@@ -715,16 +801,17 @@ final class BookmarkTableView: NSTableView {
     }
 }
 
-/// What Undo needs to put a deleted bookmark back.
+/// What Undo needs to put a deleted bookmark back: the bookmark and how to find its PDF's entry, not the PDFDocument
+/// (the undo list would keep a closed tab's pages in memory).
 final class DeletedBookmark: NSObject {
     let bookmark: Bookmark
-    let document: PDFDocument
-    let url: URL
+    let key: BookmarkKey
+    /// Bookmarks made at the same spot that gave way when Undo put this one back (Redo brings them back).
+    var displaced: [Bookmark] = []
 
-    init(bookmark: Bookmark, document: PDFDocument, url: URL) {
+    init(bookmark: Bookmark, key: BookmarkKey) {
         self.bookmark = bookmark
-        self.document = document
-        self.url = url
+        self.key = key
     }
 }
 

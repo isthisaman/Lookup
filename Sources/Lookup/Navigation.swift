@@ -20,10 +20,21 @@ struct ReadingPosition: Codable, Equatable, Sendable {
     var layout: String? = nil
     var coverAlone: Bool? = nil
 
-    /// Whether this is earlier in the PDF than `other` (an earlier page, or higher up the same one by more than a
-    /// couple of points).
-    func comesBefore(_ other: ReadingPosition) -> Bool {
-        page != other.page ? page < other.page : y > other.y + 2
+    /// How far down its page this point is as the page is shown (bigger is lower). Page space is turned by the
+    /// page's rotation: on a page turned a quarter, "down" runs along x.
+    func down(rotation: Int) -> Double {
+        switch (rotation % 360 + 360) % 360 {
+        case 90: x
+        case 180: y
+        case 270: -x
+        default: -y
+        }
+    }
+
+    /// Whether this is earlier in the PDF than `other`: an earlier page, or higher up the same one (as shown, on a
+    /// page with that `rotation`) by more than a couple of points.
+    func comesBefore(_ other: ReadingPosition, rotation: Int = 0) -> Bool {
+        page != other.page ? page < other.page : down(rotation: rotation) < other.down(rotation: rotation) - 2
     }
 
     /// Whether `other` is somewhere else (a different page, or moved by more than a couple of points).
@@ -33,6 +44,51 @@ struct ReadingPosition: Codable, Equatable, Sendable {
 }
 
 extension PDFView {
+    /// The line being read: a little below the top edge of the view (15%, at most 120pt), or the bottom edge once
+    /// scrolled to the very end, since the last pages can't scroll up to the top. One position per page the line
+    /// crosses, in page order: two when pages sit side by side (`ContentsIndex.entry(lines:)` and
+    /// `PDFDocument.bookmark(in:at:)` pick from them). The contents panel highlights the entry there and ⌘; picks it.
+    var readingLines: [ReadingPosition] { lines(followingEnd: true) }
+
+    /// The same line a little below the top, even at the very end: a new bookmark is named after the entry there, as
+    /// it marks the top of the window (the bottom edge can be a screen further on, even another page).
+    var readingLinesBelowTop: [ReadingPosition] { lines(followingEnd: false) }
+
+    private func lines(followingEnd: Bool) -> [ReadingPosition] {
+        guard let document, bounds.height > 0 else { return [] }
+        let probeY: CGFloat
+        if followingEnd, isScrolledToEnd {
+            probeY = isFlipped ? bounds.maxY - 1 : bounds.minY + 1
+        } else {
+            let drop = min(bounds.height * 0.15, 120)
+            probeY = isFlipped ? bounds.minY + drop : bounds.maxY - drop
+        }
+        // A quarter in from each side: with two pages side by side, one on each (the view's middle is the gap
+        // between them); with one page, both on it.
+        var found: [ReadingPosition] = []
+        for probeX in [bounds.minX + bounds.width / 4, bounds.maxX - bounds.width / 4] {
+            let probe = NSPoint(x: probeX, y: probeY)
+            guard let page = page(for: probe, nearest: true) else { continue }
+            let index = document.index(for: page)
+            guard index != NSNotFound, !found.contains(where: { $0.page == index }) else { continue }
+            let point = convert(probe, to: page)
+            found.append(ReadingPosition(page: index, x: Double(point.x), y: Double(point.y), scale: nil))
+        }
+        return found.sorted { $0.page < $1.page }
+    }
+
+    /// True when the PDF is taller than its view and scrolled all the way down.
+    var isScrolledToEnd: Bool {
+        guard let scrollView = documentView?.enclosingScrollView, let document = scrollView.documentView else { return false }
+        let visible = scrollView.documentVisibleRect
+        let content = document.bounds
+        guard content.height > visible.height + 1 else { return false }
+        return document.isFlipped ? visible.maxY >= content.maxY - 1 : visible.minY <= content.minY + 1
+    }
+
+    /// The rotation of page `index` (0 if there's no such page).
+    func rotation(ofPage index: Int) -> Int { document?.page(at: index)?.rotation ?? 0 }
+
     /// Where the reader is now (the top-left of the view), with the zoom if it isn't "fit width".
     var readingPosition: ReadingPosition? {
         guard let destination = currentDestination, let document else { return nil }
