@@ -61,7 +61,7 @@ checks when adding features. Each `Checks/<name>/main.swift` is compiled with
 `Sources/Lookup/*.swift` **minus `main.swift`** (it must define `launchStart`). Window-free ones (shortcuts,
 contents-index, search-matcher, search-titles, find-matcher, navigation, split-layout, page-numbers, folder-scan,
 help-content, link-layout, page-colors, copy-text, bookmarks-store) just run. Test apps (animation, bookmarks, contents, find, fitpage, help, history, library,
-linkpreview, memory, pagebox, pagecolors, pagelayout, copytext, peek, search, split, tabs, windows) get their
+linkclick, linkpreview, memory, pagebox, pagecolors, pagelayout, copytext, peek, search, split, tabs, windows) get their
 own bundle id `local.lookup.test.<id>` (`build/Lookup.app` shares UserDefaults with the owner's real app) and report
 `PASS` / `FAIL` / `SKIP` lines and a `RESULT` line. Test PDFs come from `Checks/tools` (made on first run). macOS
 doesn't hand a test app its files in the order given to `open`, and not reliably sorted by name either (it has grouped
@@ -239,13 +239,18 @@ the view's top-left (`currentDestination`) and the zoom (nil = fit width); it's 
 unloaded position as one.
 - **Back / forward (⌘[ / ⌘], Go menu):** each `ReaderTab` owns a `NavigationHistory` (browser-like back/forward
   lists, capped at 50), so it survives unloading. Only *jumps* are recorded: a click on a link to a place in the PDF
-  (`ReaderView.mouseDown`/`mouseUp` remember the position when the click is on a link with a destination or a GoTo
-  action, and report a jump once the page has moved, so it doesn't matter how PDFKit follows the link) and a table of
-  contents click (`ReaderView.recordingJump`). Find, restoring a tab and scrolling aren't. PDFKit's own
-  `goBack`/`canGoBack` history is not used: it records every `go(to:)` (find, restore, contents) and dies with the
-  view. Going back keeps the zoom. The actions are named `goBackInPDF:`/`goForwardInPDF:` because `PDFView` itself
-  implements `goBack:` and would catch the menu action first. Synthetic clicks don't follow links in a window that
-  isn't key, so only the focus run clicks a real link.
+  and a table of contents click (`ReaderView.recordingJump`). Find, restoring a tab and scrolling aren't.
+  - **Link clicks:** PDFKit handles the press in its own loop (`trackMouse:forAnnotation:`, which takes the release
+    from the queue) and follows the link with `goToDestination:` *after* the click is over: ~1 ms later in checks,
+    ~30 ms later once in the owner's Lookup. Waiting one turn after mouseUp missed that, so ⌘[ had nowhere to go.
+    `ReaderView.mouseDown` now notes a `LinkClick` (where the reader was, the link's page) and `pageScrolled` reports
+    the jump on the first move away that shows that page, within `linkFollowWait` (1 s). A drag from the link (4pt)
+    drops it. Checks: `linkclick` (quiet: PDFKit's move held back 50 / 300 ms; focus: real clicks).
+  PDFKit's own `goBack`/`canGoBack` history is not used: it records every `go(to:)` (find, restore, contents) and
+  dies with the view. Going back keeps the zoom. The actions are named `goBackInPDF:`/`goForwardInPDF:` because
+  `PDFView` itself implements `goBack:` and would catch the menu action first. Posted clicks don't reach a quiet
+  window, and don't follow links in a window that isn't key, so only focus runs post real clicks; quiet checks hand
+  the press to the view, after queueing the release for PDFKit's loop (otherwise it waits forever).
 - **Reopen closed tab (⇧⌘T):** `RecentlyClosed` (app-wide, last 20, not saved across launches) gets a `.tab` from
   `closeTab(at:)` and Close Other Tabs, and a `.window` (all its tabs, the selected one, the frame) from
   `windowWillClose` when 2+ tabs were open. Reopening opens at the saved position (`addTab(…position:)`).

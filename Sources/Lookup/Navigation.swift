@@ -77,6 +77,16 @@ extension PDFView {
         return found.sorted { $0.page < $1.page }
     }
 
+    /// The pages from the view's top edge to its bottom edge. (`visiblePages` is briefly empty after a long jump,
+    /// and its change notice comes before it's right again.)
+    var pagesInView: ClosedRange<Int>? {
+        guard let document, document.pageCount > 0 else { return nil }
+        let edges = [NSPoint(x: bounds.midX, y: bounds.minY + 1), NSPoint(x: bounds.midX, y: bounds.maxY - 1)]
+            .compactMap { page(for: $0, nearest: true) }.map { document.index(for: $0) }
+        guard let first = edges.min(), let last = edges.max() else { return nil }
+        return first...last
+    }
+
     /// True when the PDF is taller than its view and scrolled all the way down.
     var isScrolledToEnd: Bool {
         guard let scrollView = documentView?.enclosingScrollView, let document = scrollView.documentView else { return false }

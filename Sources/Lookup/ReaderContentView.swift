@@ -983,6 +983,7 @@ final class ReaderView: PDFView {
         lastClipSize = size
         lastScale = scale
         guard let last, abs(origin.x - last.x) >= 1 || abs(origin.y - last.y) >= 1 else { return }
+        reportLinkJumpIfMoved()   // PDFKit following a clicked link, after the click
         endLinkPreview()   // the link moved out from under the pointer
         refreshPageBox()   // keep the number right either way
         if now >= refitUntil { showPageBox(linger: Self.pageBoxLinger) }
@@ -1194,8 +1195,17 @@ final class ReaderView: PDFView {
         guard fitsPage, !settingFitScale, let fitScale, abs(scaleFactor - fitScale) > 0.0001 else { return }
         fitsPage = false
     }
-    /// Where the reader was when a link to somewhere in this PDF was clicked, until the page moves.
-    private var linkClickedFrom: ReadingPosition?
+    /// A click on a link to somewhere in this PDF, until PDFKit follows it: where the reader was, the page the link
+    /// goes to, where the button went down, and until when a move of the page counts as following it.
+    private struct LinkClick {
+        let from: ReadingPosition
+        let target: Int
+        let downAt: NSPoint
+        let until: CFTimeInterval
+    }
+    private var linkClick: LinkClick?
+    /// How long after a click on a link PDFKit may take to follow it.
+    static let linkFollowWait: CFTimeInterval = 1
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -1215,31 +1225,47 @@ final class ReaderView: PDFView {
         if let from, let now = readingPosition, now.isFar(from: from) { onJump?(from) }
     }
 
-    // A click on a link: PDFKit follows it itself, during or right after the click. Rather than depend
-    // on how, remember where the reader was and report a jump once the page has moved.
+    // A click on a link: PDFKit follows it itself, after the click is over, on a later turn: about 1 ms later in the
+    // checks, but ~30 ms later in the owner's Lookup, past the one turn this used to wait, so the jump went
+    // unrecorded and ⌘[ had nowhere to go. So: remember where the reader was, and report a jump when the page moves
+    // (`pageScrolled` checks each move) to where the link goes, within `linkFollowWait`.
     override func mouseDown(with event: NSEvent) {
         endLinkPreview()
-        linkClickedFrom = isLinkInsidePDF(at: event) ? readingPosition : nil
+        linkClick = nil
+        if let link = internalLink(at: convert(event.locationInWindow, from: nil)), let from = readingPosition,
+           let document, let target = link.destination.page {
+            linkClick = LinkClick(from: from, target: document.index(for: target), downAt: event.locationInWindow,
+                                  until: CACurrentMediaTime() + Self.linkFollowWait)
+        }
         super.mouseDown(with: event)
         reportLinkJumpIfMoved()
     }
 
-    override func mouseUp(with event: NSEvent) {
-        super.mouseUp(with: event)
-        reportLinkJumpIfMoved()
-        guard linkClickedFrom != nil else { return }
-        DispatchQueue.main.async { [weak self] in
-            MainActor.assumeIsolated {
-                self?.reportLinkJumpIfMoved()
-                self?.linkClickedFrom = nil   // the link went nowhere (or the click was a drag)
-            }
-        }
+    override func mouseDragged(with event: NSEvent) {
+        dropLinkClickIfDragged(event)
+        super.mouseDragged(with: event)
     }
 
-    private func reportLinkJumpIfMoved() {
-        guard let from = linkClickedFrom, let now = readingPosition, now.isFar(from: from) else { return }
-        linkClickedFrom = nil
-        onJump?(from)
+    override func mouseUp(with event: NSEvent) {
+        dropLinkClickIfDragged(event)
+        super.mouseUp(with: event)
+        reportLinkJumpIfMoved()
+    }
+
+    /// A drag that starts on a link selects text and follows nothing, so the page moving while it scrolls isn't a jump.
+    private func dropLinkClickIfDragged(_ event: NSEvent) {
+        guard let click = linkClick else { return }
+        if hypot(event.locationInWindow.x - click.downAt.x, event.locationInWindow.y - click.downAt.y) > 4 { linkClick = nil }
+    }
+
+    /// After a click on a link: once the page has moved away from where the reader was and the link's page is in
+    /// view, PDFKit has followed it, and that's the jump ⌘[ undoes. Nothing after `linkFollowWait`.
+    func reportLinkJumpIfMoved() {
+        guard let click = linkClick else { return }
+        guard CACurrentMediaTime() <= click.until else { linkClick = nil; return }
+        guard let now = readingPosition, now.isFar(from: click.from), pagesInView?.contains(click.target) == true else { return }
+        linkClick = nil
+        onJump?(click.from)
     }
 
     /// Whether the event is on a link to a place in this PDF (not a web link).

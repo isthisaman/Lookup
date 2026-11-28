@@ -517,16 +517,8 @@ final class FindController: NSObject, NSTextFieldDelegate {
         view.go(to: PDFDestination(page: page, at: NSPoint(x: x, y: box.maxY + above)))
     }
 
-    /// The pages from the view's top edge to its bottom edge. (`PDFView.visiblePages` is briefly empty
-    /// after a long jump, and its change notice comes before it's right again.)
-    private func visiblePages() -> ClosedRange<Int>? {
-        guard let view = pdfView, let document = view.document, document.pageCount > 0 else { return nil }
-        let bounds = view.bounds
-        let edges = [NSPoint(x: bounds.midX, y: bounds.minY + 1), NSPoint(x: bounds.midX, y: bounds.maxY - 1)]
-            .compactMap { view.page(for: $0, nearest: true) }.map { document.index(for: $0) }
-        guard let first = edges.min(), let last = edges.max() else { return nil }
-        return first...last
-    }
+    /// The pages from the view's top edge to its bottom edge.
+    private func visiblePages() -> ClosedRange<Int>? { pdfView?.pagesInView }
 
     /// Highlights the matches on the pages in view (only those: making a selection lays out its page's
     /// text, which is what the search avoids doing for the whole PDF). Does nothing if the pages in view

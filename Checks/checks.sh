@@ -148,6 +148,8 @@ wanted bookmarks && ui bookmarks bookmarks "$P/toc/toc.pdf" "$P/test-500.pdf" "$
 wanted linkpreview && ui linkpreview linkpreview "$P/test-500.pdf" "$P/a.pdf"
 wanted pagecolors && ui pagecolors pagecolors "$P/test-500.pdf" "$P/a.pdf"
 wanted history && ui history history "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/d.pdf"
+# LINKCLICK_PDF / LINKCLICK_TEXT: click a link in another PDF (the first whose text contains LINKCLICK_TEXT).
+wanted linkclick && ui linkclick linkclick "${LINKCLICK_PDF:-$P/test-500.pdf}" ${LINKCLICK_TEXT:+"LINKCLICK_TEXT=$LINKCLICK_TEXT"}
 wanted peek && ui peek peek "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/toc/toc-big.pdf"
 wanted help && ui help help "$P/a.pdf" "$P/b.pdf"
 wanted windows && ui windows windows "EXTRA_PDF=$P/extra.pdf" "$P/a.pdf" "$P/b.pdf" "$P/c.pdf" "$P/d.pdf" "$P/e.pdf" \
