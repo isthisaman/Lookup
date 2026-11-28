@@ -59,6 +59,11 @@ enum Commands {
         id: "goToPage", title: "Go to Page…",
         action: #selector(ReaderWindowController.goToPageNumber(_:)), shortcut: Shortcut("g", [.command, .option]))
 
+    /// ⌥⌘C: copy the selection as laid out (⌘C copies clean paragraphs).
+    static let copyAsLaidOut = Command(
+        id: "copyAsLaidOut", title: "Copy As Laid Out", settingsTitle: "Copy Text As Laid Out (Line Breaks Kept)",
+        action: #selector(ReaderView.copyAsLaidOut(_:)), shortcut: Shortcut("c", [.command, .option]))
+
     /// The find bar over the page: search the PDF's text.
     static let find = Command(
         id: "find", title: "Find…", settingsTitle: "Find in PDF",
@@ -180,6 +185,7 @@ enum Commands {
     /// Sections shown in Settings, in order.
     static let groups: [(title: String, commands: [Command])] = [
         ("File", [open, reopenClosedTab, restoreSession, closeTab, closeWindow]),
+        ("Edit", [copyAsLaidOut]),
         ("Go", [goBack, goForward, goToPage]),
         ("Find", [find, findNext, findPrevious, findWithSelection]),
         ("Tabs", [searchTabs, recentTab, recentTabReverse, nextTab, previousTab] + goToTab),

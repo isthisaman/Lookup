@@ -143,6 +143,13 @@ number (like "xii" or "45") or the file's page. `Esc` cancels.
 {goForward} goes forward again. Scrolling and searching aren't remembered, so Back always returns to a real jump.
 Each tab has its own history.
 
+## Copying text
+
+Copy (⌘C) gives you the selected text as clean paragraphs: the PDF's lines joined, a word split at a line's end
+("sys- tem") made whole again (a real hyphen, as in "well-known", stays), ligatures such as "ﬁ" as plain letters, and a
+blank line between paragraphs. {copyAsLaidOut} copies the text exactly as the PDF lays it out, line breaks and all. You
+can turn clean copying off in [Settings ▸ General](settings:general).
+
 ## Page layout
 
 View ▸ Page Layout shows a PDF as {layoutSinglePageContinuous} (the usual), {layoutSinglePage}, {layoutTwoPagesContinuous}

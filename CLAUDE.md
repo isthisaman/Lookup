@@ -60,8 +60,8 @@ code many features share: `ReaderView`, how `ReaderWindowController` shows, swit
 checks when adding features. Each `Checks/<name>/main.swift` is compiled with
 `Sources/Lookup/*.swift` **minus `main.swift`** (it must define `launchStart`). Window-free ones (shortcuts,
 contents-index, search-matcher, search-titles, find-matcher, navigation, split-layout, page-numbers, folder-scan,
-help-content, link-layout, page-colors) just run. Test apps (animation, contents, find, fitpage, help, history, library,
-linkpreview, memory, pagebox, pagecolors, pagelayout, peek, search, split, tabs, windows) get their
+help-content, link-layout, page-colors, copy-text) just run. Test apps (animation, contents, find, fitpage, help, history, library,
+linkpreview, memory, pagebox, pagecolors, pagelayout, copytext, peek, search, split, tabs, windows) get their
 own bundle id `local.lookup.test.<id>` (`build/Lookup.app` shares UserDefaults with the owner's real app) and report
 `PASS` / `FAIL` / `SKIP` lines and a `RESULT` line. Test PDFs come from `Checks/tools` (made on first run). macOS
 doesn't hand a test app its files in the order given to `open`, and not reliably sorted by name either (it has grouped
@@ -303,6 +303,18 @@ height or the width, and centres it (clip view scroll; the document view is in p
 change it didn't make (`.PDFViewScaleChanged`) or `autoScales = true` ends it. Saved as `ReadingPosition.fitsPage`
 (optional), so unloading, ⇧⌘T and sessions bring it back fitted to the new size. Each split half has its own.
 
+**Copying text** (CopyText.swift; Settings ▸ General ▸ Copying, `Preferences.copiesCleanText`, default on).
+`ReaderView.copy(_:)` (⌘C and PDFKit's right-click Copy) puts `CleanText.text(of:)` on `copyPasteboard` (the general
+pasteboard; checks set a private one so the owner's clipboard is never touched): the selection's lines
+(`selectionsByLine`, with their bounds) joined into paragraphs by `CleanText.paragraphs` (pure). PDFKit marks no
+paragraphs, so a new one starts where the next line is indented (0.8–4 line heights in), after a short line ending
+in . ? ! :, or after extra space (> 0.8 line heights); a line higher up (the next column, equation pieces) and a page
+break run on. A hyphen at a line's end goes if the joined word is a word in the owner's main spelling language
+(`NSSpellChecker.language()` — with all 34 of their languages "wellknown" passed), stays before a capital or digit
+("Navier-Stokes", "10-12"); a soft hyphen always goes. Ligatures (U+FB00–FB06) become letters; paragraphs are
+separated by a blank line. Off, Copy is PDFKit's own. Edit ▸ Copy As Laid Out (⌥⌘C, `copyAsLaidOut`) copies
+`selection.string` as is.
+
 **Page layout** (PageLayout.swift; View ▸ Page Layout). PDFKit's four display modes (Single Page, Single Page
 Continuous — the default —, Two Pages, Two Pages Continuous; the same as its right-click menu) and Cover Alone
 (`displaysAsBook`: page 1 alone, then 2–3), for the tab in the half you're in (`ReaderWindowController.setPageLayout`,
@@ -468,7 +480,7 @@ black page area, #3B3B3B selected row, 28pt rows on a 30pt pitch). Reader window
 **Preferences** (`UserDefaults`): `tabPosition`, `tabsHidden`, `contentsShown`, `showsSidebarAtLeftEdge`,
 `warnsBeforeQuitting`, `splitStacked`, `searchesFolders`, `searchFolders`, `quickTapGoesBack`, `quickTapMilliseconds`,
 `showsLinkPreviews`, `linkPreviewDelay`, `linkPreviewWidth`, `linkPreviewHeight`, `pageColors` (the theme's id),
-`pageThemes`, `pageColorsLeaveFigures`
+`pageThemes`, `pageColorsLeaveFigures`, `copiesCleanText`
 (changes post `Preferences.didChange`, and every window relayouts), `splitRatio`, `sidebarWidth`,
 `contentsWidth`, `tabBarAnimationDuration` (used by both bars and the peek). The last session is under `"lastSession"`.
 

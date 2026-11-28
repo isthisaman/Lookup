@@ -107,6 +107,12 @@ enum SettingsList {
                 tooltip: "Pictures and embedded figures keep their own colours, on white. Scanned pages, and figures "
                     + "drawn straight into the page, are recoloured anyway.",
                 isEnabled: { Preferences.pageTheme.recolours }),
+        Setting("copiesCleanText", page: .general, label: "Copying:",
+                control: .checkbox(title: { "Copy joins lines into paragraphs and mends words split at line ends" },
+                                   get: { Preferences.copiesCleanText },
+                                   set: { Preferences.copiesCleanText = $0 }),
+                inHelp: false,
+                tooltip: "Off, Copy keeps the PDF's line breaks. Copy As Laid Out does that either way."),
         Setting("showsLinkPreviews", page: .general, label: "Links:",
                 control: .checkbox(title: { "Show where a link goes when the pointer rests on it" },
                                    get: { Preferences.showsLinkPreviews },

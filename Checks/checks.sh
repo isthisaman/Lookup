@@ -123,6 +123,7 @@ wanted folder-scan && { mkdir -p "$OUT/folder-scan"; unit folder-scan "$OUT/fold
 wanted help-content && unit help-content
 wanted link-layout && unit link-layout
 wanted page-colors && { mkdir -p "$OUT/page-colors"; unit page-colors "$OUT/page-colors"; }
+wanted copy-text && unit copy-text
 
 # Watch which app is in front while the test apps run: in quiet mode it must never be one of them.
 FRONT_LOG=$OUT/front.log; : > "$FRONT_LOG"
@@ -141,6 +142,7 @@ wanted library && ui library library "$P/a.pdf" "$P/b.pdf" "$P/c.pdf" "$P/d.pdf"
 wanted pagebox && ui pagebox pagebox "$P/labels.pdf" "$P/test-500.pdf"
 wanted fitpage && ui fitpage fitpage "$P/test-500.pdf" "$P/a.pdf" "$P/b.pdf" "$P/c.pdf"
 wanted pagelayout && ui pagelayout pagelayout "$P/test-500.pdf" "$P/a.pdf" "$P/b.pdf" "$P/c.pdf"
+wanted copytext && ui copytext copytext "$P/a.pdf"
 wanted linkpreview && ui linkpreview linkpreview "$P/test-500.pdf" "$P/a.pdf"
 wanted pagecolors && ui pagecolors pagecolors "$P/test-500.pdf" "$P/a.pdf"
 wanted history && ui history history "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/d.pdf"

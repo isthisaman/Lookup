@@ -135,6 +135,12 @@ enum Preferences {
         min(max(value, range.lowerBound), range.upperBound)
     }
 
+    /// Whether ⌘C copies selected text as clean paragraphs (CopyText.swift); off, as laid out.
+    static var copiesCleanText: Bool {
+        get { defaults.object(forKey: "copiesCleanText") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "copiesCleanText"); changed() }
+    }
+
     /// Page colours (PageColors.swift): the owner's own themes, in the order they were made.
     static var customPageThemes: [PageTheme] {
         get { PageThemeStorage.customThemes(in: defaults) }

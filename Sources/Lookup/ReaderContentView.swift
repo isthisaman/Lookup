@@ -1070,6 +1070,29 @@ final class ReaderView: PDFView {
         (window?.contentView as? ReaderContentView)?.resizeCursor(atWindowPoint: event.locationInWindow)
     }
 
+    // MARK: Copying (CopyText.swift)
+
+    /// Where copied text goes (checks use their own pasteboard, so the owner's clipboard is left alone).
+    var copyPasteboard = NSPasteboard.general
+
+    /// ⌘C (and the page's right-click Copy): the selection as clean paragraphs, unless that's turned off.
+    override func copy(_ sender: Any?) {
+        guard Preferences.copiesCleanText, let selection = currentSelection, let text = CleanText.text(of: selection),
+              !text.isEmpty else {
+            super.copy(sender)
+            return
+        }
+        copyPasteboard.clearContents()
+        copyPasteboard.setString(text, forType: .string)
+    }
+
+    /// Edit ▸ Copy As Laid Out (⌥⌘C): the selection as PDFKit gives it, line breaks and all.
+    @objc func copyAsLaidOut(_ sender: Any?) {
+        guard let text = currentSelection?.string, !text.isEmpty else { NSSound.beep(); return }
+        copyPasteboard.clearContents()
+        copyPasteboard.setString(text, forType: .string)
+    }
+
     // MARK: Page colours (PageColors.swift)
 
     /// The page colours this view's pages were last drawn in (the theme, and whether figures are left alone).
