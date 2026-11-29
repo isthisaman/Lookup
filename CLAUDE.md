@@ -62,7 +62,8 @@ checks when adding features. Each `Checks/<name>/main.swift` is compiled with
 `Sources/Lookup/*.swift` **minus `main.swift`** (it must define `launchStart`), linked with SwiftMath (built once per
 change into `Checks/out/build/swiftmath/libSwiftMath.a`, Swift 5 mode). Window-free ones (shortcuts,
 contents-index, search-matcher, search-titles, find-matcher, navigation, split-layout, page-numbers, folder-scan,
-help-content, link-layout, page-colors, copy-text, bookmarks-store, highlights-store, math-text) just run. Test apps (animation, bookmarks, contents, find, fitpage, help, highlights, history, library,
+help-content, link-layout, page-colors, copy-text, bookmarks-store, highlights-store, math-text, page-analysis) just
+run; one that ends with a non-zero status and no FAIL line (a crash takes its unwritten lines along) fails. Test apps (animation, bookmarks, contents, find, fitpage, help, highlights, history, library,
 linkclick, linkpreview, math, memory, pagebox, pagecolors, pagelayout, copytext, peek, search, split, tabs, windows) get their
 own bundle id `local.lookup.test.<id>` (`build/Lookup.app` shares UserDefaults with the owner's real app) and report
 `PASS` / `FAIL` / `SKIP` lines and a `RESULT` line. Test PDFs come from `Checks/tools` (made on first run). macOS
@@ -495,8 +496,8 @@ swatches; HighlightList.swift: the panel's side; HighlightSettings.swift; the pl
   undo list (`undoManager(for:)`: on the window's list the steps outlived the box). Saved 0.5 s after typing and on
   closing, through the session's key; one undo step per box, putting back the words only (a colour changed meanwhile
   stays); a free note left empty goes. It saves and closes before its view leaves the window (`viewWillMove(toWindow:)`:
-  a tab closed, unloaded, moved or switched away from — removing a view sends no `textDidEndEditing`) or its PDF
-  changes (`document` willSet). Only Esc gives the keys back to the page: taking them while AppKit is moving them
+  a tab closed, unloaded, moved or switched away from — removing a view sends no `textDidEndEditing`; a view's PDF
+  changes only when its tab is unloaded, after that). Only Esc gives the keys back to the page: taking them while AppKit is moving them
   elsewhere (a split's other half) bounced the switch back. Resting on a pencil or icon shows `NoteBubbleView` after the link preview's wait. A note icon's press is
   handled by `ReaderView.mouseDown`/`Dragged`/`Up` without PDFKit: a drag moves it (marks updated live, saved on
   release; only the icon's old and new spots are redrawn while dragging, every view of the PDF on release), a click
@@ -647,6 +648,18 @@ current shortcut (or its menu path when it has none, `ShortcutStore.menuPath`), 
 - **Keeping it current:** a new feature, command or setting gets a sentence in Help.md. help-content fails if a
   command isn't mentioned anywhere (Go to Tab 2–8 excepted), a `{…}` or link is unknown, or a Settings page has no
   topic.
+
+**PDFKit's page analysis is off** (`ReaderView.turnOffPageAnalysis`: the private `documentAnalysisEnabled`, set in
+`init` before any PDF, only if PDFKit responds to it). On by default, it scans the pages in view with Vision on
+`PDFDocument.formFillingQueue` threads for form fields (and, with the `PDFKit2_OCR_Enabled` default, text in scanned
+pages: one page in 12 s, and `page.string` stays empty, so it's no OCR for ⌘F). Lookup uses neither. It also cost memory: the memory check's window with 3 books used 391–474 MB with it on, 210 MB
+off (77 vs 258–341 MB after closing two). With the owner's
+scanned Chaikin–Lubensky and four other PDFs open it froze a window for 8+ minutes (the main thread waited in
+`fetchAnnotationsWithCompletion` on a page the scan held), and finding "fields" on the first pages of kinetic.pdf and
+Archisman.pdf it read `-[PDFView document]` on its queue. **Never override a `PDFView` property PDFKit may read off
+the main thread** (`document`): Swift 6 checks a main-actor override's caller and stops the app (EXC_BREAKPOINT in
+`@objc ReaderView.document.getter`). `ReaderView` reacts to `.PDFViewDocumentChanged` instead. Checks: page-analysis
+(window-free; it also reads `document` on another thread).
 
 **Look.** `Theme` holds fixed dark colors and metrics measured from the owner's reference screenshot (sidebar #252525,
 black page area, #3B3B3B selected row, 28pt rows on a 30pt pitch). Reader windows force `.darkAqua`.

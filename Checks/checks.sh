@@ -75,10 +75,14 @@ unit() {
   if ! swiftc -swift-version 6 -O -module-name Lookup "${LINK[@]}" "${SRCS[@]}" "$C/$name/main.swift" -o "$bin" 2> "$bin.log"; then
     echo "$name: COMPILE ERROR"; grep -E "error" "$bin.log" | head -5; FAILED=1; return
   fi
-  local log; log=$("$bin" "$@" 2>&1)
+  local log status; log=$("$bin" "$@" 2>&1); status=$?
   local fails; fails=$(echo "$log" | grep -c "^FAIL")
   echo "$name: $(echo "$log" | grep -cE "^PASS") passed, $fails failed"
   [ "$fails" -gt 0 ] && { echo "$log" | grep "^FAIL"; FAILED=1; }
+  # A check that stops (a crash) can take its unwritten lines with it: its exit status still tells.
+  if [ "$status" -ne 0 ] && [ "$fails" -eq 0 ]; then
+    echo "$name: FAIL  ended with status $status and no FAIL line (it crashed?)"; echo "$log" | tail -3; FAILED=1
+  fi
 }
 
 # Test apps: the app's sources + QuietMode.swift + Checks/<name>/main.swift, in a bundle with its own id
@@ -142,6 +146,7 @@ wanted copy-text && unit copy-text
 wanted bookmarks-store && unit bookmarks-store
 wanted highlights-store && unit highlights-store
 wanted math-text && unit math-text
+wanted page-analysis && unit page-analysis "$P/a.pdf"
 
 # Watch which app is in front while the test apps run: in quiet mode it must never be one of them.
 FRONT_LOG=$OUT/front.log; : > "$FRONT_LOG"

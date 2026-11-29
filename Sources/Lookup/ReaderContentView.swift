@@ -844,6 +844,16 @@ private final class HoverZone: NSView {
 /// PDFView that also accepts PDFs dragged onto the page, and reports jumps (a click on a link inside the
 /// PDF, a table of contents entry) so ⌘[ can go back.
 final class ReaderView: PDFView {
+    /// PDFKit's own page analysis (a private switch, `documentAnalysisEnabled`, on by default) scans the pages in
+    /// view with Vision on PDFKit's queues, looking for form fields to fill in and text in scanned pages. Lookup
+    /// uses neither, and it cost dearly: with a scanned book the window froze for minutes (the main thread waited
+    /// on a page the scan held), and on pages where it found "fields" it called back into this view off the main
+    /// thread, which stopped the app. Off before a PDF is set, so no page is ever scanned.
+    private func turnOffPageAnalysis() {
+        guard responds(to: NSSelectorFromString("setDocumentAnalysisEnabled:")) else { return }
+        setValue(false, forKey: "documentAnalysisEnabled")
+    }
+
     /// Called with where the reader was when a jump moved the page.
     var onJump: ((ReadingPosition) -> Void)?
     /// Set only on the other half of a split: called when it takes keyboard focus (a click into it, or the
@@ -969,16 +979,17 @@ final class ReaderView: PDFView {
     private static let pageBoxLinger: TimeInterval = 1.2
     private static let pageBoxHoverLinger: TimeInterval = 0.6
 
-    override var document: PDFDocument? {
-        willSet { if newValue !== document { endNotesBeforeLeaving() } }   // saved while its PDF is still here
-        didSet {
-            endLinkPreview()
-            lastScrollOrigin = nil
-            lastClipSize = nil
-            lastScale = nil
-            watchScrolling()
-            refreshPageBox()
-        }
+    /// After the PDF changes (or goes): forget what the page box and link preview kept about the old one. A notice,
+    /// not an override of `document`: PDFKit reads `document` on its own queues, and a main-actor override stops
+    /// the app there (Swift checks where it's called from). A note box has already saved and closed by then: a
+    /// view's PDF changes only when its tab is unloaded, after the view has left the window (`viewWillMove`).
+    @objc private func documentChanged(_ notification: Notification) {
+        endLinkPreview()
+        lastScrollOrigin = nil
+        lastClipSize = nil
+        lastScale = nil
+        watchScrolling()
+        refreshPageBox()
     }
 
     override func viewDidMoveToWindow() {
@@ -1283,8 +1294,10 @@ final class ReaderView: PDFView {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
+        turnOffPageAnalysis()
         registerForDraggedTypes([.fileURL])
         setUpPageBox()
+        NotificationCenter.default.addObserver(self, selector: #selector(documentChanged(_:)), name: .PDFViewDocumentChanged, object: self)
         NotificationCenter.default.addObserver(self, selector: #selector(scaleChanged(_:)), name: .PDFViewScaleChanged, object: self)
         NotificationCenter.default.addObserver(self, selector: #selector(settingsChanged(_:)), name: Preferences.didChange, object: nil)
     }
