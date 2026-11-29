@@ -1,7 +1,8 @@
 # Plan: reading the text of scanned books (OCR)
 
-Planned 2026-11-29, not built. Choices marked (proposed) are Claude's; the owner may change them. The open questions
-for the owner are at the end.
+Planned 2026-11-29; built 2026-11-30 on the branch `ocr` (see CLAUDE.md, "Reading scanned books' text"). Choices
+marked (proposed) are Claude's; the owner may change them. The questions at the end took the proposed answers when the
+owner said "build ocr" (question 1 answered: both menus).
 
 ## The owner's choices
 
@@ -211,6 +212,35 @@ pieces are rebuilt from their rects against the new text (so highlights made bef
 - **Measured:** launch time with an OCR'd book in the session (`LOOKUP_TIMING`), memory before / peak / after a job,
   speed per page, copy size per page.
 - What can't be checked quietly: how the progress box and find-bar row look (focus run or by eye).
+
+## Step 0 results (probes, 2026-11-30)
+
+- **Vision, classic request** (accurate, revision 3): 0.13–0.15 s per page; one box per word works (6 of 3,340 words
+  came back as wide as their line).
+- **Placing the text:** a horizontal stretch to the word's box made PDFKit split words after wide letters ("tem
+  perature", 10 of 1,491 words): it measures letters without the stretch. **Font size chosen so the word is exactly as
+  wide as its box, and only a vertical stretch to the line's height: 0 of 1,491 split**, the closest selection fit, and
+  ~13.5 KB per page (~10 MB for a 700-page book).
+- **Reading order:** PDFKit's page text follows the drawing order, even for two columns on the same baselines, so the
+  writer decides it.
+- **Boxes and rotation:** a crop box away from 0,0 comes back as written (to float rounding: 381.600006 vs 381.6, so
+  compare with a tolerance). Setting `rotation` on the copy's page after opening keeps its text and selection.
+- **`go(to:)` with another document's destination goes nowhere,** so jumps must be moved to the copy (as planned).
+- **Drawing the original's `CGPDFPage` matches PDFKit's own drawing pixel for pixel** (6 scanned books, 0 pixels
+  different) and is a little faster. No fallback needed.
+- **`RecognizeDocumentsRequest`:** right column order and word boxes, but 0.55 s per page on Weinberg's Gravitation
+  (the classic request: 0.13) and ~39 s on first use. Not used: Lookup's own reading order instead.
+- **Memory:** Vision adds ~80–90 MB while reading and keeps ~20–30 MB after the job (the book let go), for as long as
+  the process lives. **So reading runs in a helper process:** Lookup's own executable started with `--ocr-helper`
+  (no second target, nothing extra to sign). It reads, writes the journal and the copy, reports progress on stdout and
+  exits; Stop ends it. Lookup itself never loads Vision.
+- **`characterBounds(at:)` disagrees with selection bounds for ~97% of words,** even in a typeset book (Kardar), and
+  is plainly wrong on an OCR layer (Sakurai). Pages that already have text take word boxes from
+  `page.selection(for: range)?.bounds(for: page)`: 13–18 µs per word.
+- **The 29 scanned books:** tables of contents only in Chaikin (16 entries) and Schiff (564), page labels only in
+  Chaikin, no links, no turned pages. **Rana–Joag has 29 Ink annotations** (pen marks on 6 pages): drawing the
+  original's page content doesn't draw annotations, so **all of the original's annotations are copied onto the copy's
+  pages** (not only links; Popup and Widget skipped), or they'd vanish.
 
 ## Steps
 

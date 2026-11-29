@@ -102,6 +102,13 @@ enum Commands {
     static let find = Command(
         id: "find", title: "Find…", settingsTitle: "Find in PDF",
         action: #selector(ReaderWindowController.findInPDF(_:)), shortcut: Shortcut("f", .command))
+    /// Reading a scanned PDF's text (OCR); while it reads, the item stops it ("Stop Reading Text").
+    static let readText = Command(
+        id: "readText", title: "Read Text", settingsTitle: "Read the Text of a Scanned PDF",
+        action: #selector(ReaderWindowController.readText(_:)), shortcut: nil)
+    static let forgetText = Command(
+        id: "forgetText", title: "Forget Text…", settingsTitle: "Forget a Scanned PDF’s Text",
+        action: #selector(ReaderWindowController.forgetText(_:)), shortcut: nil)
     static let findNext = Command(
         id: "findNext", title: "Find Next", settingsTitle: "Next Match",
         action: #selector(ReaderWindowController.findNextMatch(_:)), shortcut: Shortcut("g", .command))
@@ -226,7 +233,7 @@ enum Commands {
         ("Highlights", [highlight, addNote, copyHighlights, clearHighlights]),
         ("Go", [goBack, goForward, goToPage]),
         ("Bookmarks", [addBookmark, nextBookmark, previousBookmark, clearBookmarks, searchContents]),
-        ("Find", [find, findNext, findPrevious, findWithSelection]),
+        ("Find", [find, findNext, findPrevious, findWithSelection, readText, forgetText]),
         ("Tabs", [searchTabs, recentTab, recentTabReverse, nextTab, previousTab] + goToTab),
         ("Windows", [searchWindows, openInNewWindow, nameWindow, mergeAllWindows]),
         ("View", [toggleTabPosition, toggleTabsHidden, toggleContents, fitPage] + pageLayouts

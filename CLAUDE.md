@@ -62,9 +62,9 @@ checks when adding features. Each `Checks/<name>/main.swift` is compiled with
 `Sources/Lookup/*.swift` **minus `main.swift`** (it must define `launchStart`), linked with SwiftMath (built once per
 change into `Checks/out/build/swiftmath/libSwiftMath.a`, Swift 5 mode). Window-free ones (shortcuts,
 contents-index, search-matcher, search-titles, find-matcher, navigation, split-layout, page-numbers, folder-scan,
-help-content, link-layout, page-colors, copy-text, bookmarks-store, highlights-store, math-text, page-analysis) just
-run; one that ends with a non-zero status and no FAIL line (a crash takes its unwritten lines along) fails. Test apps (animation, bookmarks, contents, find, fitpage, help, highlights, history, library,
-linkclick, linkpreview, math, memory, pagebox, pagecolors, pagelayout, copytext, peek, search, split, tabs, windows) get their
+help-content, link-layout, page-colors, copy-text, bookmarks-store, highlights-store, math-text, page-analysis, ocr-layout,
+ocr-writer, ocr-store, ocr-engine, ocr-display) just run; one that ends with a non-zero status and no FAIL line (a crash takes its unwritten lines along) fails. Test apps (animation, bookmarks, contents, find, fitpage, help, highlights, history, library,
+linkclick, linkpreview, math, memory, ocr, pagebox, pagecolors, pagelayout, copytext, peek, search, split, tabs, windows) get their
 own bundle id `local.lookup.test.<id>` (`build/Lookup.app` shares UserDefaults with the owner's real app), are built
 in `Checks/out/build/apps.noindex/` (Spotlight skips it) and taken off Launch Services' list (`lsregister -u`) as soon as
 they quit: they claim PDFs, so otherwise every one showed in Finder's Open With and in Spotlight. They report
@@ -673,6 +673,42 @@ current shortcut (or its menu path when it has none, `ShortcutStore.menuPath`), 
 - **Keeping it current:** a new feature, command or setting gets a sentence in Help.md. help-content fails if a
   command isn't mentioned anywhere (Go to Tab 2–8 excepted), a `{…}` or link is unknown, or a Settings page has no
   topic.
+
+**Reading scanned books' text (OCR)** (OCRLayout/OCRWriter/OCREngine/OCRStore/OCRDocument/OCRInterface.swift; the plan
+and step-0 measurements in Plans/ocr.md). Edit ▸ Find ▸ Read Text (also a plain twin item in the File menu: ShortcutStore keeps
+one item per command, so a shortcut shows only on the Edit one; validation goes by the action, so both read "Stop Reading
+Text" while reading), offered only for a mostly scanned PDF (`ScannedPDF.isMostlyScanned`: ≥60% of ~12 sampled pages under
+20 letters; `ReaderTab.isMostlyScanned`, lazy), and by the find bar ("No text ·" + Read Text) when nothing is found there.
+Forget Text… asks, then deletes the copy. Only on request; nothing reads at launch or when a book opens.
+- **The copy:** a PDF holding only invisible text, page for page with the original (same media/crop boxes; rotation set on
+  open), ~13.5 KB per page. Each word is one run whose font size makes it exactly as wide as its box, stretched only
+  vertically to the line (a horizontal stretch made PDFKit split words after wide letters); an explicit space run fills each
+  gap. Lines are drawn in reading order (`OCRLayout.readingOrder`: cuts at the widest empty band, columns ≥ a line height
+  wide), since PDFKit's page text follows drawing order. Turned pages are laid out as shown and drawn through the inverse of
+  `pageToShown`. Pages that already have text keep their own words, boxes from **selection bounds**:
+  `characterBounds(at:)` disagreed for ~97% of words (even typeset) and is never used here.
+- **The helper process:** Vision adds ~80–90 MB while reading and keeps ~20–30 MB afterwards, so `OCRReader` starts
+  Lookup's own executable with `--ocr-helper <job JSON>` (`OCRHelper.runIfRequested()` is the first line of main.swift, and
+  of any test app that reads). It renders each page (CGPDFPage, grey, 2.5×, ≤10 MP), runs `VNRecognizeTextRequest` (accurate,
+  rev 3, language correction, contents titles as custom words), appends each page to `<id>.journal` (stopping loses nothing;
+  a half-written line is ignored), prints `progress n total`, writes `<id>.pdf` + compressed `<id>.words` at the end, exits.
+  Stop = terminate; closing a book's last tab stops (next turn, after moves land); quitting stops all. One book at a time.
+- **Store:** Application Support/<bundle id>/ocr.noindex/ (`OCRStore(folder:)`: checks pass their own folder; the shared one
+  is read only once some book's text exists, i.e. `index.json` is there). Entries found like bookmarks (`BookmarkMatching`).
+  Still current? size+date, else SHA-256 (same → use) or the pages' fingerprint (same pages → use, `fileChanged`), else not.
+- **Showing it (one rule):** the file is the original, the displayed document is the copy, structure comes from the original.
+  `ReaderTab.source` (original) / `document` (displayed; `useDocument` unloads the view, the window re-shows it at the same
+  spot: `switchDocument(of:to:)`), `PDFDocument.structure`, `pageLabel(at:)` (labels from the original at every place that
+  shows them), contents and bookmark/highlight keys from `source`. `ReaderView.go(to:)` moves another document's destination
+  to the same page here (contents entries and ⌘; point at the original's pages; PDFKit goes nowhere otherwise).
+  `OCRCopy.open` sets the copy's delegate (ThemedPage), its structure, rotations, and copies the original's annotations
+  (links remapped; Ink and the like kept: Rana–Joag has pen marks) on the pages CoreGraphics says have /Annots.
+  `ThemedPage.drawContent` draws the original's CGPDFPage under a copy page (found thread-safely through `ScanSources`, keyed
+  by the copy's CGPDFDocument; PDFKit's page drawing paints no background) — pixel-identical to the original (checked).
+- Checks: ocr-layout, ocr-writer, ocr-store, ocr-engine (real Vision, in-process and as the helper), ocr-display (window-free,
+  using `Checks/out/pdfs/scanned.pdf` from `tools/make_scanned_pdf.swift`: pictures of known text, two columns, a turned page,
+  a crop box, a mixed page, contents, labels, a link, an Ink annotation) and the `ocr` test app (quiet). Never use the
+  shared store in a window-free check (no bundle id: it would be the owner's).
 
 **PDFKit's page analysis is off** (`ReaderView.turnOffPageAnalysis`: the private `documentAnalysisEnabled`, set in
 `init` before any PDF, only if PDFKit responds to it). On by default, it scans the pages in view with Vision on

@@ -119,7 +119,7 @@ final class HighlightListView: NSView, NSTableViewDataSource, NSTableViewDelegat
         self.pdfView = pdfView
         guard !sameDocument else { if stale, isActive { reload() } else { updateCurrent() }; return }
         self.document = document
-        key = document.flatMap { document in url.map { BookmarkKey(document: document, url: $0) } }
+        key = document.flatMap { document in url.map { BookmarkKey(document: document.structure, url: $0) } }
         currentID = nil
         lastPositionID = nil
         items = []
@@ -353,7 +353,7 @@ final class HighlightListView: NSView, NSTableViewDataSource, NSTableViewDelegat
         let item = items[row]
         let colors = Preferences.highlightColors
         let color = (colors.first { $0.id == item.color } ?? colors[0]).color
-        cell.show(item, color: color, pageLabel: document?.page(at: item.page)?.label ?? "\(item.page + 1)")
+        cell.show(item, color: color, pageLabel: document?.pageLabel(at: item.page) ?? "\(item.page + 1)")
         return cell
     }
 

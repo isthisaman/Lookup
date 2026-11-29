@@ -321,7 +321,7 @@ extension PDFDocument {
 }
 
 extension ReaderTab {
-    var bookmarkKey: BookmarkKey { BookmarkKey(document: document, url: url) }
+    var bookmarkKey: BookmarkKey { BookmarkKey(document: source, url: url) }
 
     /// This tab's bookmarks, in page order.
     var bookmarks: [Bookmark] { document.inPageOrder(BookmarkStore.shared.bookmarks(for: bookmarkKey)) }
@@ -330,10 +330,9 @@ extension ReaderTab {
     /// the window itself lands a hair above a chapter's start after jumping there) and the printed page of
     /// `position`.
     func bookmarkName(at position: ReadingPosition, lines: [ReadingPosition]) -> String {
-        let page = document.page(at: position.page)
         let entry = contents.root == nil ? nil
             : lines.isEmpty ? contents.index.entry(page: position.page, y: CGFloat(position.y)) : contents.index.entry(lines: lines)
         let chapter = entry?.displayLabel
-        return BookmarkNaming.name(chapter: chapter, pageLabel: page?.label ?? "\(position.page + 1)")
+        return BookmarkNaming.name(chapter: chapter, pageLabel: document.pageLabel(at: position.page) ?? "\(position.page + 1)")
     }
 }

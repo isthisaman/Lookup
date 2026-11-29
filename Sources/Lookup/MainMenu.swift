@@ -24,6 +24,10 @@ enum MainMenu {
         add(Commands.reopenClosedTab, to: file)
         add(Commands.restoreSession, to: file)
         file.addItem(.separator())
+        // Read Text here too (the owner's choice), a plain copy of the Edit ▸ Find item: same action, so the same
+        // enabling and title; ShortcutStore keeps one item per command, so a shortcut shows on the Edit ▸ Find one.
+        file.addItem(withTitle: Commands.readText.title, action: Commands.readText.action, keyEquivalent: "")
+        file.addItem(.separator())
         add(Commands.closeTab, to: file)
         add(Commands.closeWindow, to: file)
 
@@ -51,6 +55,9 @@ enum MainMenu {
         add(Commands.findNext, to: find)
         add(Commands.findPrevious, to: find)
         add(Commands.findWithSelection, to: find)
+        find.addItem(.separator())
+        add(Commands.readText, to: find)
+        add(Commands.forgetText, to: find)
 
         let view = submenu("View", in: bar)
         add(Commands.toggleTabPosition, to: view)   // title switches between "…to Top" / "…to Side"

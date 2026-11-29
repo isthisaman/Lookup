@@ -191,6 +191,8 @@ enum FindLook {
 final class FindBarView: NSView {
     let field = NSTextField()
     let countLabel = NSTextField(labelWithString: "")
+    /// "Read Text", offered when nothing is found in a scanned PDF whose text isn't read yet.
+    let offerButton = NSButton(title: "Read Text", target: nil, action: nil)
     private let magnifier = NSImageView()
     private let previousButton = NSButton()
     private let nextButton = NSButton()
@@ -199,6 +201,7 @@ final class FindBarView: NSView {
     var onPrevious: (() -> Void)?
     var onNext: (() -> Void)?
     var onClose: (() -> Void)?
+    var onOffer: (() -> Void)?
     /// The page under the bar: scrolling over the bar scrolls it.
     weak var pageView: NSView?
 
@@ -247,6 +250,16 @@ final class FindBarView: NSView {
         countLabel.lineBreakMode = .byClipping
         addSubview(countLabel)
 
+        offerButton.isBordered = false
+        offerButton.font = .systemFont(ofSize: FindLook.countFontSize, weight: .semibold)
+        offerButton.contentTintColor = .controlAccentColor
+        offerButton.refusesFirstResponder = true
+        offerButton.toolTip = "Read the text of this scanned PDF, so Find and copying work"
+        offerButton.target = self
+        offerButton.action = #selector(offerClicked(_:))
+        offerButton.isHidden = true
+        addSubview(offerButton)
+
         for (button, symbol, label, action) in [
             (previousButton, "chevron.left", "Previous Match", #selector(previousClicked(_:))),
             (nextButton, "chevron.right", "Next Match", #selector(nextClicked(_:))),
@@ -274,10 +287,11 @@ final class FindBarView: NSView {
     override var isFlipped: Bool { true }
 
     /// Sets "3 of 27" (or "No matches"); the previous / next buttons work only with matches.
-    func setCount(_ text: String, hasMatches: Bool) {
+    func setCount(_ text: String, hasMatches: Bool, offersReading: Bool = false) {
         countLabel.stringValue = text
         previousButton.isEnabled = hasMatches
         nextButton.isEnabled = hasMatches
+        offerButton.isHidden = !offersReading
         layoutParts()
     }
 
@@ -296,6 +310,11 @@ final class FindBarView: NSView {
         x -= button
         previousButton.frame = NSRect(x: x, y: buttonY, width: button, height: button)
 
+        if !offerButton.isHidden {
+            let size = offerButton.intrinsicContentSize
+            x -= 4 + ceil(size.width)
+            offerButton.frame = NSRect(x: x, y: ((height - size.height) / 2).rounded(), width: ceil(size.width), height: size.height)
+        }
         let countHeight = countLabel.intrinsicContentSize.height
         let countWidth = countLabel.stringValue.isEmpty ? 0 : ceil(countLabel.intrinsicContentSize.width) + 2
         let countX = x - 6 - countWidth
@@ -312,6 +331,7 @@ final class FindBarView: NSView {
     @objc private func previousClicked(_ sender: Any?) { onPrevious?() }
     @objc private func nextClicked(_ sender: Any?) { onNext?() }
     @objc private func closeClicked(_ sender: Any?) { onClose?() }
+    @objc private func offerClicked(_ sender: Any?) { onOffer?() }
 
     override func cursorUpdate(with event: NSEvent) { NSCursor.arrow.set() }
     override func mouseDown(with event: NSEvent) {}   // a click on the bar doesn't reach the page
@@ -350,6 +370,9 @@ final class FindController: NSObject, NSTextFieldDelegate {
     private var highlighted: (pages: ClosedRange<Int>, current: Int?)?
 
     var isOpen: Bool { tab != nil }
+    /// Whether a search's first match is scrolled to (not when the bar comes back after a document switch).
+    private var revealsFirstMatch = true
+    private var keepsPlace = false
 
     init(host: ReaderContentView) {
         self.host = host
@@ -358,13 +381,16 @@ final class FindController: NSObject, NSTextFieldDelegate {
         bar.onNext = { [weak self] in self?.step(by: 1) }
         bar.onPrevious = { [weak self] in self?.step(by: -1) }
         bar.onClose = { [weak self] in self?.close(restoreFocus: true) }
+        bar.onOffer = { [weak bar] in NSApp.sendAction(#selector(ReaderWindowController.readText(_:)), to: nil, from: bar) }
     }
 
     /// Shows the bar over `tab`'s page with its last query, and searches it. With `focus`, the cursor
     /// goes to the field with the text selected, ready to type over.
-    func open(_ tab: ReaderTab, focus: Bool) {
+    /// `keepingPlace`: the page doesn't move to the first match (the bar coming back after the tab switched documents).
+    func open(_ tab: ReaderTab, focus: Bool, keepingPlace: Bool = false) {
         guard let view = tab.pdfView else { return }
         if self.tab !== tab {
+            keepsPlace = keepingPlace
             close(restoreFocus: false)
             self.tab = tab
             pdfView = view
@@ -442,6 +468,8 @@ final class FindController: NSObject, NSTextFieldDelegate {
     /// Searches from scratch: the text read so far now, the rest as it arrives.
     private func search() {
         guard let tab else { return }
+        revealsFirstMatch = !keepsPlace
+        keepsPlace = false
         words = FindMatcher.words(bar.field.stringValue)
         matches = []
         current = nil
@@ -479,7 +507,7 @@ final class FindController: NSObject, NSTextFieldDelegate {
             } else if text.isComplete, !matches.isEmpty {
                 current = 0
             }
-            if current != nil { revealCurrent() }
+            if current != nil, revealsFirstMatch { revealCurrent() }
         }
         // Redraw the highlights only if some of the new matches are on screen.
         if let shown = visiblePages(), matches[firstNew...].contains(where: { shown.contains($0.page) }) {
@@ -490,10 +518,22 @@ final class FindController: NSObject, NSTextFieldDelegate {
 
     private func updateCount() {
         let finished = tab?.pageText.isComplete ?? true
-        bar.setCount(FindMatcher.countText(current: current, total: matches.count, finished: finished,
-                                           hasQuery: !words.isEmpty),
-                     hasMatches: !matches.isEmpty)
+        if let tab, matches.isEmpty, let progress = OCRReader.shared.progress(for: tab.url) {
+            // A scanned PDF whose text is being read: nothing to find yet.
+            bar.setCount("Reading \(progress.done)/\(progress.total)", hasMatches: false)
+            return
+        }
+        // Nothing found in a scanned PDF whose text isn't read: offer to read it.
+        let offers = finished && matches.isEmpty && !words.isEmpty && tab.map {
+            !$0.isRecognized && $0.isMostlyScanned && !OCRReader.shared.isWaiting($0.url)
+        } == true
+        bar.setCount(offers ? "No text ·" : FindMatcher.countText(current: current, total: matches.count, finished: finished,
+                                                                  hasQuery: !words.isEmpty),
+                     hasMatches: !matches.isEmpty, offersReading: offers)
     }
+
+    /// Shows the count again (a scanned PDF's reading moved on, or ended).
+    func refreshCount() { if tab != nil { updateCount() } }
 
     private func currentPageIndex() -> Int {
         guard let view = pdfView, let page = view.currentPage, let document = view.document else { return 0 }

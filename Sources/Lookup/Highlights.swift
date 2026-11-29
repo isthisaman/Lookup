@@ -518,7 +518,7 @@ final class HighlightStore {
     func attach(_ document: PDFDocument, url: URL) {
         attached.removeAll { $0.document.document == nil }
         guard !attached.contains(where: { $0.document.document === document }) else { return }
-        let key = BookmarkKey(document: document, url: url)
+        let key = BookmarkKey(document: document.structure, url: url)   // a text copy goes by its original
         attached.append((WeakDocument(document), key))
         if !observing {
             observing = true

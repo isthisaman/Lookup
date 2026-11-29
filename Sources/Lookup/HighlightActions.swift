@@ -187,7 +187,7 @@ extension PageMarks {
 extension ReaderView {
     /// What finds this PDF's highlights; also makes sure its pages show them.
     func highlightKeyAttaching() -> BookmarkKey? {
-        guard let document, let url = document.documentURL else { return nil }
+        guard let document, let url = document.structure.documentURL else { return nil }
         HighlightStore.shared.attach(document, url: url)
         return HighlightStore.shared.key(for: document)
     }
@@ -739,7 +739,7 @@ extension ReaderWindowController {
             let position = item.position(rotation: rotation(item.page))
             let chapter = tab.contents.root == nil ? nil
                 : tab.contents.index.entry(page: position.page, y: CGFloat(position.y))?.displayLabel
-            let label = document.page(at: item.page)?.label ?? "\(item.page + 1)"
+            let label = document.pageLabel(at: item.page) ?? "\(item.page + 1)"
             switch item {
             case .highlight(let highlight):
                 return .init(chapter: chapter, pageLabel: label, text: highlight.text, note: HighlightLogic.cleanNote(highlight.note))

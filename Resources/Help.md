@@ -153,6 +153,20 @@ and the bar shows how many there are.
 Lookup reads a long book's text in the background the first time you search it, so matches on later pages can take
 a moment to show up.
 
+## Scanned books
+
+A scanned book is pictures of pages, with no text Find can see. {readText} reads the words off the pictures (also in
+the File menu), in the background while you go on reading; a box at the bottom left of the page shows how far it has
+got, and its `×` stops it. When Find finds nothing in a scanned book, the find bar offers **Read Text** too.
+
+- It takes a second or two per ten pages, once. Stopping, closing the book or quitting loses nothing: reading it again
+  carries on where it stopped.
+- When it's done, the book shows its text in place: Find, selecting, copying and highlights work as in any PDF. Your
+  file isn't changed: Lookup keeps the text separately, and other apps still see a plain scan.
+- Equations, formulas and tables of numbers come out garbled, and handwriting reads less well; the words around them
+  are found.
+- {forgetText} deletes a book's text, after asking; the book goes back to a plain scan.
+
 # Table of contents {#contents}
 
 {toggleContents} shows the PDF's table of contents in a panel between the tabs and the page. Click an entry to go

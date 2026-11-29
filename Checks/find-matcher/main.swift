@@ -47,7 +47,7 @@ MainActor.assumeIsolated {
     _ = NSApplication.shared
     let bar = FindBarView(frame: NSRect(x: 0, y: 0, width: FindLook.width, height: FindLook.height))
     bar.setCount("12 of 345", hasMatches: true)
-    let buttons = bar.subviews.compactMap { $0 as? NSButton }
+    let buttons = bar.subviews.compactMap { $0 as? NSButton }.filter { $0 !== bar.offerButton }
     let label = bar.countLabel, field = bar.field
     check("bar has previous, next and close buttons", buttons.count == 3
           && buttons.map { $0.accessibilityLabel() ?? "" } == ["Previous Match", "Next Match", "Close Find Bar"])
@@ -61,6 +61,13 @@ MainActor.assumeIsolated {
     bar.setCount("", hasMatches: false)
     check("no count: the field grows", field.frame.width > fieldWidth)
     check("no matches: previous / next disabled", !buttons[0].isEnabled && !buttons[1].isEnabled && buttons[2].isEnabled)
+    check("Read Text isn't offered unless asked", bar.offerButton.isHidden)
+    bar.setCount("No text ·", hasMatches: false, offersReading: true)
+    let offer = bar.offerButton.frame
+    check("offered: Read Text left of the buttons, the count left of it", !bar.offerButton.isHidden && offer.maxX <= buttons[0].frame.minX
+          && label.frame.maxX <= offer.minX && bar.bounds.contains(offer) && field.frame.width > 80, "\(offer), count \(label.frame), field \(field.frame)")
+    bar.setCount("3 of 4", hasMatches: true)
+    check("and gone again with matches", bar.offerButton.isHidden)
     bar.frame.size.width = 180
     check("narrow bar still fits its parts", buttons.allSatisfy { bar.bounds.contains($0.frame) } && field.frame.width >= 0)
 }

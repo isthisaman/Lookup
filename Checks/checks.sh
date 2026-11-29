@@ -46,6 +46,12 @@ make_pdfs() {
 
 # Added later than the others, so made on its own when missing: a book-like PDF with printed page numbers.
 [ -f "$P/labels.pdf" ] || python3 "$C/tools/make_toc_pdf.py" "$P/labels.pdf" 60 labels >/dev/null
+# A "scanned" test book (pictures of known text, two columns, a turned page, a crop box, a mixed page…), remade when its
+# tool changes.
+if [[ ! -f "$P/scanned.pdf" || "$C/tools/make_scanned_pdf.swift" -nt "$P/scanned.pdf" ]]; then
+  swiftc -O "$C/tools/make_scanned_pdf.swift" -o "$BUILD/make_scanned_pdf" 2>/dev/null && "$BUILD/make_scanned_pdf" "$P/scanned.pdf" >/dev/null \
+    || { echo "make_scanned_pdf: FAILED"; FAILED=1; }
+fi
 
 cd "$REPO"
 SRCS=(); for f in Sources/Lookup/*.swift; do [[ "$f" == */main.swift ]] || SRCS+=("$f"); done
@@ -159,6 +165,11 @@ wanted bookmarks-store && unit bookmarks-store
 wanted highlights-store && unit highlights-store
 wanted math-text && unit math-text
 wanted page-analysis && unit page-analysis "$P/a.pdf"
+wanted ocr-layout && unit ocr-layout "$OUT/ocr-layout"
+wanted ocr-writer && unit ocr-writer "$OUT/ocr-writer"
+wanted ocr-store && unit ocr-store "$OUT/ocr-store" "$P/scanned.pdf" "$P/a.pdf"
+wanted ocr-engine && unit ocr-engine "$OUT/ocr-engine" "$P/scanned.pdf"   # real Vision (no window)
+wanted ocr-display && unit ocr-display "$OUT/ocr-display" "$P/scanned.pdf"
 
 # Watch which app is in front while the test apps run: in quiet mode it must never be one of them.
 FRONT_LOG=$OUT/front.log; : > "$FRONT_LOG"
@@ -183,6 +194,7 @@ wanted highlights && ui highlights highlights "$P/toc/toc.pdf" "$P/a.pdf"
 wanted math && ui math math "$P/toc/toc.pdf" "$P/a.pdf"
 wanted linkpreview && ui linkpreview linkpreview "$P/test-500.pdf" "$P/a.pdf"
 wanted pagecolors && ui pagecolors pagecolors "$P/test-500.pdf" "$P/a.pdf"
+wanted ocr && ui ocr ocr "$P/scanned.pdf" "$P/a.pdf"
 wanted history && ui history history "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/d.pdf"
 # LINKCLICK_PDF / LINKCLICK_TEXT: click a link in another PDF (the first whose text contains LINKCLICK_TEXT).
 wanted linkclick && ui linkclick linkclick "${LINKCLICK_PDF:-$P/test-500.pdf}" ${LINKCLICK_TEXT:+"LINKCLICK_TEXT=$LINKCLICK_TEXT"}

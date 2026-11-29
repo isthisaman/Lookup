@@ -866,6 +866,17 @@ final class ReaderView: PDFView {
         return became
     }
 
+    /// A destination on another document's page (contents entries and ⌘;'s chapters come from a scanned book's
+    /// original, while the view shows its text copy) goes to the same page and point here: PDFKit itself goes nowhere
+    /// with another document's page. (PDFKit's own link following comes through here too.)
+    override func go(to destination: PDFDestination) {
+        if let page = destination.page, let shown = document, let other = page.document, other !== shown {
+            super.go(to: OCRCopy.moved(destination, from: other, to: shown))
+        } else {
+            super.go(to: destination)
+        }
+    }
+
     /// Items the window puts at the top of the page's right-click menu (Open in New Window).
     var pageMenuItems: (() -> [NSMenuItem])?
 
@@ -969,6 +980,8 @@ final class ReaderView: PDFView {
     // MARK: Page box ("10 / 120" at the bottom right; see PageBox.swift)
 
     let pageBox = PageBoxView()
+    /// While a scanned book's text is being read: the progress box at the bottom left (OCRInterface.swift).
+    var readingBox: OCRProgressView?
     private var pageBoxHovered = false
     private var watchedClip: NSClipView?
     private var lastScrollOrigin: NSPoint?
@@ -1006,8 +1019,9 @@ final class ReaderView: PDFView {
     override func didAddSubview(_ subview: NSView) {
         super.didAddSubview(subview)
         guard subview !== pageBox, subview !== linkPreview, subview !== linkAddress, subview !== noteBubble,
-              subview !== noteEditor else { return }
+              subview !== noteEditor, subview !== readingBox else { return }
         if pageBox.superview === self { addSubview(pageBox) }
+        if let readingBox, readingBox.superview === self { addSubview(readingBox) }
         if let linkPreview { addSubview(linkPreview) }
         if let linkAddress { addSubview(linkAddress) }
         if let noteBubble, noteBubble.superview === self { addSubview(noteBubble) }
@@ -1017,6 +1031,7 @@ final class ReaderView: PDFView {
     override func resizeSubviews(withOldSize oldSize: NSSize) {
         super.resizeSubviews(withOldSize: oldSize)
         placePageBox()
+        placeReadingBox()
     }
 
     private func setUpPageBox() {
@@ -1079,7 +1094,7 @@ final class ReaderView: PDFView {
         guard let document, let page = currentPage else { return }
         let index = document.index(for: page)
         guard index != NSNotFound else { return }
-        let text = PageNumbers.text(label: page.label, index: index, count: document.pageCount)
+        let text = PageNumbers.text(label: document.pageLabel(at: index), index: index, count: document.pageCount)
         pageBox.show(number: text.number, detail: text.detail)
         placePageBox()
     }
@@ -1130,7 +1145,7 @@ final class ReaderView: PDFView {
     /// A jump ⌘[ can undo. A page that doesn't exist beeps and leaves the number to fix.
     func goToTypedPage(_ text: String) {
         guard let document, document.pageCount > 0 else { return }
-        let labels = (0..<document.pageCount).map { document.page(at: $0)?.label ?? "\($0 + 1)" }
+        let labels = (0..<document.pageCount).map { document.pageLabel(at: $0) ?? "\($0 + 1)" }
         let current = currentPage.map { document.index(for: $0) } ?? 0
         guard let index = PageNumbers.page(for: text, labels: labels, current: current),
               let page = document.page(at: index) else {

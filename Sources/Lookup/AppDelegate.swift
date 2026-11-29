@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.activate()
+        NotificationCenter.default.addObserver(self, selector: #selector(ocrReadingFinished(_:)), name: OCRReader.finished, object: nil)
         // LOOKUP_RESTORE_SESSION=1 (`open --env`): reopen the last session, as File ▸ Restore Last Session would, so a
         // rebuilt Lookup can be relaunched where it was.
         if ProcessInfo.processInfo.environment["LOOKUP_RESTORE_SESSION"] != nil, !Session.saved.isEmpty {
@@ -94,10 +95,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func loadDocument(_ url: URL) -> PDFDocument? {
         if let document = PDFDocument(url: url) {
             document.delegate = ThemedPages.shared   // its pages draw in the page colours (made on first use)
+            // A scanned book whose text was read opens straight on its text copy.
+            let shown = textCopy(for: document, url: url.standardizedFileURL) ?? document
             // Its highlights and notes go on its pages once the window has drawn (a zero-delay timer fires after
             // that), so reading the highlights file never holds up the first frame.
-            perform(#selector(attachHighlights(_:)), with: document, afterDelay: 0, inModes: [.common])
-            return document
+            perform(#selector(attachHighlights(_:)), with: shown, afterDelay: 0, inModes: [.common])
+            return shown
         }
         let alert = NSAlert()
         alert.messageText = "Couldn’t open “\(url.lastPathComponent)”"
@@ -108,7 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc private func attachHighlights(_ document: PDFDocument) {
-        if let url = document.documentURL { HighlightStore.shared.attach(document, url: url) }
+        if let url = document.structure.documentURL { HighlightStore.shared.attach(document, url: url) }
     }
 
     /// Whether `url` is open in some window.
@@ -191,6 +194,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         for window in NSApp.windows { window.makeFirstResponder(nil) }   // ends renames, note boxes, Settings fields, keeping what's typed
         saveSession()
+        OCRReader.shared.stopAll()   // nothing reads on after Lookup; Read Text later carries on
         return .terminateNow
     }
 
@@ -205,6 +209,64 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let ordered = NSApp.orderedWindows.compactMap { window in open.first { $0.window === window } }
         let rest = open.filter { reader in !ordered.contains { $0 === reader } }   // minimized
         return ordered + rest
+    }
+
+    // MARK: Scanned books' text (OCR)
+
+    /// The text copy to show for `original` (opened from `url`), if its text has been read and still belongs to the
+    /// file. When the file's size or date changed, the original shows for now and its contents are compared in the
+    /// background: if they still match, its tabs switch to the copy. Nothing is looked up until some book's text has
+    /// been read (no index yet).
+    private func textCopy(for original: PDFDocument, url: URL) -> PDFDocument? {
+        let store = OCRStore.shared
+        guard FileManager.default.fileExists(atPath: store.indexURL.path),
+              let usable = store.usableCopy(for: BookmarkKey(document: original, url: url), url: url) else { return nil }
+        switch usable.verdict {
+        case .current:
+            return OCRCopy.open(store.files(for: usable.entry).copy, of: original)
+        case .checkContents:
+            store.verify(usable.entry, url: url, document: original) { [weak self, weak original] ok in
+                guard ok, let self, let original else { return }
+                self.showTextCopy(of: original, url: url)
+            }
+            return nil
+        }
+    }
+
+    /// Every tab showing `original` switches to its text copy (just read, or found still matching its file).
+    func showTextCopy(of original: PDFDocument, url: URL) {
+        let store = OCRStore.shared
+        guard let entry = store.entry(for: BookmarkKey(document: original, url: url)), entry.complete,
+              let copy = OCRCopy.open(store.files(for: entry).copy, of: original) else { return }
+        HighlightStore.shared.attach(copy, url: url)
+        for reader in readerControllers { reader.switchDocument(of: original, to: copy) }
+    }
+
+    /// Every open tab of the file at `path` switches to its text copy (each separately opened copy of the file too).
+    func showTextCopy(forPath path: String) {
+        var originals: [PDFDocument] = []
+        for reader in readerControllers {
+            for tab in reader.tabs where tab.url.path == path && !tab.isRecognized && !originals.contains(where: { $0 === tab.source }) {
+                originals.append(tab.source)
+            }
+        }
+        for original in originals { showTextCopy(of: original, url: URL(fileURLWithPath: path)) }
+    }
+
+    /// Forgets the text of the file at `path`: its tabs show the plain scan again, and the copy is deleted.
+    func forgetText(forPath path: String) {
+        let url = URL(fileURLWithPath: path)
+        var key: BookmarkKey?
+        for reader in readerControllers {
+            for tab in reader.tabs where tab.url.path == path {
+                key = key ?? tab.bookmarkKey
+                reader.switchDocument(of: tab.source, to: tab.source)
+            }
+        }
+        if let key = key ?? PDFDocument(url: url).map({ BookmarkKey(document: $0, url: url) }),
+           let entry = OCRStore.shared.entry(for: key) {
+            OCRStore.shared.forget(entry)
+        }
     }
 
     // MARK: Windows (⌃W)

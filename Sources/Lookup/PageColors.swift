@@ -128,10 +128,10 @@ final class ThemedPage: PDFPage {
         // Highlights that take on the page colours are drawn before the recolouring, so they're recoloured with it.
         let marksInside = marks != nil && palette.followsPageColors
         guard choice.theme.recolours, ThemedPage.drawRecoloured(in: context, as: choice.theme, { inner in
-            super.draw(with: box, to: inner)
+            self.drawContent(box, in: inner)
             if marksInside, let marks { self.drawHighlights(marks, palette: palette, box: box, in: inner) }
         }) else {
-            super.draw(with: box, to: context)
+            drawContent(box, in: context)
             if let marks {
                 drawHighlights(marks, palette: palette, box: box, in: context)
                 drawNoteIcons(marks, palette: palette, box: box, in: context)
@@ -146,7 +146,7 @@ final class ThemedPage: PDFPage {
                 context.clip(to: figures)
                 context.setFillColor(.white)
                 context.fill(figures)
-                super.draw(with: box, to: context)
+                drawContent(box, in: context)
                 if marksInside, let marks { drawHighlights(marks, palette: palette, box: box, in: context) }
                 context.restoreGState()
             }
@@ -161,12 +161,26 @@ final class ThemedPage: PDFPage {
                 context.clip(to: rects)
                 context.setFillColor(.white)
                 context.fill(rects)
-                super.draw(with: box, to: context)
+                drawContent(box, in: context)
                 context.restoreGState()
                 drawHighlights(marks, palette: palette, box: box, in: context)
             }
         }
         drawNoteIcons(marks, palette: palette, box: box, in: context)
+    }
+
+    /// The page itself. A scanned book's text copy draws the original's scan first, underneath its invisible text
+    /// and its annotations (copied from the original); PDFKit's own drawing paints no background, so the scan shows.
+    /// Drawing the original's CoreGraphics page this way matched PDFKit's drawing of it pixel for pixel.
+    private func drawContent(_ box: PDFDisplayBox, in context: CGContext) {
+        if let scan = ScanSources.original(under: self) {
+            context.saveGState()
+            context.concatenate(transform(for: box))
+            context.clip(to: bounds(for: box))
+            context.drawPDFPage(scan)
+            context.restoreGState()
+        }
+        super.draw(with: box, to: context)
     }
 
     /// Draws `draw` into `context`'s clip, recoloured: first into a bitmap of the clip's size in device pixels (on
