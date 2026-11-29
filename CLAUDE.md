@@ -548,7 +548,10 @@ the closing one, no blank line), so "costs $5 and $10" stays text (`MathText.seg
   inline (rows, menus), `maxHeight` shrinks a formula to fit a fixed row. A formula that fails shows as typed in
   `failedColor`. `MathRenderer` caches pictures (NSCache, by formula, size, colour, style, scale). Shortcuts
   (`MathShortcuts`, pure: `\name{#1}{#2} = …`, at most 10 rounds) expand first. Nothing is loaded until a formula is
-  first shown (`MathRenderer.typesetCount`: 0 at launch); off (`Preferences.typesetsMath`), nothing is.
+  first shown (`MathRenderer.typesetCount`: 0 at launch); off (`Preferences.typesetsMath`), nothing is. Measured
+  (2026-11-29, notes with one physics formula each, 2× screen): ~0.4 ms per formula; the cache holds 500 ≈ 25 MB and
+  stays there (5,000 drawn: +37 MB in all, ~16 MB of it kept by malloc after the cache empties, not growing further);
+  strings kept alive keep their pictures (~50 KB each), but rows are reused, so only what's on screen holds any.
 - **Where it shows typeset:** the note shown on hover (`NoteBubbleView.shown`), the note box's preview strip
   (`NoteEditorView.preview`, only while the text has math; the box grows by it), the Highlights rows (notes only:
   highlighted text is the PDF's own; heights from `MathText.labelHeight`, TextKit, since a label's `cellSize` ignores
