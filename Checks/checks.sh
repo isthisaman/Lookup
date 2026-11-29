@@ -50,6 +50,17 @@ make_pdfs() {
 cd "$REPO"
 SRCS=(); for f in Sources/Lookup/*.swift; do [[ "$f" == */main.swift ]] || SRCS+=("$f"); done
 
+# Test apps are copies of Lookup that claim PDFs, so macOS would list every one in Finder's Open With and in
+# Spotlight. They're built in a folder Spotlight skips (".noindex") and taken off Launch Services' list as soon as
+# each one quits. Apps from before this (straight in $BUILD) are removed the same way.
+LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+APPS=$BUILD/apps.noindex
+mkdir -p "$APPS"
+for old in "$BUILD"/*.app; do
+  [ -d "$old" ] || continue
+  "$LSREGISTER" -u "$old" >/dev/null 2>&1; rm -rf "${old:?}"
+done
+
 # SwiftMath (Sources/SwiftMath, its own module in Swift 5 mode): compiled once into a library every check links,
 # again only when its sources change.
 SM=$BUILD/swiftmath
@@ -92,7 +103,7 @@ ui() {
   local name=$1 id=$2; shift 2
   local envs=() files=()
   for a in "$@"; do if [[ "$a" == *=* ]]; then envs+=(--env "$a"); else files+=("$a"); fi; done
-  local app=$BUILD/$id.app out=$OUT/$id
+  local app=$APPS/$id.app out=$OUT/$id
   mkdir -p "$out"
   if ! swiftc -swift-version 6 -O -module-name Lookup "${LINK[@]}" "${SRCS[@]}" "$C/QuietMode.swift" "$C/$name/main.swift" \
        -o "$BUILD/$id" 2> "$BUILD/$id.log"; then
@@ -117,6 +128,7 @@ ui() {
   open ${background[@]+"${background[@]}"} -W -n --env HARNESS_OUT="$out" --env HARNESS_QUIET=$QUIET ${envs[@]+"${envs[@]}"} \
        --stdout "$out/log.txt" --stderr "$out/log.txt" -a "$app" ${files[@]+"${files[@]}"} --args -AppleShowScrollBars Always
   kill $poller 2>/dev/null; wait $poller 2>/dev/null
+  "$LSREGISTER" -u "$app" >/dev/null 2>&1   # off Finder's Open With list again
   # Leave no preferences behind in ~/Library/Preferences (the test app's own, never the owner's Lookup's).
   defaults delete "local.lookup.test.$id" >/dev/null 2>&1
   rm -f "${HOME:?}/Library/Preferences/local.lookup.test.${id:?}.plist"

@@ -65,7 +65,9 @@ contents-index, search-matcher, search-titles, find-matcher, navigation, split-l
 help-content, link-layout, page-colors, copy-text, bookmarks-store, highlights-store, math-text, page-analysis) just
 run; one that ends with a non-zero status and no FAIL line (a crash takes its unwritten lines along) fails. Test apps (animation, bookmarks, contents, find, fitpage, help, highlights, history, library,
 linkclick, linkpreview, math, memory, pagebox, pagecolors, pagelayout, copytext, peek, search, split, tabs, windows) get their
-own bundle id `local.lookup.test.<id>` (`build/Lookup.app` shares UserDefaults with the owner's real app) and report
+own bundle id `local.lookup.test.<id>` (`build/Lookup.app` shares UserDefaults with the owner's real app), are built
+in `Checks/out/build/apps.noindex/` (Spotlight skips it) and taken off Launch Services' list (`lsregister -u`) as soon as
+they quit: they claim PDFs, so otherwise every one showed in Finder's Open With and in Spotlight. They report
 `PASS` / `FAIL` / `SKIP` lines and a `RESULT` line. Test PDFs come from `Checks/tools` (made on first run). macOS
 doesn't hand a test app its files in the order given to `open`, and not reliably sorted by name either (it has grouped
 them by folder; once smallest file first), so a check that depends on tab order puts the tabs in order itself (split
