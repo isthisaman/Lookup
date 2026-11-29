@@ -64,8 +64,8 @@ check("search: finds words in the text", byText.map(\.id) == ["first"])
 // MARK: Help.md itself
 
 let topics = HelpDocument.bundled
-let expected = ["opening", "tabs", "search", "find", "contents", "pages", "split", "reopening", "look", "shortcuts"]
-check("Help.md has the 10 topics, in order", topics.map(\.id) == expected, "\(topics.map(\.id))")
+let expected = ["opening", "tabs", "search", "find", "contents", "highlights", "pages", "split", "reopening", "look", "shortcuts"]
+check("Help.md has the 11 topics, in order", topics.map(\.id) == expected, "\(topics.map(\.id))")
 check("every topic has a title and text", topics.allSatisfy { !$0.title.isEmpty && !$0.blocks.isEmpty })
 check("topic ids are unique", Set(topics.map(\.id)).count == topics.count)
 

@@ -6,7 +6,7 @@ import AppKit
 /// reader window.
 struct TabSearchCandidate: Sendable {
     /// ⌘K lists tabs, recent and folder PDFs; ⌘L windows; ⌘; this PDF's bookmarks and contents entries.
-    enum Kind: Sendable { case tab, recent, folder, window, bookmark, chapter }
+    enum Kind: Sendable { case tab, recent, folder, window, bookmark, highlight, note, chapter }
     let title: String
     /// Matched like a folder (word starts), and shown dimmed after the title unless there's a `detail`, e.g.
     /// "~/Downloads/Books". For a window: the names of its tabs.
@@ -118,8 +118,9 @@ enum TabSearchMatcher {
         case .recent: 1
         case .folder: 2
         case .window: 3
-        case .bookmark: 4   // ⌘;: bookmarks first, then the contents (in book order: `recency` counts down)
-        case .chapter: 5
+        case .bookmark: 4   // ⌘;: bookmarks first, then highlights and notes, then the contents (in book order:
+        case .highlight, .note: 5   // `recency` counts down)
+        case .chapter: 6
         }
     }
 }
@@ -575,13 +576,15 @@ final class TabSearchView: NSView, NSTextFieldDelegate, NSTableViewDataSource, N
         case .folder: "folder"
         case .window: "macwindow"
         case .bookmark: "bookmark"
+        case .highlight: "highlighter"
+        case .note: "note.text"
         case .chapter: "list.bullet.indent"
         }
         cell.configure(title: candidate.title, matched: result.titleRanges,
                        detail: candidate.detail ?? (candidate.kind == .recent ? "Recent · \(candidate.folder)" : candidate.folder),
                        symbol: symbol,
                        // A folder path says the most at its end; a window's list of tabs (or a chapter's name) at its start.
-                       cutsEnd: candidate.kind == .window || candidate.kind == .chapter,
+                       cutsEnd: [.window, .chapter, .highlight, .note].contains(candidate.kind),
                        trailing: candidate.trailing ?? "")
         return cell
     }

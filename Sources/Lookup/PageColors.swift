@@ -123,21 +123,50 @@ final class ThemedPage: PDFPage {
     override func draw(with box: PDFDisplayBox, to context: CGContext) {
         Self.draws.withLock { $0 += 1 }
         let choice = PageColors.current
-        guard choice.theme.recolours,
-              ThemedPage.drawRecoloured(in: context, as: choice.theme, { super.draw(with: box, to: $0) }) else {
+        let marks = self.marks
+        let palette = HighlightColors.current
+        // Highlights that take on the page colours are drawn before the recolouring, so they're recoloured with it.
+        let marksInside = marks != nil && palette.followsPageColors
+        guard choice.theme.recolours, ThemedPage.drawRecoloured(in: context, as: choice.theme, { inner in
+            super.draw(with: box, to: inner)
+            if marksInside, let marks { self.drawHighlights(marks, palette: palette, box: box, in: inner) }
+        }) else {
             super.draw(with: box, to: context)
+            if let marks {
+                drawHighlights(marks, palette: palette, box: box, in: context)
+                drawNoteIcons(marks, palette: palette, box: box, in: context)
+            }
             return
         }
-        guard choice.leavesFigures else { return }
-        let figures = figureRects(for: box)
-        guard !figures.isEmpty else { return }
-        // Figures as they are, on white: drawn again inside them.
-        context.saveGState()
-        context.clip(to: figures)
-        context.setFillColor(.white)
-        context.fill(figures)
-        super.draw(with: box, to: context)
-        context.restoreGState()
+        if choice.leavesFigures {
+            let figures = figureRects(for: box)
+            if !figures.isEmpty {
+                // Figures as they are, on white: drawn again inside them.
+                context.saveGState()
+                context.clip(to: figures)
+                context.setFillColor(.white)
+                context.fill(figures)
+                super.draw(with: box, to: context)
+                if marksInside, let marks { drawHighlights(marks, palette: palette, box: box, in: context) }
+                context.restoreGState()
+            }
+        }
+        guard let marks else { return }
+        if !palette.followsPageColors {
+            // Highlights in their own colours, like a marker on the printed page: the page as it is (on white)
+            // inside them, then the colour over it.
+            let rects = shownRects(marks.highlights.flatMap(\.rects), box: box)
+            if !rects.isEmpty {
+                context.saveGState()
+                context.clip(to: rects)
+                context.setFillColor(.white)
+                context.fill(rects)
+                super.draw(with: box, to: context)
+                context.restoreGState()
+                drawHighlights(marks, palette: palette, box: box, in: context)
+            }
+        }
+        drawNoteIcons(marks, palette: palette, box: box, in: context)
     }
 
     /// Draws `draw` into `context`'s clip, recoloured: first into a bitmap of the clip's size in device pixels (on

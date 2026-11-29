@@ -132,7 +132,8 @@ final class HelpHarness {
                          settled, firstTopic - settled, withHelp - settled, withSettings - withHelp, closed - settled))
             // Help reads +19…24 MB from run to run; the limit catches drawing the whole page again (+80 MB).
             check("Help adds less than 35 MB", withHelp - settled < 35, String(format: "+%.1f MB", withHelp - settled))
-            check("Settings adds less than 25 MB", withSettings - withHelp < 25, String(format: "+%.1f MB", withSettings - withHelp))
+            // Settings read +22 MB before its Highlights page and +25 MB with it (2026-11-29: the owner raised this limit).
+            check("Settings adds less than 28 MB", withSettings - withHelp < 28, String(format: "+%.1f MB", withSettings - withHelp))
             // What stays is mostly macOS's one-time cost of drawing these controls: opening and closing the old
             // single-page Settings on main left +15 MB too.
             check("closed again, under 30 MB stays", closed - settled < 30, String(format: "+%.1f MB", closed - settled))
@@ -147,7 +148,7 @@ final class HelpHarness {
         guard let window = help.window else { check("Help window builds", false); return }
         window.appearance = NSAppearance(named: .aqua)   // snapshots read better light
         check("Lookup Help opens the Help window", window.isVisible && window.title == "Lookup Help")
-        check("10 topics listed, the first one shown", help.listed.count == 10 && help.topic?.id == "opening"
+        check("11 topics listed, the first one shown", help.listed.count == 11 && help.topic?.id == "opening"
               && help.list.selectedRow == 0, "\(help.listed.count) \(help.topic?.id ?? "none")")
         let (fits, measures) = textFits(help)
         check("the text wraps inside the window, no line past the right edge", fits, measures)
@@ -282,7 +283,7 @@ final class HelpHarness {
               "\(before ?? "-") → \(help.topic?.id ?? "-")")
         search(help, "")
         await pause(50)
-        check("clearing the search lists every topic again", help.listed.count == 10)
+        check("clearing the search lists every topic again", help.listed.count == 11)
 
         // Links in the text.
         help.follow("lookup-help:pages")

@@ -158,8 +158,8 @@ final class BookmarksHarness {
 
         // The Go menu.
         let go = goMenuTitles()
-        check("Go menu: Search Contents and Bookmarks…, Add Bookmark, Bookmarks, Next / Previous Bookmark",
-              ["Search Contents and Bookmarks…", "Add Bookmark", "Bookmarks", "Next Bookmark", "Previous Bookmark"].allSatisfy(go.contains), "\(go)")
+        check("Go menu: Search Contents, Bookmarks and Highlights…, Add Bookmark, Bookmarks, Next / Previous Bookmark",
+              ["Search Contents, Bookmarks and Highlights…", "Add Bookmark", "Bookmarks", "Next Bookmark", "Previous Bookmark"].allSatisfy(go.contains), "\(go)")
         check("⌘D and ⌘; by default; next / previous have none", ShortcutStore.shared.shortcut(for: Commands.addBookmark)?.displayString == "⌘D"
               && ShortcutStore.shared.shortcut(for: Commands.searchContents)?.displayString == "⌘;"
               && ShortcutStore.shared.shortcut(for: Commands.nextBookmark) == nil && ShortcutStore.shared.shortcut(for: Commands.previousBookmark) == nil)
@@ -417,8 +417,8 @@ final class BookmarksHarness {
               "\(picked?.title ?? "none") \(picked?.trailing ?? "") \(picked?.detail ?? "")")
         check("…pages on the right; a chapter says nothing about where it is",
               listed[0].trailing == "5" && listed.first { $0.title == "Preface" }?.detail == "" && listed.first { $0.title == "Chapter 9" }?.trailing == "51")
-        check("placeholder names the PDF", overlay.field.placeholderAttributedString?.string == "Search contents and bookmarks of “toc”"
-              || overlay.field.placeholderString == "Search contents and bookmarks of “toc”", overlay.field.placeholderAttributedString?.string ?? "")
+        check("placeholder names the PDF", overlay.field.placeholderAttributedString?.string == "Search contents, bookmarks and highlights of “toc”"
+              || overlay.field.placeholderString == "Search contents, bookmarks and highlights of “toc”", overlay.field.placeholderAttributedString?.string ?? "")
 
         search("ch 8")
         check("“ch 8” finds Chapter 8", results.first == "Chapter 8", "\(results.prefix(3))")
@@ -459,7 +459,7 @@ final class BookmarksHarness {
         // A PDF with neither.
         await select("a")
         reader.openContentsSearch()
-        check("a PDF with neither says so", overlay.listed.isEmpty && overlay.emptyText == "This PDF has no table of contents or bookmarks.",
+        check("a PDF with neither says so", overlay.listed.isEmpty && overlay.emptyText == "This PDF has no table of contents, bookmarks or highlights.",
               overlay.emptyText)
         overlay.onDismiss?()
 

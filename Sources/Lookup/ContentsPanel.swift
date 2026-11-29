@@ -130,11 +130,17 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
     private let outlineView = ContentsOutlineView()
     private let emptyLabel = NSTextField(labelWithString: "No table of contents")
 
-    /// Contents | Bookmarks.
-    let sideSwitch = NSSegmentedControl(labels: ["Contents", "Bookmarks"], trackingMode: .selectOne, target: nil, action: nil)
+    /// Contents | Bookmarks | Highlights.
+    let sideSwitch = NSSegmentedControl(labels: ContentsPanelView.sideNames, trackingMode: .selectOne, target: nil, action: nil)
+    static let sideNames = ["Contents", "Bookmarks", "Highlights"]
+    private static let sideSymbols = ["list.bullet", "bookmark", "highlighter"]
+    /// The Highlights side (HighlightList.swift).
+    let highlightList = HighlightListView()
     let bookmarkScroll = NSScrollView()
     let bookmarkTable = BookmarkTableView()
     let bookmarkEmpty = NSTextField(wrappingLabelWithString: "")
+    private(set) lazy var bookmarkClearButton = makeClearAllButton(target: self, action: #selector(clearAllBookmarks(_:)),
+                                                                   label: "Clear all bookmarks in this PDF")
     /// The tab's bookmarks, in page order, as listed.
     private(set) var bookmarks: [Bookmark] = []
     /// The bookmark highlighted for the reading position (or the one last clicked), and the one the reading position
@@ -218,8 +224,10 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
         sideSwitch.controlSize = .small
         sideSwitch.target = self
         sideSwitch.action = #selector(sideChanged(_:))
-        sideSwitch.setAccessibilityLabel("Show contents or bookmarks")
+        sideSwitch.setAccessibilityLabel("Show contents, bookmarks or highlights")
+        for (segment, name) in Self.sideNames.enumerated() { sideSwitch.setToolTip(name, forSegment: segment) }
         addSubview(sideSwitch)
+        addSubview(highlightList)
 
         let bookmarkColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("bookmark"))
         bookmarkColumn.resizingMask = .autoresizingMask
@@ -231,13 +239,14 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
         bookmarkTable.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
         bookmarkTable.backgroundColor = .clear
         bookmarkTable.focusRingType = .none
+        bookmarkTable.allowsMultipleSelection = true   // ⌘-click, ⇧-click, ⌘A; ⌫ deletes them all
         bookmarkTable.dataSource = self
         bookmarkTable.delegate = self
         bookmarkTable.target = self
         bookmarkTable.action = #selector(bookmarkClicked(_:))
         bookmarkTable.doubleAction = #selector(bookmarkDoubleClicked(_:))
         bookmarkTable.onRename = { [weak self] row in self?.beginRenaming(row) }
-        bookmarkTable.onDelete = { [weak self] row in self?.deleteBookmark(row) }
+        bookmarkTable.onDelete = { [weak self] rows in self?.deleteBookmarks(rows) }
         bookmarkTable.onDone = { [weak self] in self?.giveKeysToPage() }
         bookmarkTable.setAccessibilityLabel("Bookmarks")
         bookmarkScroll.documentView = bookmarkTable
@@ -253,6 +262,7 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
         bookmarkEmpty.textColor = Theme.dimText
         bookmarkEmpty.alignment = .center
         addSubview(bookmarkEmpty)
+        addSubview(bookmarkClearButton)
 
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(listScrolled(_:)),
@@ -263,7 +273,7 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
         center.addObserver(self, selector: #selector(bookmarksChanged), name: BookmarkStore.didChange, object: nil)
         center.addObserver(self, selector: #selector(settingsChanged), name: Preferences.didChange, object: nil)
         center.addObserver(self, selector: #selector(shortcutsChanged), name: ShortcutStore.didChange, object: nil)
-        sideSwitch.selectedSegment = Preferences.contentsShowsBookmarks ? 1 : 0
+        sideSwitch.selectedSegment = selectedSide
         updateVisibility()
     }
 
@@ -275,7 +285,7 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
     /// Closing (hidden at once, or at the end of the slide): if the bookmark list has the keys, they go back to the
     /// page first. Once hidden, AppKit would give them to the window, and the page would ignore keys until clicked.
     override var isHidden: Bool {
-        willSet { if newValue, !isHidden { releaseKeys() } }
+        willSet { if newValue, !isHidden { highlightList.releaseKeys(); releaseKeys() } }
     }
 
     override func resizeSubviews(withOldSize oldSize: NSSize) {
@@ -289,7 +299,22 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
         let top = topInset + Self.headerHeight
         let list = NSRect(x: 0, y: top, width: bounds.width, height: max(0, bounds.height - top))
         scrollView.frame = list
-        bookmarkScroll.frame = list
+        bookmarkScroll.frame = NSRect(x: list.minX, y: list.minY, width: list.width, height: max(0, list.height - clearAllFooterHeight))
+        let buttonSize = bookmarkClearButton.intrinsicContentSize
+        bookmarkClearButton.frame = NSRect(x: 14, y: list.maxY - clearAllFooterHeight + (clearAllFooterHeight - buttonSize.height) / 2,
+                                           width: buttonSize.width, height: buttonSize.height)
+        highlightList.frame = list
+        // Too narrow for three words: the switch shows symbols (their names as tooltips and for VoiceOver).
+        let narrow = bounds.width < 236
+        for (segment, name) in Self.sideNames.enumerated() {
+            if narrow {
+                sideSwitch.setLabel("", forSegment: segment)
+                sideSwitch.setImage(NSImage(systemSymbolName: Self.sideSymbols[segment], accessibilityDescription: name), forSegment: segment)
+            } else {
+                sideSwitch.setImage(nil, forSegment: segment)
+                sideSwitch.setLabel(name, forSegment: segment)
+            }
+        }
         let labelHeight = emptyLabel.intrinsicContentSize.height
         emptyLabel.frame = NSRect(x: 8, y: list.minY + 32, width: max(0, list.width - 16), height: labelHeight)
         bookmarkEmpty.preferredMaxLayoutWidth = max(0, list.width - 32)
@@ -304,15 +329,18 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
 
     // MARK: Contents | Bookmarks
 
-    var showsBookmarks: Bool { Preferences.contentsShowsBookmarks }
+    var showsBookmarks: Bool { Preferences.contentsShowsBookmarks && !Preferences.contentsShowsHighlights }
+    var showsHighlights: Bool { Preferences.contentsShowsHighlights }
+    private var selectedSide: Int { showsHighlights ? 2 : showsBookmarks ? 1 : 0 }
 
     @objc private func sideChanged(_ sender: Any?) {
-        let bookmarks = sideSwitch.selectedSegment == 1
-        if bookmarks != Preferences.contentsShowsBookmarks { Preferences.contentsShowsBookmarks = bookmarks }
+        let side = sideSwitch.selectedSegment
+        if (side == 2) != Preferences.contentsShowsHighlights { Preferences.contentsShowsHighlights = side == 2 }
+        if side != 2, (side == 1) != Preferences.contentsShowsBookmarks { Preferences.contentsShowsBookmarks = side == 1 }
     }
 
     @objc private func settingsChanged() {
-        sideSwitch.selectedSegment = showsBookmarks ? 1 : 0
+        sideSwitch.selectedSegment = selectedSide
         if showsBookmarks {
             if bookmarksStale, isTracking, isLoaded { reloadBookmarks() } else { updateCurrentBookmark() }
         }
@@ -327,12 +355,16 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
     /// Shows the side chosen: the contents (or its "No table of contents") or the bookmarks (or how to make one).
     private func updateVisibility() {
         let hasContents = state?.root != nil
-        scrollView.isHidden = showsBookmarks || !isLoaded || !hasContents
-        emptyLabel.isHidden = showsBookmarks || !isLoaded || state == nil || hasContents
+        let otherSide = showsBookmarks || showsHighlights
+        scrollView.isHidden = otherSide || !isLoaded || !hasContents
+        emptyLabel.isHidden = otherSide || !isLoaded || state == nil || hasContents
+        highlightList.isHidden = !showsHighlights || !isLoaded || state == nil
+        highlightList.setActive(showsHighlights && isTracking && isLoaded && state != nil)
         let listsBookmarks = showsBookmarks && isLoaded && state != nil && !bookmarksStale
         let listHidden = !listsBookmarks || bookmarks.isEmpty
         if listHidden { releaseKeys() }
         bookmarkScroll.isHidden = listHidden
+        bookmarkClearButton.isHidden = listHidden
         bookmarkEmpty.isHidden = !listsBookmarks || !bookmarks.isEmpty
     }
 
@@ -410,12 +442,15 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
     }
 
     private func highlightBookmark() {
+        guard bookmarkTable.selectedRowIndexes.count <= 1 else { return }   // several chosen to delete: left alone
         guard let row = bookmarks.firstIndex(where: { $0.id == currentBookmark }) else { bookmarkTable.deselectAll(nil); return }
         if bookmarkTable.selectedRow != row { bookmarkTable.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false) }
         bookmarkTable.scrollRowToVisible(row)
     }
 
     @objc private func bookmarkClicked(_ sender: Any?) {
+        // ⌘- or ⇧-click only selects (several, to delete them); a plain click goes there.
+        if let flags = NSApp.currentEvent?.modifierFlags, !flags.intersection([.command, .shift]).isEmpty { return }
         let row = bookmarkTable.clickedRow
         guard bookmarks.indices.contains(row), let reader = pdfView as? ReaderView else { return }
         let bookmark = bookmarks[row]
@@ -478,7 +513,21 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
         if !holdsReloads, reloadAfterRename { reloadBookmarks() }
     }
 
-    /// ⌫: deletes the bookmark (⌘Z puts it back).
+    /// ⌫: deletes the selected bookmarks; several at once are one undo step (⌘Z puts them back).
+    func deleteBookmarks(_ rows: IndexSet) {
+        guard rows.count > 1 else {
+            if let row = rows.first { deleteBookmark(row) }
+            return
+        }
+        guard let key = bookmarkKey else { return }
+        let removed = rows.filter { bookmarks.indices.contains($0) }.map { bookmarks[$0] }
+            .compactMap { BookmarkStore.shared.delete($0.id, for: key) }
+        guard !removed.isEmpty else { return }
+        BookmarkClearUndo.shared.registerPuttingBack(ClearedBookmarks(removed, key: key, name: "Delete Bookmarks",
+                                                                      undoManager: window?.undoManager))
+    }
+
+    /// Deletes one bookmark (⌘Z puts it back).
     func deleteBookmark(_ row: Int) {
         guard bookmarks.indices.contains(row), let key = bookmarkKey,
               let removed = BookmarkStore.shared.delete(bookmarks[row].id, for: key) else { return }
@@ -503,6 +552,11 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
         guard let undo = window?.undoManager else { return }
         undo.registerUndo(withTarget: self, selector: selector, object: deleted)
         undo.setActionName("Delete Bookmark")
+    }
+
+    /// Clear All… under the list: the window asks first (Go ▸ Clear All Bookmarks…).
+    @objc private func clearAllBookmarks(_ sender: Any?) {
+        NSApp.sendAction(#selector(ReaderWindowController.clearAllBookmarks(_:)), to: nil, from: sender)
     }
 
     /// Esc in the list: keys go back to the page.
@@ -546,6 +600,7 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
     func show(_ state: ContentsState?, in pdfView: PDFView?) {
         if state === self.state, pdfView === self.pdfView, isTracking { return }
         track(pdfView)
+        highlightList.show(document: state?.document, url: state?.url, in: pdfView as? ReaderView)
         guard state !== self.state else {
             updateCurrentItem(scrollToIt: true)
             if showsBookmarks, bookmarksStale, isLoaded { reloadBookmarks() } else { updateCurrentBookmark() }
@@ -580,16 +635,18 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
         restoreState()
         isLoaded = true
         if showsBookmarks { reloadBookmarks() }   // the bookmarks file is read only for the Bookmarks side
-        updateVisibility()
+        updateVisibility()   // (the Highlights side reads its PDF's highlights when it becomes active)
         updateCurrentItem(scrollToIt: true)
     }
 
     /// Stops following the page while the panel is closed. What it shows stays as it is.
     func stopTracking() {
         guard isTracking else { return }
-        releaseKeys()   // the panel is closing
+        highlightList.releaseKeys()   // the panel is closing
+        releaseKeys()
         saveState()
         track(nil)
+        highlightList.setActive(false)
     }
 
     private func track(_ newView: PDFView?) {
@@ -646,6 +703,7 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
     @objc private func readingPositionChanged(_ notification: Notification) {
         updateCurrentItem(scrollToIt: true)
         updateCurrentBookmark()
+        highlightList.updateCurrent()
     }
 
     /// The contents entry being read (`PDFView.readingLines`: a little below the top edge of the page view, or the
@@ -778,7 +836,7 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
 @MainActor
 final class BookmarkTableView: NSTableView {
     var onRename: ((Int) -> Void)?
-    var onDelete: ((Int) -> Void)?
+    var onDelete: ((IndexSet) -> Void)?
     var onDone: (() -> Void)?
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -793,8 +851,8 @@ final class BookmarkTableView: NSTableView {
 
     override func keyDown(with event: NSEvent) {
         switch event.keyCode {
-        case 36, 76: if selectedRow >= 0 { onRename?(selectedRow) }   // Return, Enter
-        case 51, 117: if selectedRow >= 0 { onDelete?(selectedRow) }  // ⌫, ⌦
+        case 36, 76: if selectedRowIndexes.count == 1 { onRename?(selectedRow) }   // Return, Enter (one at a time)
+        case 51, 117: if !selectedRowIndexes.isEmpty { onDelete?(selectedRowIndexes) }   // ⌫, ⌦: all selected
         case 53: onDone?()                                            // Esc
         default: super.keyDown(with: event)
         }
@@ -869,6 +927,12 @@ final class ContentsOutlineView: NSOutlineView {
     override func viewDidHide() { hoveredRow = -1 }
 }
 
+/// A row's cell that shows whether the row is selected (contents entries, bookmarks, highlights).
+@MainActor
+protocol SelectableRowCell: AnyObject {
+    var isSelected: Bool { get set }
+}
+
 /// Row background: the selected-tab gray for the current entry, a lighter gray on hover.
 @MainActor
 final class ContentsRowView: NSTableRowView {
@@ -880,14 +944,14 @@ final class ContentsRowView: NSTableRowView {
         didSet { cells.forEach { $0.isSelected = isSelected } }
     }
 
-    private var cells: [ContentsCellView] { subviews.compactMap { $0 as? ContentsCellView } }
+    private var cells: [SelectableRowCell] { subviews.compactMap { $0 as? SelectableRowCell } }
     private var rowRect: NSRect { bounds.insetBy(dx: ContentsOutlineView.sideMargin, dy: 1) }
 
     override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
 
     override func didAddSubview(_ subview: NSView) {
         super.didAddSubview(subview)
-        (subview as? ContentsCellView)?.isSelected = isSelected
+        (subview as? SelectableRowCell)?.isSelected = isSelected
     }
 
     override func drawBackground(in dirtyRect: NSRect) {
@@ -904,7 +968,7 @@ final class ContentsRowView: NSTableRowView {
 
 /// One entry: its title, and its page number dimmed on the right.
 @MainActor
-final class ContentsCellView: NSTableCellView {
+final class ContentsCellView: NSTableCellView, SelectableRowCell {
     private let title = NSTextField(labelWithString: "")
     private let page = NSTextField(labelWithString: "")
 

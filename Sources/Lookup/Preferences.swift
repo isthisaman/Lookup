@@ -194,11 +194,48 @@ enum Preferences {
         customPageThemes = customPageThemes.filter { $0.id != id }
     }
 
+    /// Highlights (Highlights.swift): the colours, in order (1 to 8; names optional).
+    static var highlightColors: [HighlightColor] {
+        get { HighlightColorStorage.colors(in: defaults) }
+        set {
+            let colors = Array(newValue.prefix(HighlightColor.maxCount))
+            defaults.set(colors.isEmpty ? nil : try? JSONEncoder().encode(colors), forKey: HighlightColorStorage.colorsKey)
+            changed()
+        }
+    }
+
+    /// The colour new highlights take: the one used last (one that's gone means the first).
+    static var highlightColorID: String {
+        get {
+            let colors = highlightColors
+            let id = defaults.string(forKey: HighlightColorStorage.chosenKey)
+            return colors.first { $0.id == id }?.id ?? colors[0].id
+        }
+        set {
+            guard newValue != defaults.string(forKey: HighlightColorStorage.chosenKey) else { return }
+            defaults.set(newValue, forKey: HighlightColorStorage.chosenKey)
+            changed()
+        }
+    }
+
+    /// Whether highlights take on the page colours (recoloured with Sepia, Dark…); off, they keep their own.
+    static var highlightsFollowPageColors: Bool {
+        get { defaults.object(forKey: HighlightColorStorage.followsKey) as? Bool ?? true }
+        set { defaults.set(newValue, forKey: HighlightColorStorage.followsKey); changed() }
+    }
+
+    /// Whether the contents panel shows the Highlights side (else Contents or Bookmarks, `contentsShowsBookmarks`).
+    static var contentsShowsHighlights: Bool {
+        get { defaults.bool(forKey: "contentsShowsHighlights") }
+        set { defaults.set(newValue, forKey: "contentsShowsHighlights"); changed() }
+    }
+
     /// Tells every window that settings changed (after Restore Defaults removed some).
     static func notifyChanged() { changed() }
 
     private static func changed() {
         PageColors.use(PageThemeStorage.choice(in: defaults))   // read by page drawing on other threads (also after Restore Defaults)
+        HighlightColors.use(HighlightColorStorage.palette(in: defaults))
         NotificationCenter.default.post(name: didChange, object: nil)
     }
 }

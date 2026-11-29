@@ -60,7 +60,7 @@ code many features share: `ReaderView`, how `ReaderWindowController` shows, swit
 checks when adding features. Each `Checks/<name>/main.swift` is compiled with
 `Sources/Lookup/*.swift` **minus `main.swift`** (it must define `launchStart`). Window-free ones (shortcuts,
 contents-index, search-matcher, search-titles, find-matcher, navigation, split-layout, page-numbers, folder-scan,
-help-content, link-layout, page-colors, copy-text, bookmarks-store) just run. Test apps (animation, bookmarks, contents, find, fitpage, help, history, library,
+help-content, link-layout, page-colors, copy-text, bookmarks-store, highlights-store) just run. Test apps (animation, bookmarks, contents, find, fitpage, help, highlights, history, library,
 linkclick, linkpreview, memory, pagebox, pagecolors, pagelayout, copytext, peek, search, split, tabs, windows) get their
 own bundle id `local.lookup.test.<id>` (`build/Lookup.app` shares UserDefaults with the owner's real app) and report
 `PASS` / `FAIL` / `SKIP` lines and a `RESULT` line. Test PDFs come from `Checks/tools` (made on first run). macOS
@@ -466,6 +466,69 @@ spaces (`PageTheme.nameProblem`). One choice for every PDF, plus `leavesFiguresA
   tagged by position in `Preferences.pageThemes`) above New Theme…, Edit Themes… and Next Page Colours (commands).
   Restore Defaults resets the choice and the figures checkbox but keeps the owner's themes.
 
+**Highlights and notes** (Highlights.swift: model, store, page marks; HighlightDrawing.swift; HighlightActions.swift:
+making, notes, mouse, menus, marker mode, Undo, copying out; HighlightViews.swift: note box, shown note, palette,
+swatches; HighlightList.swift: the panel's side; HighlightSettings.swift; the plan in Plans/highlights-and-notes.md).
+- **Saved** like bookmarks, never in the PDF: `HighlightStore.shared`, Application Support/<bundle id>/highlights.json
+  (its own file; an unreadable one moved aside), one `AnnotatedFile` per PDF found by `BookmarkMatching` (generic over
+  `SavedPDFEntry`). A `Highlight` keeps its text as `TextPiece`s (ranges of `PDFPage.string`, as ⌘F's matches), one
+  `PageRect` per line (page space, so drawing needs no text layout), its text (`CleanText`), colour id and optional note;
+  a `PageNote` is a free note (icon's top-left in page space, `iconSize` 14 page points). Every change is a
+  `HighlightChange` (add/replace by id, remove); applying one returns its opposite, which Undo applies
+  (`HighlightUndoTarget`; Redo goes on the same undo manager, kept in the record). Read when a PDF opens:
+  `AppDelegate.loadDocument` → `attach` after a zero-delay delay, so never on the first frame.
+- **Drawing:** PDFKit draws pages on background threads, so each page carries an immutable `PageMarks` (rects, colour
+  ids, pencils, note icons; an associated object set on the main thread), and colours come from `HighlightColors.current`
+  (a lock, set by `Preferences.changed()`). `ThemedPage.draw` multiplies the highlights over the page: inside
+  `drawRecoloured` when they take on the page colours (default), else after it, over the page drawn again on white
+  inside them (like "leave figures alone"); note icons and pencils last. Redraw = `needsDisplay`
+  (`highlightsChanged`, or `settingsChanged` seeing a new `drawnPalette`).
+- **Making:** ⇧⌘H (`highlightOrMark`, stored as "H"+⇧⌘) highlights the selection, joining highlights it overlaps (notes
+  kept), else starts / stops marker mode (the menu title follows). ⇧⌘N (`addNote`): selection → highlight + note box;
+  else at the pointer the highlight's note or a new free note; off the page, the margin by the reading spot. Right-click
+  items (`highlightMenuItems`) go above the window's and PDFKit's; colours are a `SwatchRowView` row.
+- **Notes:** `NoteEditorView` (TextKit 1: a TextKit 2 view freed after the box crashed asking it for layout) beside the
+  highlight's last line (its last line in view, for one taller than the window) or the icon; its text area is sized in
+  `init` (a box made at the size it keeps never gets a resize), clicks in its margin stay in it, and typing has its own
+  undo list (`undoManager(for:)`: on the window's list the steps outlived the box). Saved 0.5 s after typing and on
+  closing, through the session's key; one undo step per box, putting back the words only (a colour changed meanwhile
+  stays); a free note left empty goes. It saves and closes before its view leaves the window (`viewWillMove(toWindow:)`:
+  a tab closed, unloaded, moved or switched away from — removing a view sends no `textDidEndEditing`) or its PDF
+  changes (`document` willSet). Only Esc gives the keys back to the page: taking them while AppKit is moving them
+  elsewhere (a split's other half) bounced the switch back. Resting on a pencil or icon shows `NoteBubbleView` after the link preview's wait. A note icon's press is
+  handled by `ReaderView.mouseDown`/`Dragged`/`Up` without PDFKit: a drag moves it (marks updated live, saved on
+  release; only the icon's old and new spots are redrawn while dragging, every view of the PDF on release), a click
+  opens it. A highlight's pencil drags the same way (`NoteDrag.target`), anywhere on its page, saved as
+  `Highlight.pencil` (nil: just after the last line; joining highlights resets it); the whole click stays away from
+  PDFKit and marker mode.
+- **Marker mode** is per window (`ReaderWindowController.marker`): `ReaderView.mouseUp` → `markerMouseUp` highlights
+  the selection (note mode: with its box open; a plain click → free note). `MarkerPaletteView` is
+  `ReaderContentView.markerPalette`, placed like the find bar against the right edge, centred on the page (always its full
+  height, kept inside the window); keys 1–8 and
+  Esc (note mode, then marker mode) in `highlightKeyDown`.
+- **Panel / ⌘; / copy:** the Highlights side (`HighlightListView`, `Preferences.contentsShowsHighlights`, which wins over
+  `contentsShowsBookmarks`; the switch shows symbols below 236pt). Both it and the Bookmarks list allow several rows
+  (⌘ / ⇧ / ⌘A; such a click only selects, and while several are selected the reading position leaves the selection
+  alone); ⌫ deletes them as one undo step ("Delete Highlights and Notes" / "Delete Bookmarks", `BookmarkClearUndo`).
+  **Clear All…** under each list and Go ▸ Clear All Bookmarks… / Edit ▸ Clear All Highlights and Notes… (commands
+  `clearBookmarks`, `clearHighlights`) ask first (`confirmClearing`) and are one undo step; `clearBookmarks(of:)` /
+  `clearHighlights(of:)` skip the question for checks. ⌘; lists `.highlight` / `.note` between bookmarks and
+  chapters. Edit ▸ Copy Highlights and Notes (`HighlightExport.text`, by contents entry, printed pages).
+- **Palette colours:** right-clicking a swatch (`SwatchButton.menuProvider`) gives Change Colour… (the colour panel,
+  `ColorMenuActions`, saved 0.15 s after each change), Name…, Add a Colour (then the panel on it) and Remove Colour…;
+  `HighlightColorEditing` does the work for the palette and Settings alike. A colour changes in place (same id), so its
+  highlights follow.
+- **Settings ▸ Highlights:** `HighlightColorsView` (1–8 colours, names optional, − asks when used and moves them to the
+  first colour: `replaceColor`) and "take on the page colours". A name being typed is saved before + / − and rebuilds
+  (a button click doesn't end typing; a field ending as its row goes would save to a stale place); each colour is a
+  `SwatchButton` that opens the colour panel (`ColorMenuActions`, as the palette does: colour wells cost ~4 MB more
+  while Settings was open; Settings adds ~25 MB, the help check's limit is 28); Settings and quitting end typing in every window. Restore Defaults keeps the colours. Help and Settings
+  wording are placeholders until the owner gives theirs.
+- **Checks:** highlights-store (window-free) and the highlights test app (quiet; a real drag selection in marker mode in
+  focus runs only). A quiet test app handles no events, so the undo manager never closes its automatic group: the
+  check turns `groupsByEvent` off and groups each action (`step`). Never `endUndoGrouping` the automatic group: that
+  unbalanced it and corrupted memory (crashes later, anywhere).
+
 **Split view** (Split.swift, ReaderWindowController "Split view"). Two tabs of one window at once, side by side or
 stacked (`Preferences.splitStacked`, ⌃⌘\; divider ratio `Preferences.splitRatio`). The half the reader is in shows
 `selectedTab`; `splitPartner` is the other half's tab and `focusedFirst` says whether the current half is left/top.
@@ -550,7 +613,8 @@ black page area, #3B3B3B selected row, 28pt rows on a 30pt pitch). Reader window
 **Preferences** (`UserDefaults`): `tabPosition`, `tabsHidden`, `contentsShown`, `showsSidebarAtLeftEdge`,
 `warnsBeforeQuitting`, `splitStacked`, `searchesFolders`, `searchFolders`, `quickTapGoesBack`, `quickTapMilliseconds`,
 `showsLinkPreviews`, `linkPreviewDelay`, `linkPreviewWidth`, `linkPreviewHeight`, `pageColors` (the theme's id),
-`pageThemes`, `pageColorsLeaveFigures`, `copiesCleanText`, `contentsShowsBookmarks`
+`pageThemes`, `pageColorsLeaveFigures`, `copiesCleanText`, `contentsShowsBookmarks`, `contentsShowsHighlights`,
+`highlightColors`, `highlightColor` (the one used last), `highlightsFollowPageColors`
 (changes post `Preferences.didChange`, and every window relayouts), `splitRatio`, `sidebarWidth`,
 `contentsWidth`, `tabBarAnimationDuration` (used by both bars and the peek). The last session is under `"lastSession"`.
 

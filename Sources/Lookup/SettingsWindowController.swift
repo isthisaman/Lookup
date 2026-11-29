@@ -35,6 +35,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        window?.makeFirstResponder(nil)   // ends typing in a field (a colour's name, a number), keeping it
         Self.lastPage = page
         // Let go of the window once AppKit is done closing it, unless it was opened again meanwhile.
         DispatchQueue.main.async { [self] in

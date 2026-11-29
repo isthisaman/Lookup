@@ -64,6 +64,21 @@ enum Commands {
         id: "copyAsLaidOut", title: "Copy As Laid Out", settingsTitle: "Copy Text As Laid Out (Line Breaks Kept)",
         action: #selector(ReaderView.copyAsLaidOut(_:)), shortcut: Shortcut("c", [.command, .option]))
 
+    /// Highlights and notes: ⇧⌘H highlights the selection (with nothing selected it starts or stops marker mode;
+    /// its menu title follows), ⇧⌘N adds a note. Shift-letter shortcuts arrive as capitals.
+    static let highlight = Command(
+        id: "highlight", title: "Highlight", settingsTitle: "Highlight the Selection, or Start / Stop Marker Mode",
+        action: #selector(ReaderWindowController.highlightOrMark(_:)), shortcut: Shortcut("H", [.command, .shift]))
+    static let addNote = Command(
+        id: "addNote", title: "Add Note", settingsTitle: "Add a Note (to the Selection, or at the Pointer)",
+        action: #selector(ReaderWindowController.addNote(_:)), shortcut: Shortcut("N", [.command, .shift]))
+    static let copyHighlights = Command(
+        id: "copyHighlights", title: "Copy Highlights and Notes", settingsTitle: "Copy This PDF’s Highlights and Notes",
+        action: #selector(ReaderWindowController.copyHighlightsAndNotes(_:)), shortcut: nil)
+    static let clearHighlights = Command(
+        id: "clearHighlights", title: "Clear All Highlights and Notes…", settingsTitle: "Clear All of This PDF’s Highlights and Notes",
+        action: #selector(ReaderWindowController.clearAllHighlights(_:)), shortcut: nil)
+
     /// Bookmarks: ⌘D marks the spot; Go ▸ Bookmarks lists them, with Next / Previous; ⌘; searches this PDF's
     /// contents and bookmarks. ⌘; arrives as ";" (see the shortcut encoding notes).
     static let addBookmark = Command(
@@ -75,8 +90,12 @@ enum Commands {
     static let previousBookmark = Command(
         id: "previousBookmark", title: "Previous Bookmark",
         action: #selector(ReaderWindowController.previousBookmark(_:)), shortcut: nil)
+    static let clearBookmarks = Command(
+        id: "clearBookmarks", title: "Clear All Bookmarks…", settingsTitle: "Clear All of This PDF’s Bookmarks",
+        action: #selector(ReaderWindowController.clearAllBookmarks(_:)), shortcut: nil)
     static let searchContents = Command(
-        id: "searchContents", title: "Search Contents and Bookmarks…", settingsTitle: "Search This PDF’s Contents and Bookmarks",
+        id: "searchContents", title: "Search Contents, Bookmarks and Highlights…",
+        settingsTitle: "Search This PDF’s Contents, Bookmarks and Highlights",
         action: #selector(ReaderWindowController.searchContentsAndBookmarks(_:)), shortcut: Shortcut(";", .command))
 
     /// The find bar over the page: search the PDF's text.
@@ -201,8 +220,9 @@ enum Commands {
     static let groups: [(title: String, commands: [Command])] = [
         ("File", [open, reopenClosedTab, restoreSession, closeTab, closeWindow]),
         ("Edit", [copyAsLaidOut]),
+        ("Highlights", [highlight, addNote, copyHighlights, clearHighlights]),
         ("Go", [goBack, goForward, goToPage]),
-        ("Bookmarks", [addBookmark, nextBookmark, previousBookmark, searchContents]),
+        ("Bookmarks", [addBookmark, nextBookmark, previousBookmark, clearBookmarks, searchContents]),
         ("Find", [find, findNext, findPrevious, findWithSelection]),
         ("Tabs", [searchTabs, recentTab, recentTabReverse, nextTab, previousTab] + goToTab),
         ("Windows", [searchWindows, openInNewWindow, nameWindow, mergeAllWindows]),

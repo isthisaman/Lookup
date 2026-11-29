@@ -32,9 +32,17 @@ struct Bookmark: Codable, Equatable, Sendable {
     }
 }
 
+/// How a saved entry says which PDF it belongs to (bookmarks and highlights alike).
+protocol SavedPDFEntry {
+    var path: String { get }
+    var pdfID: String? { get }
+    var pageCount: Int { get }
+    var fileID: String? { get }
+}
+
 /// One PDF's bookmarks as saved: its path, and its permanent ID, page count and file number (to find it after a
 /// rename or move). `fileID` is optional, so older files still load.
-struct BookmarkedFile: Codable, Equatable, Sendable {
+struct BookmarkedFile: Codable, Equatable, Sendable, SavedPDFEntry {
     var path: String
     var pdfID: String?
     var pageCount: Int
@@ -75,10 +83,10 @@ enum BookmarkMatching {
     /// path no longer exists and with the same page count: first the same file (its number on the disk, unless the
     /// PDFs' IDs differ), so copies of a PDF moved together each keep their own; else the same permanent ID (a PDF
     /// moved to another disk, which makes it a new file there).
-    nonisolated static func index(in files: [BookmarkedFile], path: String, pdfID: String?, pageCount: Int,
-                                  fileID: String? = nil, exists: (String) -> Bool) -> Int? {
+    nonisolated static func index<Entry: SavedPDFEntry>(in files: [Entry], path: String, pdfID: String?, pageCount: Int,
+                                                        fileID: String? = nil, exists: (String) -> Bool) -> Int? {
         if let same = files.firstIndex(where: { $0.path == path }) { return same }
-        func moved(_ file: BookmarkedFile) -> Bool { file.pageCount == pageCount && !exists(file.path) }
+        func moved(_ file: Entry) -> Bool { file.pageCount == pageCount && !exists(file.path) }
         if let fileID, let byFile = files.firstIndex(where: {
             $0.fileID == fileID && ($0.pdfID == nil || pdfID == nil || $0.pdfID == pdfID) && moved($0) }) { return byFile }
         if let pdfID, let byID = files.firstIndex(where: { $0.pdfID == pdfID && moved($0) }) { return byID }
@@ -229,8 +237,65 @@ final class BookmarkStore {
         return removed
     }
 
+    /// Deletes all of this PDF's bookmarks; returns them (for Undo).
+    @discardableResult
+    func deleteAll(for key: BookmarkKey) -> [Bookmark] {
+        guard let index = entry(for: key) else { return [] }
+        var all = files
+        let removed = all[index].bookmarks
+        guard !removed.isEmpty else { return [] }
+        all[index].bookmarks = []
+        files = all
+        changed()
+        return removed
+    }
+
+    /// Puts back bookmarks deleted all at once (Undo of Clear All); one made at the same spot meanwhile gives way.
+    func restoreAll(_ list: [Bookmark], for key: BookmarkKey) {
+        for bookmark in list { restore(bookmark, for: key) }
+    }
+
     private func changed() {
         NotificationCenter.default.post(name: Self.didChange, object: nil)
+    }
+}
+
+/// Bookmarks removed at once (Clear All, or several selected in the panel), for Undo: the bookmarks, their PDF, what
+/// Edit ▸ Undo calls it, and the undo list it's on.
+final class ClearedBookmarks: NSObject {
+    let bookmarks: [Bookmark]
+    let key: BookmarkKey
+    let name: String
+    weak var undoManager: UndoManager?
+
+    init(_ bookmarks: [Bookmark], key: BookmarkKey, name: String = "Clear All Bookmarks", undoManager: UndoManager?) {
+        self.bookmarks = bookmarks
+        self.key = key
+        self.name = name
+        self.undoManager = undoManager
+    }
+}
+
+/// Undo and Redo of removing several bookmarks at once. One shared target (an undo manager doesn't keep its targets
+/// alive); the record rides along as the argument, which it does keep. Redo removes those same bookmarks again.
+@MainActor
+final class BookmarkClearUndo: NSObject {
+    static let shared = BookmarkClearUndo()
+
+    func registerPuttingBack(_ record: ClearedBookmarks) {
+        record.undoManager?.registerUndo(withTarget: self, selector: #selector(putBack(_:)), object: record)
+        record.undoManager?.setActionName(record.name)
+    }
+
+    @objc private func putBack(_ record: ClearedBookmarks) {
+        BookmarkStore.shared.restoreAll(record.bookmarks, for: record.key)
+        record.undoManager?.registerUndo(withTarget: self, selector: #selector(removeAgain(_:)), object: record)
+        record.undoManager?.setActionName(record.name)
+    }
+
+    @objc private func removeAgain(_ record: ClearedBookmarks) {
+        for bookmark in record.bookmarks { BookmarkStore.shared.delete(bookmark.id, for: record.key) }
+        registerPuttingBack(record)
     }
 }
 

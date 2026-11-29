@@ -6,7 +6,7 @@ import AppKit
 
 /// The pages of the Settings window, in order. A Help topic names the page it's about (`settings=` in Help.md).
 enum SettingsPage: String, CaseIterable, Sendable {
-    case general, tabs, search, split, shortcuts
+    case general, tabs, search, split, highlights, shortcuts
 
     var title: String {
         switch self {
@@ -14,6 +14,7 @@ enum SettingsPage: String, CaseIterable, Sendable {
         case .tabs: "Tabs"
         case .search: "Search"
         case .split: "Split View"
+        case .highlights: "Highlights"
         case .shortcuts: "Shortcuts"
         }
     }
@@ -25,6 +26,7 @@ enum SettingsPage: String, CaseIterable, Sendable {
         case .tabs: "sidebar.left"
         case .search: "magnifyingglass"
         case .split: "rectangle.split.2x1"
+        case .highlights: "highlighter"
         case .shortcuts: "command"
         }
     }
@@ -194,6 +196,18 @@ enum SettingsList {
                 control: .choice(options: ["Side by side", "Stacked, one above the other"],
                                  get: { Preferences.splitStacked ? 1 : 0 },
                                  set: { Preferences.splitStacked = $0 == 1 })),
+
+        // Highlights (placeholder wording: the owner's to come)
+        Setting("highlightColors", page: .highlights, label: "Colours:",
+                control: .custom(fullWidth: false, make: { HighlightColorsView() }), keys: [HighlightColorStorage.chosenKey],
+                inHelp: false,   // Restore Defaults keeps the owner's colours; new highlights take the first again
+                tooltip: "Changing a colour changes every highlight in it. A name is optional."),
+        Setting(HighlightColorStorage.followsKey, page: .highlights, label: "",
+                control: .checkbox(title: { "Highlights take on the page colours" },
+                                   get: { Preferences.highlightsFollowPageColors },
+                                   set: { Preferences.highlightsFollowPageColors = $0 }),
+                tooltip: "With Sepia, Dark or your own page colours, highlights are recoloured with the page. Off, they "
+                    + "keep their own colours, like a marker on paper."),
 
         // Shortcuts
         Setting("shortcuts", page: .shortcuts, label: "",

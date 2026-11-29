@@ -36,6 +36,19 @@ final class ReaderContentView: NSView {
         }
     }
 
+    /// Marker mode's palette (HighlightViews.swift) while it's on: at the page's right edge (the half you're in),
+    /// halfway down; over the pages, under the ⌘K bar.
+    var markerPalette: NSView? {
+        didSet {
+            guard markerPalette !== oldValue else { return }
+            oldValue?.removeFromSuperview()
+            if let markerPalette {
+                if let overlay { addSubview(markerPalette, positioned: .below, relativeTo: overlay) } else { addSubview(markerPalette) }
+            }
+            relayout()
+        }
+    }
+
     // MARK: Title banner (the PDF's name for a moment after switching tabs)
 
     private var titleBanner: TitleBannerView?
@@ -596,6 +609,19 @@ final class ReaderContentView: NSView {
             let width = max(0, min(FindLook.width, right - focusedFrame.minX - FindLook.margin))
             findBar.frame = NSRect(x: right - width, y: focusedFrame.minY + FindLook.margin, width: width, height: FindLook.height)
         }
+        if let palette = markerPalette as? MarkerPaletteView {
+            // Against the window's right edge when the page reaches it (so it doesn't drift while a bar slides, as
+            // the find bar), clear of a legacy scroll bar; centred on the page's height.
+            let scroller = NSScroller.preferredScrollerStyle == .legacy
+                ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
+            let reachesRight = focusedFrame.maxX >= pageFrame.maxX - 0.5
+            let right = (reachesRight ? bounds.width : focusedFrame.maxX) - scroller - FindLook.margin
+            // Its full height always (its buttons can't be cut off), kept inside the window below the title bar.
+            let height = palette.fittingHeight
+            let y = min(max(titlebarHeight + FindLook.margin, (focusedFrame.midY - height / 2).rounded()),
+                        max(titlebarHeight + FindLook.margin, bounds.height - height - FindLook.margin))
+            palette.frame = NSRect(x: right - MarkerPaletteView.width, y: y, width: MarkerPaletteView.width, height: height)
+        }
         if let titleBanner, isTitleBannerShown || titleBanner.alphaValue > 0 {
             // Top centre of the page (the half you're in), as wide as the name needs up to the page's width (a
             // longer name wraps onto more lines); just below the find bar if they'd overlap.
@@ -833,22 +859,57 @@ final class ReaderView: PDFView {
     /// Items the window puts at the top of the page's right-click menu (Open in New Window).
     var pageMenuItems: (() -> [NSMenuItem])?
 
-    /// PDFKit's own right-click menu (zoom, page layout…), with the window's items on top. A copy, so they're
-    /// never added twice should PDFKit hand out the same menu again.
+    /// PDFKit's own right-click menu (zoom, page layout…), with the highlight items for what was clicked and the
+    /// window's items on top. A copy, so they're never added twice should PDFKit hand out the same menu again.
     override func menu(for event: NSEvent) -> NSMenu? {
         let pdfKitMenu = super.menu(for: event)
-        guard let items = pageMenuItems?(), !items.isEmpty else { return pdfKitMenu }
+        let groups = [pageMenuItems?() ?? [], highlightMenuItems(for: event)].filter { !$0.isEmpty }
+        guard !groups.isEmpty else { return pdfKitMenu }
         let menu = (pdfKitMenu?.copy() as? NSMenu) ?? NSMenu()
-        for (index, item) in items.enumerated() { menu.insertItem(item, at: index) }
-        if menu.numberOfItems > items.count { menu.insertItem(.separator(), at: items.count) }
+        var index = 0
+        for group in groups {
+            for item in group { menu.insertItem(item, at: index); index += 1 }
+            if menu.numberOfItems > index { menu.insertItem(.separator(), at: index); index += 1 }
+        }
         return menu
+    }
+
+    // MARK: Highlights and notes (HighlightActions.swift)
+
+    /// The window's marker mode (set by the window on the pages it shows).
+    weak var marker: MarkerMode?
+    /// The note box, while one is open, and what it edits.
+    var noteEditor: NoteEditorView?
+    var editorSession: NoteSession?
+    var noteSaveTimer: Timer?
+    /// A note shown while the pointer rests on a note icon or a pencil.
+    var noteBubble: NoteBubbleView?
+    var hoveredNote: NoteTarget?
+    var noteHoverTimer: Timer?
+    /// A free note being dragged.
+    var noteDrag: NoteDrag?
+    /// Where the last press was (window coordinates), and where the last right-click was (view coordinates).
+    var pressPoint: NSPoint?
+    var menuPoint: NSPoint?
+    /// The highlight colours these pages were last drawn in.
+    var drawnPalette = HighlightColors.current
+
+    /// Leaving the window (tab closed, unloaded, moved or switched away from): a note box saves and closes first.
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow !== window { endNotesBeforeLeaving() }
+        super.viewWillMove(toWindow: newWindow)
     }
 
     // PDFKit sets its own pointer (arrow, text I-beam, hand) on every mouse move over the page. Where a resize
     // strip lies over the page's edge, show the strip's pointer instead, so the whole strip shows it; over the
     // page box, leave the pointer to the box.
     override func mouseMoved(with event: NSEvent) {
-        if let cursor = resizeCursor(for: event) { cursor.set(); linkHover(at: nil); return }
+        if let cursor = resizeCursor(for: event) { cursor.set(); linkHover(at: nil); noteHover(atView: nil); return }
+        if noteHover(atView: convert(event.locationInWindow, from: nil)) {
+            NSCursor.pointingHand.set()   // a click opens the note (a note icon can be dragged)
+            linkHover(at: nil)
+            return
+        }
         if isOverLinkPreview(convert(event.locationInWindow, from: nil)) {
             NSCursor.pointingHand.set()   // a click goes there
             linkHover(at: event.locationInWindow)
@@ -875,6 +936,8 @@ final class ReaderView: PDFView {
 
     override func keyDown(with event: NSEvent) {
         endLinkPreview()
+        endNoteHover()
+        if highlightKeyDown(event) { return }
         super.keyDown(with: event)
     }
 
@@ -882,6 +945,7 @@ final class ReaderView: PDFView {
         if let cursor = resizeCursor(for: event) { cursor.set(); return }
         if isOverLinkPreview(convert(event.locationInWindow, from: nil)) { NSCursor.pointingHand.set(); return }
         if isOverPageBox(event) { return }
+        if noteSpot(atView: convert(event.locationInWindow, from: nil)) != nil { NSCursor.pointingHand.set(); return }
         super.cursorUpdate(with: event)
     }
 
@@ -906,6 +970,7 @@ final class ReaderView: PDFView {
     private static let pageBoxHoverLinger: TimeInterval = 0.6
 
     override var document: PDFDocument? {
+        willSet { if newValue !== document { endNotesBeforeLeaving() } }   // saved while its PDF is still here
         didSet {
             endLinkPreview()
             lastScrollOrigin = nil
@@ -926,10 +991,13 @@ final class ReaderView: PDFView {
     /// PDFKit adds its own views; keep the box, and the link preview over it, on top of them.
     override func didAddSubview(_ subview: NSView) {
         super.didAddSubview(subview)
-        guard subview !== pageBox, subview !== linkPreview, subview !== linkAddress else { return }
+        guard subview !== pageBox, subview !== linkPreview, subview !== linkAddress, subview !== noteBubble,
+              subview !== noteEditor else { return }
         if pageBox.superview === self { addSubview(pageBox) }
         if let linkPreview { addSubview(linkPreview) }
         if let linkAddress { addSubview(linkAddress) }
+        if let noteBubble, noteBubble.superview === self { addSubview(noteBubble) }
+        if let noteEditor { addSubview(noteEditor) }
     }
 
     override func resizeSubviews(withOldSize oldSize: NSSize) {
@@ -985,6 +1053,8 @@ final class ReaderView: PDFView {
         guard let last, abs(origin.x - last.x) >= 1 || abs(origin.y - last.y) >= 1 else { return }
         reportLinkJumpIfMoved()   // PDFKit following a clicked link, after the click
         endLinkPreview()   // the link moved out from under the pointer
+        endNoteHover()
+        placeNoteEditor()  // a note box moves with what it belongs to
         refreshPageBox()   // keep the number right either way
         if now >= refitUntil { showPageBox(linger: Self.pageBoxLinger) }
     }
@@ -1102,7 +1172,11 @@ final class ReaderView: PDFView {
     /// New page colours (another theme, an edited one, figures on or off): draw the pages on screen again (pages
     /// drawn later follow by themselves).
     @objc private func settingsChanged(_ notification: Notification) {
-        guard PageColors.current != drawnColors else { return }
+        let newColors = PageColors.current != drawnColors
+        // New highlight colours only matter to pages that have highlights.
+        let newPalette = HighlightColors.current != drawnPalette && document.map(HighlightMarks.hasMarks) == true
+        drawnPalette = HighlightColors.current
+        guard newColors || newPalette else { return }
         drawnColors = PageColors.current
         endLinkPreview()   // drawn in the old colours
         needsDisplay = true
@@ -1232,6 +1306,7 @@ final class ReaderView: PDFView {
     override func mouseDown(with event: NSEvent) {
         endLinkPreview()
         linkClick = nil
+        if highlightMouseDown(event) { return }   // a note icon or a pencil
         if let link = internalLink(at: convert(event.locationInWindow, from: nil)), let from = readingPosition,
            let document, let target = link.destination.page {
             linkClick = LinkClick(from: from, target: document.index(for: target), downAt: event.locationInWindow,
@@ -1242,14 +1317,17 @@ final class ReaderView: PDFView {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        if highlightMouseDragged(event) { return }   // moving a note
         dropLinkClickIfDragged(event)
         super.mouseDragged(with: event)
     }
 
     override func mouseUp(with event: NSEvent) {
+        if highlightMouseUp(event) { return }
         dropLinkClickIfDragged(event)
         super.mouseUp(with: event)
         reportLinkJumpIfMoved()
+        markerMouseUp(event)   // marker mode: the selection becomes a highlight
     }
 
     /// A drag that starts on a link selects text and follows nothing, so the page moving while it scrolls isn't a jump.

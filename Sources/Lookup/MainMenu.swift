@@ -39,6 +39,13 @@ enum MainMenu {
         edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         edit.addItem(.separator())
+        add(Commands.highlight, to: edit)   // "Highlight", or "Start / Stop Marker Mode" with nothing selected
+        add(Commands.addNote, to: edit)
+        let highlightColours = submenu("Highlight Colour", in: edit)   // the colours, listed afresh each time it opens
+        highlightColours.delegate = HighlightColorsMenu.shared
+        add(Commands.copyHighlights, to: edit)
+        add(Commands.clearHighlights, to: edit)
+        edit.addItem(.separator())
         let find = submenu("Find", in: edit)
         add(Commands.find, to: find)
         add(Commands.findNext, to: find)
@@ -84,6 +91,7 @@ enum MainMenu {
         bookmarks.delegate = BookmarksMenu.shared
         add(Commands.nextBookmark, to: go)
         add(Commands.previousBookmark, to: go)
+        add(Commands.clearBookmarks, to: go)
 
         let window = submenu("Window", in: bar)
         window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")

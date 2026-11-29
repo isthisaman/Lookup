@@ -89,6 +89,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func loadDocument(_ url: URL) -> PDFDocument? {
         if let document = PDFDocument(url: url) {
             document.delegate = ThemedPages.shared   // its pages draw in the page colours (made on first use)
+            // Its highlights and notes go on its pages once the window has drawn (a zero-delay timer fires after
+            // that), so reading the highlights file never holds up the first frame.
+            perform(#selector(attachHighlights(_:)), with: document, afterDelay: 0, inModes: [.common])
             return document
         }
         let alert = NSAlert()
@@ -97,6 +100,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             ? "The file isn’t a readable PDF." : "The file isn’t there any more (it may have been moved or deleted)."
         alert.runModal()
         return nil
+    }
+
+    @objc private func attachHighlights(_ document: PDFDocument) {
+        if let url = document.documentURL { HighlightStore.shared.attach(document, url: url) }
     }
 
     /// Whether `url` is open in some window.
@@ -177,7 +184,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
            !confirmQuit(openTabs: openTabs) {
             return .terminateCancel
         }
-        for reader in readerControllers { reader.window?.makeFirstResponder(nil) }   // ends renames, keeping what's typed
+        for window in NSApp.windows { window.makeFirstResponder(nil) }   // ends renames, note boxes, Settings fields, keeping what's typed
         saveSession()
         return .terminateNow
     }

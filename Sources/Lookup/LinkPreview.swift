@@ -492,7 +492,7 @@ extension ReaderView {
     }
 
     /// Whether nothing (a panel, a peeking sidebar, the ⌘K bar, the page box) covers the page at `windowPoint`.
-    private func isPointerOnPage(_ windowPoint: NSPoint) -> Bool {
+    func isPointerOnPage(_ windowPoint: NSPoint) -> Bool {
         guard let content = window?.contentView,
               let hit = content.hitTest(content.superview?.convert(windowPoint, from: nil) ?? windowPoint) else { return false }
         return hit.isDescendant(of: self) && !hit.isDescendant(of: pageBox)

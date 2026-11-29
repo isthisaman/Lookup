@@ -128,7 +128,14 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         var action: PDFAction?
     }
 
-    private let readerView = ReaderContentView()
+    let readerView = ReaderContentView()
+    /// Marker mode (HighlightActions.swift): per window; its palette, made the first time it starts.
+    lazy var marker: MarkerMode = {
+        let marker = MarkerMode()
+        marker.onChange = { [weak self] in self?.markerChanged() }
+        return marker
+    }()
+    var madePalette: MarkerPaletteView?
     private static let frameName = "ReaderWindow"
 
     init() {
@@ -277,11 +284,12 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         readerView.setPages(focused: view, other: other, focusedFirst: focusedFirst)   // gives the views their frames
         tab.restorePositionIfNeeded()
         splitPartner?.restorePositionIfNeeded()
-        for shown in [tab, splitPartner].compactMap({ $0 }) {   // the page's right-click menu
+        for shown in [tab, splitPartner].compactMap({ $0 }) {   // the page's right-click menu, marker mode
             shown.pdfView?.pageMenuItems = { [weak self, weak shown] in
                 guard let self, let shown else { return [] }
                 return self.pageMenuItems(for: shown)
             }
+            shown.pdfView?.marker = marker
         }
         updateWindowTitle()
         window?.representedURL = tab.url
@@ -475,7 +483,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
     // Tab commands act only when this window is the key window. When a panel such as About is in
     // front, this window is still the "main" window and AppKit would route ⌘W / ⌘1 here.
 
-    private var isKey: Bool { window?.isKeyWindow == true }
+    var isKey: Bool { window?.isKeyWindow == true }
 
     @objc func closeTab(_ sender: Any?) {
         guard isKey else {
@@ -584,8 +592,8 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
     func openContentsSearch() {
         guard let tab = selectedTab else { return }
         let (candidates, targets, current) = contentsCandidates(for: tab)
-        showSearch(.contents, candidates, targets, placeholder: "Search contents and bookmarks of “\(tab.title)”",
-                   selecting: current, nothingToSearch: "This PDF has no table of contents or bookmarks.")
+        showSearch(.contents, candidates, targets, placeholder: "Search contents, bookmarks and highlights of “\(tab.title)”",
+                   selecting: current, nothingToSearch: "This PDF has no table of contents, bookmarks or highlights.")
     }
 
     /// The tab's bookmarks, then every contents entry in book order (a sub-section says which chapter it's in), and
@@ -599,6 +607,28 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
             candidates.append(TabSearchCandidate(title: bookmark.name, folder: "", kind: .bookmark, recency: 0, isCurrent: false,
                                                  trailing: page?.label))
             targets.append(SearchTarget(destination: page.map { PDFDestination(page: $0, at: NSPoint(x: bookmark.position.x, y: bookmark.position.y)) }))
+        }
+        // Highlights (the text; the note shows under it) and free notes, in page order.
+        if let file = HighlightStore.shared.file(for: tab.bookmarkKey) {
+            func rotation(_ page: Int) -> Int { document.page(at: page)?.rotation ?? 0 }
+            let items = HighlightLogic.inPageOrder(file.highlights.map(HighlightItem.highlight) + file.notes.map(HighlightItem.note),
+                                                   rotation: rotation)
+            for item in items {
+                let page = document.page(at: item.page)
+                var position = item.position(rotation: rotation(item.page))
+                position.y += 24   // a little above, so what leads up to it shows too
+                // Cut short: every candidate's title and folder are folded again on each keystroke.
+                let note = item.noteText.map { String(HighlightExport.oneLine($0).prefix(160)) }
+                switch item {
+                case .highlight(let highlight):
+                    candidates.append(TabSearchCandidate(title: String(HighlightExport.oneLine(highlight.text).prefix(160)), folder: note ?? "", kind: .highlight,
+                                                         recency: 0, isCurrent: false, detail: note ?? "", trailing: page?.label))
+                case .note:
+                    candidates.append(TabSearchCandidate(title: note ?? "Empty note", folder: "", kind: .note, recency: 0, isCurrent: false,
+                                                         detail: "Note", trailing: page?.label))
+                }
+                targets.append(SearchTarget(destination: page.map { PDFDestination(page: $0, at: NSPoint(x: 0, y: position.y)) }))
+            }
         }
         var entries: [(item: PDFOutline, chapter: String?)] = []
         func collect(_ parent: PDFOutline, chapter: String?) {
@@ -1245,7 +1275,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         case #selector(goForwardInPDF(_:)):
             return isKey && selectedTab?.history.canGoForward == true
         default:
-            return true
+            return validateHighlightItem(item, action: action) ?? true
         }
     }
 
