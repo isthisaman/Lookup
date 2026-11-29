@@ -412,8 +412,10 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
         }
         reloadAfterRename = false
         bookmarksStale = false
+        let chosen = Self.chosenIDs(bookmarkTable.selectedRowIndexes, of: bookmarks.map(\.id))
         bookmarks = fresh
         bookmarkTable.reloadData()
+        Self.keepChosen(chosen, ids: bookmarks.map(\.id), in: bookmarkTable)
         if let current = currentBookmark, !bookmarks.contains(where: { $0.id == current }) {
             currentBookmark = nil
             lastPositionBookmark = nil   // so the one at the reading line is highlighted again
@@ -422,6 +424,20 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
         updateBookmarkEmptyText()
         updateVisibility()
         updateCurrentBookmark()
+    }
+
+    /// The ids of several chosen rows (none for one or no row: the reading position decides that one).
+    static func chosenIDs(_ rows: IndexSet, of ids: [String]) -> Set<String> {
+        rows.count > 1 ? Set(rows.compactMap { ids.indices.contains($0) ? ids[$0] : nil }) : []
+    }
+
+    /// After a reload: reloadData keeps row numbers, not items, so rows chosen to delete would now point at others.
+    /// They're chosen again where their items now are; if fewer than two are left, none is, and the reading position
+    /// picks the row again.
+    static func keepChosen(_ chosen: Set<String>, ids: [String], in table: NSTableView) {
+        guard !chosen.isEmpty else { return }
+        let rows = IndexSet(ids.indices.filter { chosen.contains(ids[$0]) })
+        if rows.count > 1 { table.selectRowIndexes(rows, byExtendingSelection: false) } else { table.deselectAll(nil) }
     }
 
     /// The last bookmark at or above the line being read (as the page is shown, turned or not; on a row of pages,
@@ -472,10 +488,15 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
 
     /// The row's name becomes a text field; Return saves, Esc leaves it as it was.
     func beginRenaming(_ row: Int) {
-        guard bookmarks.indices.contains(row), renaming == nil,
-              let cell = bookmarkTable.view(atColumn: 0, row: row, makeIfNecessary: true) as? ContentsCellView else { return }
+        guard bookmarks.indices.contains(row), renaming == nil else { return }
+        bookmarkTable.scrollRowToVisible(row)   // a row scrolled out of view has no cell in the window to type in
+        guard let cell = bookmarkTable.view(atColumn: 0, row: row, makeIfNecessary: true) as? ContentsCellView else { return }
         renaming = (bookmarks[row].id, cell)
         cell.beginEditing(delegate: self)
+        if cell.textField?.currentEditor() == nil {   // the field couldn't take the keys: no rename, or it would never end
+            renaming = nil
+            _ = cell.endEditing()
+        }
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
@@ -565,9 +586,12 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
         NSApp.sendAction(#selector(ReaderWindowController.clearAllBookmarks(_:)), to: nil, from: sender)
     }
 
-    /// Esc in the list: keys go back to the page.
+    /// Esc in the list: keys go back to the page. The window's current page when the panel no longer follows one
+    /// (closing: a click during its slide away still put the keys in the list).
     private func giveKeysToPage() {
-        if let pdfView { window?.makeFirstResponder(pdfView) }
+        if let page = pdfView ?? (window?.windowController as? ReaderWindowController)?.selectedTab?.pdfView {
+            window?.makeFirstResponder(page)
+        }
     }
 
     /// The bookmark list is going away (hidden, or the panel closing): if it has the keys, or a rename's field does,
@@ -608,6 +632,7 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
         track(pdfView)
         highlightList.show(document: state?.document, url: state?.url, in: pdfView as? ReaderView)
         guard state !== self.state else {
+            updateVisibility()   // the Highlights side follows only while tracking: reopened on the same tab, it's on again
             updateCurrentItem(scrollToIt: true)
             if showsBookmarks, bookmarksStale, isLoaded { reloadBookmarks() } else { updateCurrentBookmark() }
             return
@@ -643,6 +668,25 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
         if showsBookmarks { reloadBookmarks() }   // the bookmarks file is read only for the Bookmarks side
         updateVisibility()   // (the Highlights side reads its PDF's highlights when it becomes active)
         updateCurrentItem(scrollToIt: true)
+    }
+
+    /// A tab left the window (closed, or moved to another window) while the panel was closed and still showing its
+    /// PDF: let go of it, or the panel would keep that PDF (and its pages) until it's next shown.
+    func forget(_ document: PDFDocument) {
+        guard !isTracking, state?.document === document else { return }
+        if let renaming { finishRenaming(renaming, save: true, refocus: false) }
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(loadState), object: nil)
+        state = nil
+        currentItem = nil
+        lastPositionItem = nil
+        outlineView.reloadData()
+        currentBookmark = nil
+        lastPositionBookmark = nil
+        bookmarks = []
+        bookmarkTable.reloadData()
+        bookmarksStale = true
+        highlightList.show(document: nil, url: nil, in: nil)
+        updateVisibility()
     }
 
     /// Stops following the page while the panel is closed. What it shows stays as it is.

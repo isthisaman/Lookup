@@ -394,6 +394,26 @@ final class SplitHarness {
             check("Open in Split View: a tab to try it on", false)
         }
 
+        // Typing a page number in the other half, then ⌘K: the bar stays, and the reader stays in this half.
+        select("a")
+        reader.toggleSplit()
+        await pause()
+        if let here = tab, let there = partner, let otherView = there.pdfView {
+            otherView.beginPageEntry()
+            await pause()
+            reader.openSearch(forSplit: false)
+            await pause(300)
+            check("⌘K while typing a page in the other half: the bar stays and you stay in this half",
+                  root?.overlay != nil && tab === here && partner === there && otherView.pageBox.isEditing == false,
+                  "\(tab?.title ?? "-") / \(partner?.title ?? "-"), bar \(root?.overlay != nil)")
+            root?.overlay?.onDismiss?()
+            await pause()
+        } else {
+            check("a split to type a page in", false)
+        }
+        reader.unsplit()
+        await pause()
+
         // Closing some other tab keeps the split.
         select("a")
         reader.toggleSplit()

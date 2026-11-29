@@ -280,6 +280,31 @@ final class LibraryHarness {
             let order = search.results.map { candidates()[$0.index].kind }
             let firstFolder = order.firstIndex(of: .folder) ?? -1
             check("folder PDFs come after the tabs", firstFolder > 0 && (order.lastIndex(of: .tab) ?? -1) < firstFolder, "\(order)")
+
+            // A click in the search box but off the text (its margin, as the window would deliver it) keeps the bar
+            // and what's typed; a click on the backdrop closes it. (A quiet window gets no posted clicks, so the click
+            // goes to the view the window's hit test finds.)
+            func click(atSearchPoint point: NSPoint) {
+                guard let container = search.superview, let window = search.window else { return }
+                let inContainer = search.convert(point, to: container)
+                let event = NSEvent.mouseEvent(with: .leftMouseDown, location: search.convert(point, to: nil), modifierFlags: [], timestamp: 0,
+                                               windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+                container.hitTest(inContainer)?.mouseDown(with: event)
+            }
+            if let box = search.field.superview {
+                search.field.stringValue = "zeta"
+                click(atSearchPoint: NSPoint(x: box.frame.minX + 6, y: box.frame.midY))
+                check("a click in the search box's margin keeps the bar and what's typed", root?.overlay === search
+                      && search.field.stringValue == "zeta")
+                click(atSearchPoint: NSPoint(x: box.frame.midX, y: box.frame.minY + 3))
+                check("…below the text too", root?.overlay === search)
+                click(atSearchPoint: NSPoint(x: search.bounds.minX + 4, y: search.bounds.minY + 4))
+                check("a click on the backdrop closes it", root?.overlay == nil)
+                reader.openSearch(forSplit: false)
+                await pause(100)
+            } else {
+                check("the search box", false)
+            }
         }
 
         // A file added while the bar is closed shows up on the next ⌘K (the list updates when the scan ends).

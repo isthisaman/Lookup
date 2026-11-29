@@ -230,6 +230,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         // and with its document it would hold ~35–50 MB until Lookup quits. (A tab moving to another window
         // gets a new view there, at the same place.)
         closed.unloadView()
+        if !tabs.contains(where: { $0.document === closed.document }) { readerView.contentsPanel.forget(closed.document) }
         guard !tabs.isEmpty else {
             selectedIndex = -1
             splitPartner = nil
@@ -591,6 +592,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
     /// No key-window check: the checks call this directly.
     func openContentsSearch() {
         guard let tab = selectedTab else { return }
+        window?.makeFirstResponder(nil)   // what's being typed (a rename, a note) is saved first, so it's listed as typed
         let (candidates, targets, current) = contentsCandidates(for: tab)
         showSearch(.contents, candidates, targets, placeholder: "Search contents, bookmarks and highlights of “\(tab.title)”",
                    selecting: current, nothingToSearch: "This PDF has no table of contents, bookmarks or highlights.")
@@ -766,7 +768,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
     }
 
     /// Takes the search bar away. With `restoreFocus`, keys go back to the page.
-    private func closeTabSearch(restoreFocus: Bool) {
+    func closeTabSearch(restoreFocus: Bool) {
         guard readerView.overlay != nil else { return }
         readerView.overlay = nil
         tabSearch?.reset()
@@ -807,7 +809,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
     /// Shows the find bar over the selected tab (no key-window check: the checks call this directly).
     func openFind(focus: Bool) {
         guard let tab = selectedTab else { return }
-        closeTabSearch(restoreFocus: false)
+        closeTabSearch(restoreFocus: !focus)   // the find bar takes the keys only with focus; otherwise the page does
         let find = find ?? FindController(host: readerView)
         self.find = find
         find.open(tab, focus: focus)
@@ -977,6 +979,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
     /// ⌥⌘G: type a page number to go to (in the half you're in).
     @objc func goToPageNumber(_ sender: Any?) {
         guard isKey else { return }
+        closeTabSearch(restoreFocus: true)   // over the ⌘K bar the box would take the keys out from under it
         selectedTab?.pdfView?.beginPageEntry()
     }
 
@@ -1094,12 +1097,14 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         finishRecentSwitch()
         let kept = tabs[sender.tag]
         splitPartner = nil
-        for tab in tabs where tab !== kept {
+        let closing = tabs.filter { $0 !== kept }
+        for tab in closing {
             RecentlyClosed.shared.add(.tab(tab.saved))   // each comes back with its own ⇧⌘T
             tab.unloadView()                             // free their pages, as closeTab(at:) does
         }
         tabs = [kept]
         recentTabs = [kept]
+        for tab in closing where tab.document !== kept.document { readerView.contentsPanel.forget(tab.document) }   // as removeTab
         selectTab(at: 0)
     }
 
@@ -1333,6 +1338,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
     func windowDidResize(_ notification: Notification) { saveFrame() }
     func windowDidMove(_ notification: Notification) { saveFrame() }
     func windowDidResignKey(_ notification: Notification) {
+        guard !isClosed else { return }   // closing: windowWillClose has ended it all; a slide now would never finish
         finishRecentSwitch()
         readerView.endPeek()   // a sidebar shown at the left edge goes away with the window's focus
         closeTabSearch(restoreFocus: true)
@@ -1353,6 +1359,8 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         find?.close(restoreFocus: false)
         finishRecentSwitch()
         readerView.finishAnimations()   // a running slide would keep the view alive
+        readerView.dropPeek()           // after it (a peek sliding in ends as an overlay, so the page keeps its size for
+                                        // the positions saved below); not slid away, as that slide would keep the view too
         saveFrame()
         // ⇧⌘T brings back a closed window whole (closing its last tab already recorded that tab).
         if tabs.count == 1 {

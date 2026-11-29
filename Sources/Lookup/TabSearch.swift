@@ -504,8 +504,22 @@ final class TabSearchView: NSView, NSTextFieldDelegate, NSTableViewDataSource, N
         return self
     }
 
-    override func mouseDown(with event: NSEvent) { onDismiss?() }
-    override func rightMouseDown(with event: NSEvent) { onDismiss?() }
+    /// Clicks outside the panels close the search. A click on a panel's margin (around the text, beside the
+    /// magnifier, the list's padding) reaches here too, through the responder chain: it keeps the search, and in
+    /// the box the cursor stays in the field.
+    override func mouseDown(with event: NSEvent) {
+        if isOnPanel(event) {
+            if field.currentEditor() == nil, fieldPanel.frame.contains(convert(event.locationInWindow, from: nil)) { focusField() }
+            return
+        }
+        onDismiss?()
+    }
+    override func rightMouseDown(with event: NSEvent) { if !isOnPanel(event) { onDismiss?() } }
+
+    private func isOnPanel(_ event: NSEvent) -> Bool {
+        let local = convert(event.locationInWindow, from: nil)
+        return fieldPanel.frame.contains(local) || (!listPanel.isHidden && listPanel.frame.contains(local))
+    }
     override func scrollWheel(with event: NSEvent) {}           // the page behind doesn't scroll
     override func cursorUpdate(with event: NSEvent) { NSCursor.arrow.set() }
 

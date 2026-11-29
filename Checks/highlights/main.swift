@@ -490,6 +490,13 @@ final class HighlightsHarness {
             undo?.undo()
             check("⌘Z brings it back", list.items.count == before)
         }
+        // Hidden and shown again on the same tab, with Highlights still chosen: the list is back, not blank.
+        Preferences.contentsShown = false
+        await pause(200)
+        Preferences.contentsShown = true
+        await pause(300)
+        check("the panel shown again on the same tab lists the highlights again", list?.isActive == true
+              && list?.clearButton.isHidden == false && list?.items.count == total, "active \(list?.isActive ?? false)")
         Preferences.contentsShowsHighlights = false
         Preferences.contentsShown = false
 
@@ -541,6 +548,8 @@ final class HighlightsHarness {
                 await pause(100)
                 check("⌫ deletes all the selected ones, as one undo step", list.items.count == count - 2
                       && undo?.undoActionName == "Delete Highlights and Notes", "\(count) → \(list.items.count), \(undo?.undoActionName ?? "")")
+                check("…and leaves none of the others selected", list.table.selectedRowIndexes.count <= 1,
+                      "\(Array(list.table.selectedRowIndexes))")
                 undo?.undo()
                 await pause(100)
                 check("Undo puts them both back", list.items.count == count)

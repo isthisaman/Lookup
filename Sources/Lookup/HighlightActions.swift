@@ -698,6 +698,7 @@ extension ReaderWindowController {
     /// highlight it's on, or a new free note there; with the pointer off the page, in the margin by the reading spot.
     @objc func addNote(_ sender: Any?) {
         guard isKey else { return }
+        closeTabSearch(restoreFocus: true)   // the note box opens on the page, not under the ⌘K bar
         addNoteHere()
     }
 

@@ -115,6 +115,20 @@ final class PageBoxHarness {
         check("Esc: nothing happens, keys back to the page", page == 119 && box?.isEditing == false
               && reader.window?.firstResponder === view && number == "120")
 
+        // ⌘K (⌘;, ⌘L, ⇧⌘\ alike) while typing a page: the search field gets the keys, and the page box, ending, doesn't
+        // pull them back.
+        view.beginPageEntry()
+        await pause()
+        reader.openSearch(forSplit: false)
+        await pause(200)
+        let overlay = (reader.window?.contentView as? ReaderContentView)?.overlay
+        check("⌘K while typing a page: typing ends and the search field has the keys", overlay != nil && box?.isEditing == false
+              && (reader.window?.firstResponder as? NSTextView)?.delegate === overlay?.field,
+              "\(String(describing: reader.window?.firstResponder))")
+        overlay?.onDismiss?()
+        await pause()
+        check("…and closing the bar gives the page the keys", reader.window?.firstResponder === view)
+
         // Scrolling over the box (and over the find bar) still scrolls the page.
         view.beginPageEntry(); view.finishPageEntry()
         if let box, let event = scrollEvent(-60) {

@@ -167,7 +167,10 @@ the bar as taking no room, so nothing else moves or re-renders). A window-wide `
 while peeking (`.assumeInside`, since the pointer is already inside), slides it away 0.25 s after the pointer is right
 of the sidebar or out of the window, re-checking the real pointer first. `overlaying` stays true until the bar is
 fully gone. Showing the sidebar for real (⌃⌘S) or moving tabs to the top drops the peek on the spot; losing key
-status ends it. Testing: posted mouse events don't reliably drive tracking areas (AppKit uses the real pointer), so
+status ends it; a closing window finishes its slides and then drops the peek (`dropPeek`, no slide: one started
+after `windowWillClose` would never end and keep the view), and `windowDidResignKey` does nothing once `isClosed`.
+Over a peeking sidebar or the ⌘K backdrop, `ReaderView.mouseMoved` / `cursorUpdate` set the arrow when
+`!isPointerOnPage` (PDFKit would set its text or link pointer from the page underneath). Testing: posted mouse events don't reliably drive tracking areas (AppKit uses the real pointer), so
 call the zone's `mouseEntered`/`mouseExited` and the view's `mouseMoved` directly, and skip checks if the real
 pointer crossed the test window (the check first moves its window to the other half of the screen from the pointer,
 so a mouse left resting while the owner is away doesn't skip them all).
@@ -216,7 +219,11 @@ overlay `ReaderContentView.overlay`:
   open ⌘K bar switches lists, ⌘L over ⌘L closes. In ⌘K, a tab in another window shows "folder · in Physics" (or
   "in the a window") via `detail`; choosing it brings that window to the front.
 - **Closing:** `ReaderWindowController.closeTabSearch` runs at the top of `show(_:)` (any tab change), on ⌘W (which
-  then closes only the bar), on resign key and on close. Results keep only weak `SearchTarget`s.
+  then closes only the bar), on resign key and on close. Results keep only weak `SearchTarget`s. A click on a
+  panel's margin reaches `TabSearchView.mouseDown` through the responder chain (the panels are plain views), so it
+  checks `isOnPanel` and only a click outside both panels closes the bar. Find opened over the bar (⌘G with a
+  remembered query, ⌘E) closes it with `restoreFocus: !focus`, ⌥⌘G and ⇧⌘N close it first, and ⌘; ends any typing
+  (`makeFirstResponder(nil)`) before reading the bookmarks, so a rename in progress is listed as typed.
 - **Edit menu:** it now has Undo/Redo/Cut/Paste so ⌘Z/⌘X/⌘V work in the field.
 - **Testing:** blur and PDF pages don't show in `cacheDisplay`.
 
@@ -301,6 +308,9 @@ area still works, so resting the pointer there shows it.
   (case-insensitive, nearest to the current page if repeated), else a plain number as the file's page.
 - **Typing:** click the number or ⌥⌘G (`goToPageNumber:` → `beginPageEntry`); Return → `goToTypedPage` (a bad page
   beeps and stays open), wrapped in `recordingJump`, so ⌘[ undoes it; Esc / clicking away cancels. ⌘G stays Find Next.
+  Typing ended because something else took the keys (`PageBoxView.onLeft`: a click elsewhere, the ⌘K or find bar)
+  calls `finishPageEntry(refocus: false)`: taking them back mid-transfer bounced it (in a split, into this half);
+  Esc and Tab / ⇧Tab refocus the page.
 - Scrolling over the box (and over the find bar) is forwarded to the PDFView's inner scroll view: `PDFView` itself
   never handles `scrollWheel:`. `ReaderView.mouseMoved` leaves the pointer to the box while over it.
 - `Checks/out/pdfs/labels.pdf` (i–iv, then 1…) comes from `make_toc_pdf.py … labels`, outside `pdfs/toc/` (the
@@ -380,7 +390,13 @@ top to bottom as the page is *shown* (`ReadingPosition.down(rotation:)`: on a tu
 - **Contents panel** (ContentsPanel.swift): a Contents | Bookmarks switch at the top (`sideSwitch`, remembered in
   `Preferences.contentsShowsBookmarks`); the Bookmarks side is a `BookmarkTableView` in page order, name + page, with
   the last bookmark at or above the reading line highlighted (a clicked one stays highlighted, across reloads, until
-  the reading line reaches another). Only the Bookmarks side reads the store, in `loadState` (after a new window's
+  the reading line reaches another). Several chosen rows (here and on the Highlights side) are chosen again by id
+  after a reload (`chosenIDs` / `keepChosen`: reloadData keeps row numbers, so they'd land on other items); with
+  fewer than two left, none, and the reading position picks the row. A rename scrolls its row into view first and is
+  dropped if the field gets no editor. With the panel closed, a tab leaving the window (`removeTab`, Close Other
+  Tabs) makes the panel `forget` its PDF if it still shows it; reopening on the same tab calls `updateVisibility`
+  (the Highlights side is active only while tracking). `giveKeysToPage` falls back to the window's current page once
+  the panel follows none (a click during its close slide). Only the Bookmarks side reads the store, in `loadState` (after a new window's
   first draw); changes while the Contents side shows or the panel is closed just mark it stale. Click jumps; Return or
   double-click renames in place (`beginRenaming`: Return saves, Esc or a blank name keeps the old one; a rename carries
   on through bookmark changes elsewhere — the list is read again when it ends — unless its bookmark is gone; ended by

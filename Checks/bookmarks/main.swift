@@ -321,6 +321,84 @@ final class BookmarksHarness {
             await pause(150)
         } else { check("renaming row 1 starts editing", false) }
 
+        // Several rows chosen stay on the same bookmarks when the list reloads (here ⌘D adds one above them); deleting
+        // them leaves none of the others chosen.
+        func chosen() -> [String] {
+            panel.bookmarkTable.selectedRowIndexes.compactMap { panel.bookmarks.indices.contains($0) ? panel.bookmarks[$0].name : nil }
+        }
+        let three = Set(tab?.bookmarks.map(\.id) ?? [])
+        panel.bookmarkTable.selectRowIndexes(IndexSet([1, 2]), byExtendingSelection: false)
+        await scroll(to: 2, y: 400)
+        reader.addBookmarkHere()
+        await pause(200)
+        check("several chosen rows stay on their bookmarks when one is added above", names.count == 4
+              && chosen() == ["Chapter 5 · p. 27", "Section C · p. 29"], "\(chosen()) of \(names)")
+        panel.deleteBookmarks(panel.bookmarkTable.selectedRowIndexes)
+        await pause(200)
+        check("…deleting them leaves none of the others chosen", names.count == 2 && panel.bookmarkTable.selectedRowIndexes.count <= 1,
+              "\(chosen()) of \(names)")
+        window.undoManager?.undo()
+        await pause(200)
+        if let key = tab?.bookmarkKey { tab?.bookmarks.filter { !three.contains($0.id) }.forEach { store.delete($0.id, for: key) } }
+        await pause(200)
+        check("(back to the three bookmarks)", names == ["My note", "Chapter 5 · p. 27", "Section C · p. 29"], "\(names)")
+
+        // ⌘; during a rename lists the bookmark as typed: the rename is saved before the list is made.
+        await scroll(to: 1, y: 500)
+        panel.beginRenaming(0)
+        await pause(100)
+        if let field = (panel.bookmarkTable.view(atColumn: 0, row: 0, makeIfNecessary: false) as? ContentsCellView)?.textField,
+           let editor = field.currentEditor() as? NSTextView {
+            editor.string = "Key estimate"
+            reader.openContentsSearch()
+            await pause(150)
+            check("⌘; during a rename lists the new name", names.first == "Key estimate"
+                  && overlay?.listed.contains { $0.title == "Key estimate" } == true, "\(names), \(overlay?.listed.prefix(3).map(\.title) ?? [])")
+            overlay?.onDismiss?()
+            await pause(150)
+            if let key = tab?.bookmarkKey, let first = tab?.bookmarks.first { store.rename(first.id, to: "My note", for: key) }
+            await pause(150)
+        } else { check("renaming row 0 starts editing", false) }
+
+        // Return on a chosen bookmark scrolled out of view: the list scrolls to it and the rename starts there.
+        for page in 10..<58 where ![26, 28].contains(page) {
+            view.go(to: ReadingPosition(page: page, x: 0, y: 300, scale: nil), applyingScale: false)
+            await pause(40)
+            reader.addBookmarkHere()
+        }
+        await pause(300)
+        let last = panel.bookmarks.count - 1
+        panel.bookmarkTable.scrollRowToVisible(0)
+        await pause(100)
+        let visibleRows = { panel.bookmarkTable.rows(in: panel.bookmarkTable.visibleRect) }
+        let outOfViewAtFirst = !(visibleRows().location...(visibleRows().location + max(0, visibleRows().length - 1))).contains(last)
+        panel.beginRenaming(last)
+        await pause(150)
+        let lastCell = panel.bookmarkTable.view(atColumn: 0, row: last, makeIfNecessary: false) as? ContentsCellView
+        check("renaming a row scrolled out of view scrolls to it and starts typing there", outOfViewAtFirst
+              && lastCell?.textField?.currentEditor() != nil && NSLocationInRange(last, visibleRows()),
+              "\(panel.bookmarks.count) rows, out of view at first \(outOfViewAtFirst), visible \(visibleRows())")
+        if let field = lastCell?.textField, let editor = field.currentEditor() as? NSTextView {
+            _ = panel.control(field, textView: editor, doCommandBy: #selector(NSResponder.cancelOperation(_:)))
+        }
+        if let key = tab?.bookmarkKey { tab?.bookmarks.filter { !three.contains($0.id) }.forEach { store.delete($0.id, for: key) } }
+        await scroll(to: 1, y: 500)
+        check("(back to the three bookmarks again)", names == ["My note", "Chapter 5 · p. 27", "Section C · p. 29"] && rows.count == 3,
+              "\(names)")
+
+        // A click on the list while the panel slides away (it has stopped following the page by then): once it's
+        // hidden, the keys still go back to the page.
+        panel.stopTracking()
+        window.makeFirstResponder(panel.bookmarkTable)
+        panel.isHidden = true
+        check("keys the list took while the panel slid away go back to the page", firstResponderIsPage,
+              "\(String(describing: window.firstResponder))")
+        panel.isHidden = false
+        Preferences.contentsShown = false
+        await pause(300)
+        Preferences.contentsShown = true
+        await pause(400)
+
         // A PDF without bookmarks: how to make one.
         await select("test-500")
         check("no bookmarks: says how to make one", !panel.bookmarkEmpty.isHidden && panel.bookmarkScroll.isHidden
@@ -478,6 +556,52 @@ final class BookmarksHarness {
         check("…and is set aside as it was", aside.count == 1 && (try? String(contentsOf: aside[0], encoding: .utf8)) == "not json"
               && !FileManager.default.fileExists(atPath: store.fileURL.path), "\(aside.map(\.lastPathComponent))")
         aside.forEach { try? FileManager.default.removeItem(at: $0) }
+
+        // The panel closed while showing a PDF whose tab then closes: it lets go of that PDF (it used to keep it, and its
+        // pages, until the panel was shown again).
+        await select("a")
+        Preferences.contentsShown = true
+        await pause(400)
+        Preferences.contentsShown = false
+        await pause(300)
+        weak var closedDocument: PDFDocument?
+        do {
+            closedDocument = tab?.document
+            if let index = reader.tabs.firstIndex(where: { $0.title == "a" }) { reader.closeTab(at: index) }
+        }
+        for _ in 0..<6 {
+            if let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0,
+                                              windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) {
+                NSApp.postEvent(event, atStart: false)
+            }
+            await pause(200)
+        }
+        check("closing a tab the closed panel showed lets go of its PDF", closedDocument == nil)
+
+        // The same through Close Other Tabs (a tab's right-click menu).
+        await select("test-500")
+        Preferences.contentsShown = true
+        await pause(400)
+        Preferences.contentsShown = false
+        await pause(300)
+        await select("toc")
+        weak var otherDocument: PDFDocument?
+        do {
+            otherDocument = reader.tabs.first { $0.title == "test-500" }?.document
+            if let strip = root?.tabStrip, let index = reader.tabs.firstIndex(where: { $0.title == "toc" }),
+               let menu = reader.tabStrip(strip, menuForTabAt: index),
+               let item = menu.items.firstIndex(where: { $0.title == "Close Other Tabs" }) {
+                menu.performActionForItem(at: item)
+            }
+        }
+        for _ in 0..<6 {
+            if let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0,
+                                              windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) {
+                NSApp.postEvent(event, atStart: false)
+            }
+            await pause(200)
+        }
+        check("…and through Close Other Tabs", reader.tabs.map(\.title) == ["toc"] && otherDocument == nil, "\(reader.tabs.map(\.title))")
 
         // Closing the window during a rename keeps what was typed.
         await select("toc")

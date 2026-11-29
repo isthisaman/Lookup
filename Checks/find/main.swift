@@ -204,6 +204,17 @@ final class FindHarness {
         reader.openFind(focus: false)
         check("back on the first tab, its own query", bar?.field.stringValue == "lazy")
 
+        // ⌘G with a query remembered, or ⌘E, while the ⌘K bar is open: the find bar doesn't take the keys, so the page
+        // does (they were in the search field, which goes).
+        find?.close(restoreFocus: false)
+        reader.openSearch(forSplit: false)
+        await pause(100)
+        let searchWasOpen = root.overlay != nil
+        reader.openFind(focus: false)
+        await pause(100)
+        check("find opened over the ⌘K bar: the bar closes and the page has the keys", searchWasOpen && root.overlay == nil
+              && barShown && pageHasFocus, "\(String(describing: reader.window?.firstResponder))")
+
         // Moving the sidebar keeps the bar in the corner.
         Preferences.tabPosition = .top
         await pause(150)

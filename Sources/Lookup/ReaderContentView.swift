@@ -352,7 +352,7 @@ final class ReaderContentView: NSView {
     }
 
     /// Forgets a peek on the spot: the sidebar is now shown for real, or the window is going away.
-    private func dropPeek() {
+    func dropPeek() {
         edgeExited()
         cancelUnpeek()
         peeking = false
@@ -927,6 +927,8 @@ final class ReaderView: PDFView {
         }
         if isOverPageBox(event) { linkHover(at: nil); return }
         linkHover(at: event.locationInWindow)
+        // Covered here (a peeking sidebar, the ⌘K backdrop): PDFKit would set its text or link pointer anyway.
+        guard isPointerOnPage(event.locationInWindow) else { NSCursor.arrow.set(); return }
         super.mouseMoved(with: event)
     }
 
@@ -956,6 +958,7 @@ final class ReaderView: PDFView {
         if isOverLinkPreview(convert(event.locationInWindow, from: nil)) { NSCursor.pointingHand.set(); return }
         if isOverPageBox(event) { return }
         if noteSpot(atView: convert(event.locationInWindow, from: nil)) != nil { NSCursor.pointingHand.set(); return }
+        guard isPointerOnPage(event.locationInWindow) else { NSCursor.arrow.set(); return }   // covered (see mouseMoved)
         super.cursorUpdate(with: event)
     }
 
@@ -1019,6 +1022,7 @@ final class ReaderView: PDFView {
     private func setUpPageBox() {
         pageBox.onCommit = { [weak self] text in self?.goToTypedPage(text) }
         pageBox.onCancel = { [weak self] in self?.finishPageEntry() }
+        pageBox.onLeft = { [weak self] in self?.finishPageEntry(refocus: false) }
         pageBox.onHover = { [weak self] inside in self?.pageBoxHoverChanged(inside) }
         pageBox.onBeginEditing = { [weak self] in
             self?.showPageBox(linger: nil)
@@ -1139,11 +1143,13 @@ final class ReaderView: PDFView {
         showPageBox(linger: Self.pageBoxLinger)
     }
 
-    /// Stops typing (Esc, a click elsewhere, or after going): keys go back to the page.
-    func finishPageEntry() {
+    /// Stops typing (Esc, or after going): keys go back to the page. Without `refocus`, something else took the
+    /// keys (a click elsewhere, the ⌘K bar, the find bar): taking them back mid-way would undo that (in a split, it
+    /// even moved the reader into this half).
+    func finishPageEntry(refocus: Bool = true) {
         guard pageBox.isEditing else { return }
         pageBox.endEditing()
-        window?.makeFirstResponder(self)
+        if refocus { window?.makeFirstResponder(self) }
         refreshPageBox()
         if !pageBoxHovered { showPageBox(linger: Self.pageBoxHoverLinger) }
     }

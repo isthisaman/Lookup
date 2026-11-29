@@ -41,8 +41,10 @@ final class PageBoxView: NSView, NSTextFieldDelegate {
     let detail = NSTextField(labelWithString: "")
     /// Return in the field, with what was typed.
     var onCommit: ((String) -> Void)?
-    /// Esc, or the field lost focus without Return.
+    /// Esc, or Tab / ⇧Tab out of the field: nothing typed counts, and the page takes the keys back.
     var onCancel: (() -> Void)?
+    /// Typing ended because something else took the keys (a click elsewhere, a search or find bar opening).
+    var onLeft: (() -> Void)?
     var onHover: ((Bool) -> Void)?
     /// Typing started by a click into the number (the box then gets wider).
     var onBeginEditing: (() -> Void)?
@@ -164,7 +166,10 @@ final class PageBoxView: NSView, NSTextFieldDelegate {
 
     func controlTextDidEndEditing(_ notification: Notification) {
         guard isEditing else { return }
-        onCancel?()        // clicked elsewhere: nothing typed counts
+        // Nothing typed counts. Tab / ⇧Tab ended it from the keyboard, so the page takes the keys back (as Esc);
+        // otherwise something else took them, and they stay there.
+        let movement = (notification.userInfo?["NSTextMovement"] as? Int).flatMap(NSTextMovement.init(rawValue:))
+        if movement == .tab || movement == .backtab { onCancel?() } else { onLeft?() }
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {

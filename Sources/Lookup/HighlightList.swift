@@ -161,9 +161,11 @@ final class HighlightListView: NSView, NSTableViewDataSource, NSTableViewDelegat
         let file = key.flatMap { HighlightStore.shared.file(for: $0) }
         let document = document
         func rotation(_ page: Int) -> Int { document?.page(at: page)?.rotation ?? 0 }
+        let chosen = ContentsPanelView.chosenIDs(table.selectedRowIndexes, of: items.map(\.id))
         items = HighlightLogic.inPageOrder((file?.highlights ?? []).map(HighlightItem.highlight) + (file?.notes ?? []).map(HighlightItem.note),
                                            rotation: rotation)
         table.reloadData()
+        ContentsPanelView.keepChosen(chosen, ids: items.map(\.id), in: table)
         if let current = currentID, !items.contains(where: { $0.id == current }) {
             currentID = nil
             lastPositionID = nil
@@ -322,7 +324,9 @@ final class HighlightListView: NSView, NSTableViewDataSource, NSTableViewDelegat
     }
 
     private func giveKeysToPage() {
-        if let pdfView { window?.makeFirstResponder(pdfView) }
+        if let page = pdfView ?? (window?.windowController as? ReaderWindowController)?.selectedTab?.pdfView {
+            window?.makeFirstResponder(page)
+        }
     }
 
     /// The list is going away: keys it has go back to the page (else the window would keep them).
