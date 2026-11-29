@@ -173,7 +173,6 @@ nothing. Bookmarks are kept by Lookup, never inside the PDF, and they stay with 
   you're at highlighted. Click one to go there ({goBack} brings you back). Press `Return` or double-click to rename
   it, `Delete` to delete it (Undo puts it back), and `Esc` to go back to the page.
 - Go ▸ Bookmarks lists them too, and {nextBookmark} and {previousBookmark} go from one to the next.
-<!-- Placeholder wording (2026-11-29): the owner will give the final text for the next line. -->
 - {clearBookmarks} deletes all of the PDF's bookmarks (it asks first; Undo puts them back), as does Clear All… under the
   list. To delete a few, select them with ⌘-click or ⇧-click and press `Delete`.
 
@@ -186,7 +185,6 @@ sub-section says which chapter it's in. `Esc` closes it; the contents panel does
 
 # Highlights and notes {#highlights settings=highlights}
 
-<!-- Placeholder wording (2026-11-29): the owner will give the final text for this topic. -->
 {highlight} highlights the selected text in the colour you used last. With nothing selected it starts marker mode:
 every selection becomes a highlight, and a box at the page's right edge picks the colour (`1` to `8` do too), turns
 note mode on and off, and ends marker mode (as `Esc` and {highlight} do).
@@ -204,7 +202,6 @@ it. Right-click a colour in the marker box to change it, name it, add a colour o
 
 # Math in notes {#math settings=math}
 
-<!-- Placeholder wording (2026-11-29): the owner will give the final text for this topic. -->
 Notes and bookmark names can hold LaTeX math: put it between `$` signs in a line, like `$E = mc^2$`, or between `$$`
 on a line of its own, set larger. `\(…\)` and `\[…\]` work too. `\$` is a dollar sign, and "costs $5 and $10"
 stays text.
