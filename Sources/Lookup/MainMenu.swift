@@ -75,6 +75,7 @@ enum MainMenu {
         view.addItem(.separator())
         add(Commands.toggleSplit, to: view)         // "Split View With Previous Tab" / "Close Split View"
         add(Commands.splitWithChosen, to: view)
+        add(Commands.openInSplit, to: view)
         add(Commands.switchSplitHalf, to: view)
         add(Commands.swapSplitHalves, to: view)
         add(Commands.toggleSplitStacked, to: view)  // "Stack Halves" / "Place Halves Side by Side"

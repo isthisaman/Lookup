@@ -352,6 +352,48 @@ final class SplitHarness {
             check("closing the other half ends the split", partner == nil && tab === stay && focused == area)
         }
 
+        // Open in Split View: View menu, and the page's and a tab's right-click menus.
+        let viewItem = NSApp.mainMenu?.item(withTitle: "View")?.submenu?.items
+            .first { $0.action == #selector(ReaderWindowController.openInSplitView(_:)) }
+        check("View ▸ Open in Split View, with no shortcut of its own", viewItem?.title == "Open in Split View"
+              && viewItem?.keyEquivalent == "")
+        select("a")
+        if partner != nil { reader.toggleSplit() }
+        if let current = tab, let strip = root?.tabStrip {
+            let count = reader.tabs.count
+            let pageItems = reader.pageMenuItems(for: current)
+            check("the page's right-click menu offers Open in Split View, then Open in New Window",
+                  pageItems.map(\.title) == ["Open in Split View", "Open in New Window"], "\(pageItems.map(\.title))")
+            check("Open in Split View is offered for the PDF you're reading", pageItems.first.map(reader.validateMenuItem) == true)
+            if let item = pageItems.first { reader.openTabInSplitFromMenu(item) }
+            await pause()
+            check("it shows the same PDF in the other half, as a second tab at the same page", partner != nil
+                  && partner !== current && partner?.document === current.document && reader.tabs.count == count + 1
+                  && page(partner) == page(current), "\(titles)")
+            check("the half you're in stays", tab === current && onScreen(current) && onScreen(partner))
+            check("then it's offered no more: the other half has that PDF already", !reader.canOpenInSplit(current)
+                  && partner.map { !reader.canOpenInSplit($0) } == true)
+            let copy = partner
+            if let c = reader.tabs.firstIndex(where: { $0.title == "c" }),   // not "b": the next checks close "b"
+               let menu = reader.tabStrip(strip, menuForTabAt: c),
+               let item = menu.items.first(where: { $0.title == "Open in Split View" }) {
+                check("a tab's right-click menu offers it too", reader.validateMenuItem(item))
+                reader.openTabInSplitFromMenu(item)
+                await pause()
+                check("from a tab's menu, that tab goes beside the one you're reading", partner?.title == "c"
+                      && tab === current && reader.tabs.count == count + 1, "\(titles)")
+            } else {
+                check("a tab's right-click menu offers it too", false, "no item")
+            }
+            check("the copy the other half showed stays open as a tab", reader.tabs.contains { $0 === copy })
+            reader.unsplit()
+            if let index = reader.tabs.firstIndex(where: { $0 === copy }) { reader.closeTab(at: index) }
+            await pause()
+            check("back to where it started", partner == nil && reader.tabs.count == count, "\(titles)")
+        } else {
+            check("Open in Split View: a tab to try it on", false)
+        }
+
         // Closing some other tab keeps the split.
         select("a")
         reader.toggleSplit()

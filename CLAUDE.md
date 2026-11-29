@@ -126,7 +126,7 @@ parsing, `Commands`, matchers, view construction and layout). PDFs with a table 
 **Moving tabs between windows** (ReaderWindowController "Windows", `AppDelegate.moveToNewWindow`). A tab moves as
 the same `ReaderTab` object (position, zoom, history, find query, contents state go along); only its `PDFView` is
 unloaded and remade in the new window. Moving isn't closing: nothing goes to `RecentlyClosed`.
-- **Open in New Window** (⌃W, also first in the page's right-click menu via `ReaderView.pageMenuItems`, which
+- **Open in New Window** (⌃W, also in the page's right-click menu via `ReaderView.pageMenuItems`, after Open in Split View, which
   prepends to a *copy* of PDFKit's own menu, and in a tab's right-click menu): `take(_:)` (= `removeTab(at:)`, the
   closing path minus ⇧⌘T, so a split ends the same way) then `adopt([tab], selecting:)` in a new window cascaded
   from the old one. Disabled for a window's only tab.
@@ -580,6 +580,9 @@ window title) follows the current half with no extra code.
 - **Starting / ending:** ⌘\ splits with the most recent other tab (a lone tab is duplicated) or un-splits (both tabs
   stay open). ⇧⌘\ (stored as `"|"`+⇧⌘) opens the ⌘K list in "split" mode (`openSearch(forSplit:)`): a tab of this
   window goes in the other half; the current tab, or a tab of another window, is duplicated; a recent PDF is opened.
+  **Open in Split View** (View menu, no default shortcut; also first in the page's right-click menu and in a tab's,
+  `openInSplit(_:)`): the current tab is duplicated into the other half; a tab's menu puts that tab there. Disabled
+  (`canOpenInSplit`) for the other half's own tab, and for the current one when the other half already shows its PDF.
 - **Same PDF twice = two tabs** (`duplicate(_:)`, inserted right after, sharing the `PDFDocument`), so each half keeps
   its own view, position, history and find query. `indexOfTab(for:)` returns the first copy.
 - **Focus:** `show(_:)` choosing the partner's tab flips halves instead of replacing (the halves never swap places). A

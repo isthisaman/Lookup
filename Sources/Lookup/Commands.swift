@@ -197,6 +197,9 @@ enum Commands {
     static let splitWithChosen = Command(
         id: "splitWithChosen", title: "Split View With…", settingsTitle: "Split, Choosing the Other PDF",
         action: #selector(ReaderWindowController.splitWithChosenPDF(_:)), shortcut: Shortcut("|", [.command, .shift]))
+    static let openInSplit = Command(
+        id: "openInSplit", title: "Open in Split View", settingsTitle: "Open This PDF in the Other Half",
+        action: #selector(ReaderWindowController.openInSplitView(_:)), shortcut: nil)
     static let switchSplitHalf = Command(
         id: "switchSplitHalf", title: "Switch to Other Half",
         action: #selector(ReaderWindowController.switchSplitHalf(_:)), shortcut: Shortcut("\\", [.command, .option]))
@@ -228,7 +231,7 @@ enum Commands {
         ("Windows", [searchWindows, openInNewWindow, nameWindow, mergeAllWindows]),
         ("View", [toggleTabPosition, toggleTabsHidden, toggleContents, fitPage] + pageLayouts
             + [coverAlone, cyclePageColors, newPageTheme, editPageThemes]),
-        ("Split View", [toggleSplit, splitWithChosen, switchSplitHalf, swapSplitHalves, toggleSplitStacked]),
+        ("Split View", [toggleSplit, splitWithChosen, openInSplit, switchSplitHalf, swapSplitHalves, toggleSplitStacked]),
         ("Help", [showHelp, showShortcutsHelp]),
     ]
 

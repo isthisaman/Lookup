@@ -271,6 +271,8 @@ Split view shows two tabs of a window at once, side by side or one above the oth
   again. Both tabs stay open.
 - {splitWithChosen} lets you pick the other half from the search list. Picking the PDF you're reading shows it
   twice, each half at its own page: that adds a second tab for it.
+- {openInSplit} shows the PDF you're reading in the other half too, the same way. It's also in the page's
+  right-click menu, and in a tab's right-click menu, where it puts that tab beside the one you're reading.
 - Click into a half, or start scrolling it, to read there. {switchSplitHalf} switches halves from the keyboard. A
   blue line marks the half you're in, and the other half's tab is outlined in the list.
 - Find, back and forward, the table of contents and closing a tab all work on the half you're in.

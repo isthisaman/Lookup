@@ -846,6 +846,35 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         openSearch(forSplit: true)
     }
 
+    /// Opens the PDF you're reading in the other half too (View ▸ Open in Split View).
+    @objc func openInSplitView(_ sender: Any?) {
+        guard isKey, let current = selectedTab else { return }
+        openInSplit(current)
+    }
+
+    /// From a page's or a tab's right-click menu (the tag is the tab's place).
+    @objc func openTabInSplitFromMenu(_ sender: NSMenuItem) {
+        guard tabs.indices.contains(sender.tag) else { return }
+        openInSplit(tabs[sender.tag])
+    }
+
+    /// Whether Open in Split View would change anything for `tab`: not for the tab already in the other half, nor
+    /// for the current one when the other half already shows its PDF.
+    func canOpenInSplit(_ tab: ReaderTab) -> Bool {
+        guard tabs.contains(where: { $0 === tab }), let current = selectedTab else { return false }
+        if tab === splitPartner { return false }
+        if tab === current { return splitPartner?.document !== current.document }
+        return true
+    }
+
+    /// Puts `tab`'s PDF in the other half: the current tab is shown twice (a second tab for it, at the same spot);
+    /// another tab of this window goes beside the current one. A tab the other half showed stays open. No
+    /// key-window check: the checks call this directly.
+    func openInSplit(_ tab: ReaderTab) {
+        guard canOpenInSplit(tab) else { return }
+        split(with: tab === selectedTab ? duplicate(tab) : tab)
+    }
+
     /// Moves to the other half of a split.
     @objc func switchSplitHalf(_ sender: Any?) {
         guard isKey, let partner = splitPartner, let index = tabs.firstIndex(where: { $0 === partner }) else { return }
@@ -1210,13 +1239,15 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
     }
 
     /// Added at the top of a page's right-click menu.
-    private func pageMenuItems(for tab: ReaderTab) -> [NSMenuItem] {
+    func pageMenuItems(for tab: ReaderTab) -> [NSMenuItem] {
         guard let index = tabs.firstIndex(where: { $0 === tab }) else { return [] }
-        let item = NSMenuItem(title: Commands.openInNewWindow.title, action: #selector(openTabInNewWindowFromMenu(_:)),
-                              keyEquivalent: "")
-        item.target = self
-        item.tag = index
-        return [item]
+        return [(Commands.openInSplit.title, #selector(openTabInSplitFromMenu(_:))),
+                (Commands.openInNewWindow.title, #selector(openTabInNewWindowFromMenu(_:)))].map { title, action in
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            item.tag = index
+            return item
+        }
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
@@ -1252,6 +1283,10 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
             return isKey && selectedTab != nil
         case #selector(splitWithChosenPDF(_:)):
             return isKey && selectedTab != nil
+        case #selector(openInSplitView(_:)):
+            return isKey && selectedTab.map(canOpenInSplit) == true
+        case #selector(openTabInSplitFromMenu(_:)):
+            return tabs.indices.contains(item.tag) && canOpenInSplit(tabs[item.tag])
         case #selector(switchSplitHalf(_:)), #selector(swapSplitHalves(_:)):
             return isKey && splitPartner != nil
         case #selector(goToPageNumber(_:)):
@@ -1355,9 +1390,10 @@ extension ReaderWindowController: TabStripDelegate {
         let menu = NSMenu()
         for (title, action) in [("Close Tab", #selector(closeTabFromMenu(_:))),
                                 ("Close Other Tabs", #selector(closeOtherTabs(_:))),
+                                (Commands.openInSplit.title, #selector(openTabInSplitFromMenu(_:))),
                                 (Commands.openInNewWindow.title, #selector(openTabInNewWindowFromMenu(_:))),
                                 ("Show in Finder", #selector(showInFinder(_:)))] {
-            if action == #selector(openTabInNewWindowFromMenu(_:)) { menu.addItem(.separator()) }
+            if action == #selector(openTabInSplitFromMenu(_:)) { menu.addItem(.separator()) }
             let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
             item.target = self
             item.tag = index

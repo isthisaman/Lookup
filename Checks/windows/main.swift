@@ -116,8 +116,9 @@ final class WindowsHarness {
             let event = NSEvent.mouseEvent(with: .rightMouseDown, location: point, modifierFlags: [], timestamp: 0,
                                            windowNumber: windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
             let first = pdfView.menu(for: event), again = pdfView.menu(for: event)
-            check("the page's right-click menu starts with Open in New Window", first?.items.first?.title == "Open in New Window"
-                  && first?.items.dropFirst().first?.isSeparatorItem == true, "\(first?.items.map(\.title) ?? [])")
+            check("the page's right-click menu starts with Open in Split View and Open in New Window",
+                  first?.items.prefix(2).map(\.title) == ["Open in Split View", "Open in New Window"]
+                  && first?.items.dropFirst(2).first?.isSeparatorItem == true, "\(first?.items.map(\.title) ?? [])")
             check("PDFKit's own items are still there, and ours only once", (first?.numberOfItems ?? 0) > 2
                   && first?.numberOfItems == again?.numberOfItems
                   && again?.items.filter { $0.title == "Open in New Window" }.count == 1)
@@ -131,8 +132,9 @@ final class WindowsHarness {
         }
         if let strip = root(main)?.tabStrip {
             let menu = main.tabStrip(strip, menuForTabAt: 0)
-            check("a tab's right-click menu has Open in New Window", menu?.items.map(\.title)
-                  == ["Close Tab", "Close Other Tabs", "", "Open in New Window", "Show in Finder"], "\(menu?.items.map(\.title) ?? [])")
+            check("a tab's right-click menu has Open in Split View and Open in New Window", menu?.items.map(\.title)
+                  == ["Close Tab", "Close Other Tabs", "", "Open in Split View", "Open in New Window", "Show in Finder"],
+                  "\(menu?.items.map(\.title) ?? [])")
         }
 
         // A split: moving the other half's tab ends the split; moving the half you're in leaves the other half.

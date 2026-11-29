@@ -46,11 +46,12 @@ MainActor.assumeIsolated {
           && Commands.toggleSplitStacked.defaultShortcut == Shortcut("\\", [.command, .control]))
     let defaults = Commands.all.compactMap(\.defaultShortcut)
     check("default shortcuts still unique", Set(defaults).count == defaults.count)
-    check("split commands listed in Settings", Commands.groups.contains { $0.title == "Split View" && $0.commands.count == 5 })
+    check("split commands listed in Settings", Commands.groups.contains { $0.title == "Split View" && $0.commands.count == 6 })
     let menu = MainMenu.build()
     let view = menu.items.first { $0.title == "View" }?.submenu
     let titles = view?.items.map(\.title) ?? []
-    check("View menu has the split items", ["Split View With Previous Tab", "Split View With…", "Switch to Other Half", "Swap Halves", "Stack Halves"]
+    check("View menu has the split items", ["Split View With Previous Tab", "Split View With…", "Open in Split View", "Switch to Other Half", "Swap Halves",
+      "Stack Halves"]
           .allSatisfy(titles.contains), titles.joined(separator: ", "))
     check("no built-in menu item uses the split shortcuts",
           [Commands.toggleSplit, Commands.splitWithChosen, Commands.switchSplitHalf, Commands.toggleSplitStacked]
