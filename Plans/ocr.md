@@ -38,6 +38,13 @@ scans).
 **Starting it.** Edit ▸ Find ▸ **Read Text** (no default shortcut; one can be set in Settings ▸ Shortcuts). It's
 enabled only for a PDF that's mostly scanned and has no text copy yet. While that book is being read, the item reads
 **Stop Reading Text**.
+- **Also in the File menu** (the owner, 2026-11-29): File ▸ Read Text, in its own group below Restore Last Session,
+  enabled and titled the same way (Read Text / Stop Reading Text). Forget Text stays in Edit ▸ Find only (proposed).
+  - How: `ShortcutStore` keeps one menu item per command (`menuItems[command.id]`), so the File item is a second
+    plain `NSMenuItem` with the same action, not registered. Validation goes by the action, so both items get the same
+    enabled state and title. The shortcut, if one is set, shows on the Edit ▸ Find item only, and Help's menu path
+    names Edit ▸ Find. Showing it on both would mean letting `ShortcutStore` keep several items per command (shared
+    code, so the full quiet suite).
 - **When ⌘F finds nothing in a scanned book,** the find bar says so and offers the same thing: "No text in this
   scanned PDF — Read Text". It only offers; nothing starts until you click.
 
@@ -133,7 +140,9 @@ matching, staleness).
 
 - **Which pages:** pages without text (fewer than ~20 letters, or a whole-page image with little text) go to Vision.
   Pages that already have text carry their own words into the copy through the same writer (word boxes from
-  `characterBounds`), so mixed PDFs keep exact text on those pages and the copy always has every page.
+  `page.selection(for: range)?.bounds(for: page)`, not `characterBounds(at:)`: on a page whose text is an old OCR
+  layer the latter reported the wrong place, measured on Sakurai 2026-11-29: "(1.1.1)" at x 209, really 520), so
+  mixed PDFs keep exact text on those pages and the copy always has every page.
 - **Rendering:** never through the tab's document (that would add the page colours and highlights). A private,
   delegate-less `PDFDocument` of the file, reopened every 10–20 pages so decoded scans don't pile up; a grayscale bitmap
   at 2.5× (about 180 dpi), capped near 10 MP; one page at a time in an autorelease pool.
@@ -209,7 +218,9 @@ pieces are rebuilt from their rects against the new text (so highlights made bef
    that per-word runs plus explicit spaces read back cleanly; two-column order in `page.string`; crop-box offsets and
    rotation round-tripping; what `PDFView.go(to:)` does with another document's destination; CoreGraphics' drawing of
    a scan matching PDFKit's; `RecognizeDocumentsRequest`'s speed and order; Vision's memory during and after a job;
-   whether any of the 29 books have outlines, labels or links (they shape how much structure work matters).
+   whether any of the 29 books have outlines, labels or links (they shape how much structure work matters); the speed
+   of per-word selection bounds on a page with existing text (if slow, use `characterBounds` only where a few sample
+   words agree with their selection bounds).
 1. **Engine, writer, store**, with no interface; window-free checks.
 2. **Displaying a copy:** `ReaderTab` split, drawing the scan, structure from the original; the test app.
 3. **The interface:** Read Text / Stop / Forget, the find-bar offer, progress, switching in place; Help.
@@ -217,8 +228,8 @@ pieces are rebuilt from their rects against the new text (so highlights made bef
 
 ## Questions for the owner
 
-1. **Where the command goes:** Edit ▸ Find (beside Find, proposed) or the File menu? And its names ("Read Text",
-   "Stop Reading Text", "Forget Text")?
+1. **Where the command goes:** answered 2026-11-29: both Edit ▸ Find and the File menu. Still open: its names
+   ("Read Text", "Stop Reading Text", "Forget Text")?
 2. **Closing the tab while it reads:** stop (and carry on next time from where it stopped, proposed) or keep reading
    in the background until done?
 3. **PDFs with only some scanned pages** (31 of them): offer Read Text only for mostly scanned PDFs (proposed), or for

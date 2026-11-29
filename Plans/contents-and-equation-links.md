@@ -10,8 +10,13 @@ Lookup for any book: by Lookup alone where that's reliable, and with Claude's he
 
 - **Only when I ask.** Lookup never builds, checks or sends anything on its own. A command does it.
 - **Use Claude (or another model) for what Lookup can't do reliably on its own** (the owner, 2026-11-29: "everything
-  can't be done locally reliably"): reading a messy or scanned Contents page, and working out how a book numbers and
-  refers to its equations. Once OCR is done (Plans/ocr.md), the same works on scanned books.
+  can't be done locally reliably"): reading a messy Contents page, and working out how a book numbers and refers to
+  its equations.
+- **PDFs that would need OCR are not compatible** (the owner, 2026-11-30: "simply say pdf is not compatible … and
+  bypass the problem"). A scan with no text of its own gets a message instead of a table of contents or equation
+  links. This holds even after Lookup has read its text (Plans/ocr.md), so this feature and OCR never meet. A PDF
+  whose file already carries a text layer, even one made by OCR elsewhere (Sakurai, Weinberg QFT, Griffiths Particle
+  Physics), has text of its own and is compatible.
 - Not answered, so the recommendations stand: what Lookup builds is saved in Lookup's own files and never written into
   the PDF (like bookmarks and highlights), and the work comes in stages (below). Claude only, not other models, to
   begin with *(my pick)*.
@@ -31,7 +36,7 @@ Lookup for any book: by Lookup alone where that's reliable, and with Claude's he
 
 - 12 books of 100+ pages with text have no table of contents (Sakurai, Weinberg QFT, Arfken, Supergravity, Shankar
   QFT, Landau Fluids, Ramond, Kleppner…). In 10 of them a printed Contents page was found automatically. 29 PDFs are
-  scans with no text (they need OCR first).
+  scans with no text: not compatible (see the owner's choices).
 - Wrong or poor ones: Griffiths Particle Physics (every entry one page early), Le Bellac (entries named
   "CBO9780511721700.003"…), Preskill (5 entries named after files), Lectures on Phase Transitions (scraps of OCR
   text), chapters only in Munkres, Weinberg II, Shankar QM and Vanderbilt. In Coleman, every link on the printed
@@ -59,6 +64,9 @@ Lookup for any book: by Lookup alone where that's reliable, and with Claude's he
   no default shortcut (can be set in Settings ▸ Shortcuts). The contents panel's empty state ("No table of contents")
   gets a button that does the same. Right-clicking the contents list gives Make Table of Contents again (to rebuild
   it) and **Use the PDF's Own Table of Contents**.
+- **A scanned PDF** (no text of its own): every Contents and Links command answers with a sheet: "“Goldstein” is a
+  scan without text, so Lookup can't make a table of contents or link equations for it." *(my pick: a sheet with OK,
+  since a banner goes by too fast to read)*. The panel's empty state shows no button for it.
 - **Where it reads from:** the page in view if it looks like a Contents page; otherwise the first 45 pages. So when
   Lookup can't find the Contents page itself, go to it and choose the command again.
 - **While it works** (1–2 s, up to ~8 s): the panel opens and says "Reading the Contents pages…" with a spinner. You
@@ -104,8 +112,7 @@ Lookup for any book: by Lookup alone where that's reliable, and with Claude's he
   links: the pointing hand, the link preview (which shows the equation), a click goes there, ⌘[ comes back. Nothing
   is drawn on the page *(my pick)*. **Remove Equation Links** takes them away (⌘Z brings them back).
 - ~10 cents per book (two requests at most), once.
-- **Scanned books:** after OCR (Plans/ocr.md): the rules are applied to the OCR text copy, and the links belong to
-  the original file.
+- Scanned books: not compatible, as in stage 1.
 
 ## How it's built
 
@@ -123,8 +130,12 @@ Lookup for any book: by Lookup alone where that's reliable, and with Claude's he
     - **Finding the heading** (also used for Claude's entries): the title, compared with spaces removed (some PDFs
       have no spaces between words in headings, e.g. Schutz), at the start of a row or right after its number or
       "Chapter N". Take the tallest such row, on the page or a few pages either side.
-  - **Reading** (on a background queue, from a throwaway `PDFDocument` of the file — or of the OCR text copy for a
-    scanned book —, as ⌘F's `PageText` does, reopened every 20 pages to cap memory): rows come from
+  - **Compatible or not** (pure, window-free check): the file has text of its own on most pages: at least 80% of ~12
+    pages sampled through the book have 20 letters or more (the survey's test; ~0.1 s). It's asked of the file itself
+    (the OCR plan's `source`), never of Lookup's OCR copy, so a book Lookup has read stays a scan here. Each command
+    checks it first, before anything is read or sent.
+  - **Reading** (on a background queue, from a throwaway `PDFDocument` of the file, as ⌘F's `PageText` does,
+    reopened every 20 pages to cap memory): rows come from
     `selectionsByLine()`, pieces grouped by height on the page (PDFKit splits OCR'd lines into pieces). **Text comes
     from `page.string` through each line's `range(at:on:)`, never `PDFSelection.string`.** That crashed inside
     CoreGraphics on a Girvin–Yang page even with non-empty bounds (the Schwartz p535 family); with ranges, the same
@@ -192,7 +203,9 @@ Lookup for any book: by Lookup alone where that's reliable, and with Claude's he
 
 1. **Stage 1, pure parts:** a window-free check `contents-builder` with made-up rows (OCR pieces, dot leaders, roman
    pages, wrapped titles, parts, split numbers, running heads, labels against offset) and a test book from
-   `Checks/tools` (`make_toc_pdf.py`: front matter with roman labels, a printed Contents page, an offset).
+   `Checks/tools` (`make_toc_pdf.py`: front matter with roman labels, a printed Contents page, an offset). It also
+   tests compatible-or-not on that book and on an image-only PDF (pages drawn as pictures, no text), whose commands
+   must give the message without reading or sending anything.
 2. **Stage 1, reading part,** plus a developer tool (not a check: the owner's books aren't in the repo) that runs the
    builder over ~/Drive/Books and compares it with the books' own tables of contents, as the prototype did. Aim: at
    least 94% on the same page, Weinberg and Arfken better, no crash anywhere.
