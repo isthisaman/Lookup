@@ -525,7 +525,8 @@ swatches; HighlightList.swift: the panel's side; HighlightSettings.swift; the pl
   first colour: `replaceColor`) and "take on the page colours". A name being typed is saved before + / − and rebuilds
   (a button click doesn't end typing; a field ending as its row goes would save to a stale place); each colour is a
   `SwatchButton` that opens the colour panel (`ColorMenuActions`, as the palette does: colour wells cost ~4 MB more
-  while Settings was open; Settings adds ~27 MB with the Math page, the help check's limit is 31); Settings and quitting end typing in every window. Restore Defaults keeps the colours. Help and Settings
+  while Settings was open; Settings adds ~32 MB; the help check measures totals, not what each adds: Help and Settings open under 190 MB
+  in all, ~159, and both closed again under 150, ~121); Settings and quitting end typing in every window. Restore Defaults keeps the colours. Help and Settings
   wording are placeholders until the owner gives theirs.
 - **Checks:** highlights-store (window-free) and the highlights test app (quiet; a real drag selection in marker mode in
   focus runs only). A quiet test app handles no events, so the undo manager never closes its automatic group: the

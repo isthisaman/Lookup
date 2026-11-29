@@ -128,16 +128,22 @@ final class HelpHarness {
             check("closing Help and Settings lets go of their windows", !HelpWindowController.exists && !SettingsWindowController.exists)
             let closed = await steadyFootprint(5) ?? withSettings
             print(String(format: "INFO  memory: %.1f MB steady; Help on its first topic +%.1f, after every topic +%.1f; "
-                         + "Settings too +%.1f more; both closed again +%.1f over the start",
-                         settled, firstTopic - settled, withHelp - settled, withSettings - withHelp, closed - settled))
+                         + "Settings too +%.1f more (%.1f MB in all); both closed again +%.1f over the start (%.1f MB)",
+                         settled, firstTopic - settled, withHelp - settled, withSettings - withHelp, withSettings,
+                         closed - settled, closed))
             // Help reads +19…24 MB from run to run; the limit catches drawing the whole page again (+80 MB).
             check("Help adds less than 35 MB", withHelp - settled < 35, String(format: "+%.1f MB", withHelp - settled))
-            // Settings read +22 MB before its Highlights page, +25 MB with it and +27…28 MB with Math: every page is
-            // built with the window (2026-11-29: the owner raised this limit to 28, then 31).
-            check("Settings adds less than 31 MB", withSettings - withHelp < 31, String(format: "+%.1f MB", withSettings - withHelp))
-            // What stays is mostly macOS's one-time cost of drawing these controls: opening and closing the old
-            // single-page Settings on main left +15 MB too.
-            check("closed again, under 30 MB stays", closed - settled < 30, String(format: "+%.1f MB", closed - settled))
+            // Settings and what stays after closing are measured in all, not as what they add: what they add moved
+            // with the start (PDFKit's page analysis off, 2026-11-29: the app started 60–100 MB lower and Settings
+            // read +32…33 instead of +27…28, though the total fell from ~200–250 to ~158 MB). Every Settings page is
+            // built with the window, so a new page shows up here (~3 MB each). The owner chose totals.
+            check("with Help and Settings open, under 190 MB in all", withSettings < 190,
+                  String(format: "%.1f MB (start %.1f, Help +%.1f, Settings +%.1f)", withSettings, settled,
+                         withHelp - settled, withSettings - withHelp))
+            // What stays is mostly macOS's one-time cost of drawing these controls (137…138 MB in all after the
+            // change above; opening and closing the old single-page Settings on main left +15 MB too).
+            check("both closed again, under 150 MB in all", closed < 150,
+                  String(format: "%.1f MB (+%.1f over the start)", closed, closed - settled))
         } else {
             print("INFO  memory: couldn't measure")
         }
