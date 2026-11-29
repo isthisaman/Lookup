@@ -345,6 +345,17 @@ MainActor.assumeIsolated {
     check("with it: velocity mended, well-known kept",
           CleanText.paragraphs([line("the local veloc-", row: 0), line("ity is well-", row: 1), line("known.", row: 2)],
                                isWord: CleanText.isWord) == "the local velocity is well-known.")
+    // American spelling counts with any English as the main language (the owner's is en_IN, which lacks it).
+    check("an English other than US also asks US English", CleanText.spellingLanguages(main: "en_IN") == ["en_IN", "en_US"]
+          && CleanText.spellingLanguages(main: "en_GB") == ["en_GB", "en_US"] && CleanText.spellingLanguages(main: "en") == ["en", "en_US"])
+    check("US English alone, and other languages alone", CleanText.spellingLanguages(main: "en_US") == ["en_US"]
+          && CleanText.spellingLanguages(main: "de") == ["de"] && CleanText.spellingLanguages(main: "fr_CA") == ["fr_CA"])
+    check("American -ization words are words", CleanText.isWord("magnetization") && CleanText.isWord("polarization")
+          && CleanText.isWord("renormalization"))
+    check("Toshi's paragraph: “orbital mag-” “netization” mended",
+          CleanText.paragraphs([line("the current is known to be described with orbital mag-", row: 0),
+                                line("netization M as follows [5, 6]:", row: 1, right: 300)], isWord: CleanText.isWord)
+          == "the current is known to be described with orbital magnetization M as follows [5, 6]:")
 }
 
 exit(failures == 0 ? 0 : 1)

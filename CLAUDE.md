@@ -342,7 +342,8 @@ paragraph per line; with few lines selected the whole page is measured); otherwi
 before. A line higher up (the next column, equation pieces) and a page break run on.
 Right-to-left lines (most letters RTL) measure indents and short lines from the right. A hyphen at a line's end goes
 if the joined word is a word in the owner's main spelling language (`NSSpellChecker.language()` — with all 34 of
-their languages "wellknown" passed), stays before a capital or digit ("Navier-Stokes", "10-12"); a soft hyphen always
+their languages "wellknown" passed), or in US English when the main one is another English (`spellingLanguages`: the
+owner's en_IN, like en_GB, lacks "magnetization"), stays before a capital or digit ("Navier-Stokes", "10-12"); a soft hyphen always
 goes. Lines of Chinese, Japanese, Thai and the like join with no space. Ligatures (U+FB00–FB06) become letters;
 paragraphs are separated by a blank line. Joining appends in place (a whole book's Select All + Copy: ~0.1 s; it was
 quadratic). Off, Copy is PDFKit's own. Edit ▸ Copy As Laid Out (⌥⌘C, `copyAsLaidOut`) copies `selection.string` as is.

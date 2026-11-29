@@ -77,13 +77,22 @@ enum CleanText {
         return (end - digits..<end).allSatisfy({ size($0) > 0 && size($0) < 0.85 * text }) ? digits : 0
     }
 
-    /// Whether `word` is spelled right in the owner's main spelling language (macOS's dictionary). Not every
-    /// language they have: with all 34 of the owner's, one of them took "wellknown" as a word.
+    /// Whether `word` is spelled right in the owner's spelling languages (macOS's dictionaries, `spellingLanguages`).
     @MainActor
     static func isWord(_ word: String) -> Bool {
         let checker = NSSpellChecker.shared
-        return checker.checkSpelling(of: word, startingAt: 0, language: checker.language(), wrap: false,
-                                     inSpellDocumentWithTag: 0, wordCount: nil).location == NSNotFound
+        return spellingLanguages(main: checker.language()).contains { language in
+            checker.checkSpelling(of: word, startingAt: 0, language: language, wrap: false,
+                                  inSpellDocumentWithTag: 0, wordCount: nil).location == NSNotFound
+        }
+    }
+
+    /// The dictionaries a joined word is looked up in: the main spelling language, plus US English when the main one
+    /// is another English. Physics is mostly written in American spelling, and the Indian and British dictionaries
+    /// lack "magnetization", "polarization"… (the owner's is en_IN). Not every language they have: with all 34 of the
+    /// owner's, one of them took "wellknown" as a word (US English doesn't).
+    nonisolated static func spellingLanguages(main: String) -> [String] {
+        main.hasPrefix("en") && main != "en_US" ? [main, "en_US"] : [main]
     }
 
     /// The lines joined into paragraphs. `isWord` decides whether a hyphen at a line's end was only there for the
