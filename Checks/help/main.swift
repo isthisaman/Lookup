@@ -132,8 +132,9 @@ final class HelpHarness {
                          settled, firstTopic - settled, withHelp - settled, withSettings - withHelp, closed - settled))
             // Help reads +19…24 MB from run to run; the limit catches drawing the whole page again (+80 MB).
             check("Help adds less than 35 MB", withHelp - settled < 35, String(format: "+%.1f MB", withHelp - settled))
-            // Settings read +22 MB before its Highlights page and +25 MB with it (2026-11-29: the owner raised this limit).
-            check("Settings adds less than 28 MB", withSettings - withHelp < 28, String(format: "+%.1f MB", withSettings - withHelp))
+            // Settings read +22 MB before its Highlights page, +25 MB with it and +27…28 MB with Math: every page is
+            // built with the window (2026-11-29: the owner raised this limit to 28, then 31).
+            check("Settings adds less than 31 MB", withSettings - withHelp < 31, String(format: "+%.1f MB", withSettings - withHelp))
             // What stays is mostly macOS's one-time cost of drawing these controls: opening and closing the old
             // single-page Settings on main left +15 MB too.
             check("closed again, under 30 MB stays", closed - settled < 30, String(format: "+%.1f MB", closed - settled))
@@ -148,7 +149,7 @@ final class HelpHarness {
         guard let window = help.window else { check("Help window builds", false); return }
         window.appearance = NSAppearance(named: .aqua)   // snapshots read better light
         check("Lookup Help opens the Help window", window.isVisible && window.title == "Lookup Help")
-        check("11 topics listed, the first one shown", help.listed.count == 11 && help.topic?.id == "opening"
+        check("12 topics listed, the first one shown", help.listed.count == 12 && help.topic?.id == "opening"
               && help.list.selectedRow == 0, "\(help.listed.count) \(help.topic?.id ?? "none")")
         let (fits, measures) = textFits(help)
         check("the text wraps inside the window, no line past the right edge", fits, measures)
@@ -157,7 +158,15 @@ final class HelpHarness {
         for topic in help.topics {
             help.show(topic: topic.id)
             await pause(20)
-            let text = help.page.string
+            // LaTeX examples (Math in notes) are `keys` and may hold braces: those don't count as markup left over.
+            let bracedKeys = topic.blocks.flatMap { block -> [String] in
+                switch block {
+                case .heading(let line), .paragraph(let line), .bullet(let line):
+                    HelpDocument.spans(line).compactMap { if case .key(let key) = $0, key.contains("{") { key } else { nil } }
+                case .shortcutTable: []
+                }
+            }.sorted { $0.count > $1.count }
+            let text = bracedKeys.reduce(help.page.string) { $0.replacingOccurrences(of: $1, with: "") }
             let hasBox = help.page.customize != nil
             check("topic “\(topic.title)”: drawn, no markup left, Customize box \(topic.settingsPage == nil ? "none" : "there")",
                   help.topic?.id == topic.id && text.hasPrefix(topic.title) && text.count > 200 && !text.contains("{")
@@ -283,7 +292,7 @@ final class HelpHarness {
               "\(before ?? "-") → \(help.topic?.id ?? "-")")
         search(help, "")
         await pause(50)
-        check("clearing the search lists every topic again", help.listed.count == 11)
+        check("clearing the search lists every topic again", help.listed.count == 12)
 
         // Links in the text.
         help.follow("lookup-help:pages")
@@ -330,6 +339,7 @@ final class HelpHarness {
             let others = SettingsPage.allCases.filter { $0 != page }.compactMap { settings.view(of: $0) }
             check("Settings ▸ \(page.title): shown alone, window titled so",
                   settingsWindow.title == page.title && view?.isHidden == false && others.allSatisfy(\.isHidden))
+            if let view { print(String(format: "INFO  Settings ▸ %@: %.0f × %.0f pt", page.title, view.fittingSize.width, view.fittingSize.height)) }
             if let view, let content = settingsWindow.contentView {
                 content.layoutSubtreeIfNeeded()
                 check("…everything fits", view.fittingSize.height <= content.bounds.height + 0.5

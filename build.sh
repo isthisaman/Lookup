@@ -21,6 +21,7 @@ cp "$BIN" "$APP/Contents/MacOS/Lookup"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp "$ICON" "$APP/Contents/Resources/AppIcon.icns"
 cp Resources/Help.md "$APP/Contents/Resources/Help.md"   # Help ▸ Lookup Help reads it when first opened
+cp -R Resources/MathFonts "$APP/Contents/Resources/MathFonts"   # Latin Modern Math, loaded when math is first typeset
 # Signed with the owner's "Lookup local signing" certificate (Keychain Access, self-signed, Code Signing) when it's in
 # the keychain: the same signature every build, so macOS keeps the app's permissions (Downloads access) across
 # rebuilds. Without it, an ad-hoc signature, which macOS takes for a new app each time. (Self-signed, so `security`

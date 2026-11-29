@@ -273,6 +273,7 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
         center.addObserver(self, selector: #selector(bookmarksChanged), name: BookmarkStore.didChange, object: nil)
         center.addObserver(self, selector: #selector(settingsChanged), name: Preferences.didChange, object: nil)
         center.addObserver(self, selector: #selector(shortcutsChanged), name: ShortcutStore.didChange, object: nil)
+        center.addObserver(self, selector: #selector(mathChanged), name: MathText.didChange, object: nil)
         sideSwitch.selectedSegment = selectedSide
         updateVisibility()
     }
@@ -350,6 +351,11 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
 
     @objc private func shortcutsChanged() {
         updateBookmarkEmptyText()   // it names ⌘D's current shortcut
+    }
+
+    /// Bookmark names' math draws differently (a TeX picture arrived, the math settings changed).
+    @objc private func mathChanged() {
+        if showsBookmarks, isTracking, isLoaded { reloadBookmarks() } else { bookmarksStale = true }
     }
 
     /// Shows the side chosen: the contents (or its "No table of contents") or the bookmarks (or how to make one).
@@ -507,7 +513,7 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
             BookmarkStore.shared.rename(editing.id, to: typed, for: key)
         }
         if let name = bookmarks.first(where: { $0.id == editing.id })?.name, !save || typed.trimmingCharacters(in: .whitespaces).isEmpty {
-            editing.cell.configure(title: name, pageLabel: editing.cell.pageLabel)
+            editing.cell.configure(title: name, pageLabel: editing.cell.pageLabel, typesetsMath: true)
         }
         if refocus { window?.makeFirstResponder(bookmarkTable) }
         if !holdsReloads, reloadAfterRename { reloadBookmarks() }
@@ -583,7 +589,7 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
             return cell
         }()
         let bookmark = bookmarks[row]
-        cell.configure(title: bookmark.name, pageLabel: state?.document.page(at: bookmark.position.page)?.label ?? "")
+        cell.configure(title: bookmark.name, pageLabel: state?.document.page(at: bookmark.position.page)?.label ?? "", typesetsMath: true)
         return cell
     }
 
@@ -993,17 +999,25 @@ final class ContentsCellView: NSTableCellView, SelectableRowCell {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    func configure(title text: String, pageLabel: String) {
+    /// `typesetsMath`: a bookmark's name, whose `$…$` math is typeset (contents entries are the PDF's own titles).
+    func configure(title text: String, pageLabel: String, typesetsMath: Bool = false) {
+        mathSource = typesetsMath ? text : nil
         title.stringValue = text
         title.toolTip = text
         page.stringValue = pageLabel
+        refreshColors()
         layoutParts()
     }
+
+    /// The name as typed, when its math is shown typeset.
+    private var mathSource: String?
+    private static let titleFont = NSFont.systemFont(ofSize: 13)
 
     var pageLabel: String { page.stringValue }
 
     /// The title becomes a text field (renaming a bookmark), all of it selected.
     func beginEditing(delegate: NSTextFieldDelegate) {
+        if let mathSource { title.stringValue = mathSource }   // renaming shows the math as typed
         title.isEditable = true
         title.isSelectable = true
         title.drawsBackground = true
@@ -1018,6 +1032,10 @@ final class ContentsCellView: NSTableCellView, SelectableRowCell {
     @discardableResult
     func endEditing() -> String {
         let typed = title.stringValue
+        if mathSource != nil {
+            mathSource = typed
+            title.abortEditing()   // so the typeset name set next isn't replaced by the field editor's plain text
+        }
         title.delegate = nil
         title.isEditable = false
         title.isSelectable = false
@@ -1036,13 +1054,24 @@ final class ContentsCellView: NSTableCellView, SelectableRowCell {
         let pageWidth = page.stringValue.isEmpty ? 0 : ceil(page.intrinsicContentSize.width) + 4
         page.frame = NSRect(x: bounds.width - pageWidth - 6, y: (height - page.intrinsicContentSize.height) / 2,
                             width: pageWidth, height: page.intrinsicContentSize.height)
-        let titleHeight = title.intrinsicContentSize.height
+        let titleHeight = min(height, title.intrinsicContentSize.height)
         let titleEnd = pageWidth > 0 ? page.frame.minX - 6 : bounds.width - 8
         title.frame = NSRect(x: 2, y: (height - titleHeight) / 2, width: max(0, titleEnd - 2), height: titleHeight)
     }
 
     private func refreshColors() {
-        title.textColor = isSelected ? Theme.selectedText : Theme.text
+        let color = isSelected ? Theme.selectedText : Theme.text
+        if let mathSource, !title.isEditable, MathText.hasMath(mathSource) {
+            let shown = NSMutableAttributedString(attributedString: MathText.attributed(
+                mathSource, font: Self.titleFont, color: color, failedColor: Theme.dimText, oneLine: true,
+                maxHeight: TabStripView.rowHeight - 2))
+            let style = NSMutableParagraphStyle()
+            style.lineBreakMode = .byTruncatingTail   // cut with "…", as a plain name is
+            shown.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: shown.length))
+            title.attributedStringValue = shown
+        } else {
+            title.textColor = color
+        }
         page.textColor = isSelected ? Theme.text : Theme.dimText
     }
 }

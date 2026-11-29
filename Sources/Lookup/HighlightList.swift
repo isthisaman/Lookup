@@ -86,6 +86,7 @@ final class HighlightListView: NSView, NSTableViewDataSource, NSTableViewDelegat
         center.addObserver(self, selector: #selector(storeChanged), name: HighlightStore.didChange, object: nil)
         center.addObserver(self, selector: #selector(settingsChanged), name: Preferences.didChange, object: nil)
         center.addObserver(self, selector: #selector(shortcutsChanged), name: ShortcutStore.didChange, object: nil)
+        center.addObserver(self, selector: #selector(mathChanged), name: MathText.didChange, object: nil)
         updateEmptyText()
     }
 
@@ -149,6 +150,10 @@ final class HighlightListView: NSView, NSTableViewDataSource, NSTableViewDelegat
         if isActive { table.reloadData(); highlightCurrent() } else { stale = true }
     }
     @objc private func shortcutsChanged() { updateEmptyText() }
+    /// Notes' math draws differently (a TeX picture arrived, the math settings changed).
+    @objc private func mathChanged() {
+        if isActive { table.reloadData(); highlightCurrent() } else { stale = true }
+    }
 
     /// Reads the PDF's highlights and notes afresh.
     func reload() {
@@ -427,41 +432,61 @@ final class HighlightCellView: NSTableCellView, SelectableRowCell {
 
     nonisolated override var isFlipped: Bool { true }
 
+    private var item: HighlightItem?
+
     func show(_ item: HighlightItem, color: ThemeColor, pageLabel: String) {
+        self.item = item
         bar.layer?.backgroundColor = color.cgColor
-        switch item {
-        case .highlight(let highlight):
-            text.stringValue = HighlightExport.oneLine(highlight.text)
-            note.stringValue = item.noteText.map(HighlightExport.oneLine) ?? ""
-        case .note:
-            text.stringValue = "✎ " + (item.noteText.map(HighlightExport.oneLine) ?? "Empty note")
-            note.stringValue = ""
-        }
-        text.toolTip = text.stringValue
         page.stringValue = pageLabel
-        setAccessibilityLabel([text.stringValue, note.stringValue.isEmpty ? nil : "Note: \(note.stringValue)", "page \(pageLabel)"]
+        refreshColors()
+        let (first, second) = Self.strings(for: item)
+        setAccessibilityLabel([first, second.isEmpty ? nil : "Note: \(second)", "page \(pageLabel)"]
             .compactMap { $0 }.joined(separator: ", "))
         needsLayout = true
         layoutParts()
     }
 
+    /// The row's two texts as plain strings: the highlighted text (or a free note), and the note.
+    private static func strings(for item: HighlightItem) -> (String, String) {
+        switch item {
+        case .highlight(let highlight): (HighlightExport.oneLine(highlight.text), item.noteText.map(HighlightExport.oneLine) ?? "")
+        case .note: ("✎ " + (item.noteText.map(HighlightExport.oneLine) ?? "Empty note"), "")
+        }
+    }
+
+    private static let noteColor = NSColor(srgbRed: 0.6, green: 0.76, blue: 1, alpha: 1)
+
+    /// The texts as shown: a note's math typeset (the highlighted text is the PDF's own, never typeset).
+    private static func attributed(for item: HighlightItem, selected: Bool) -> (NSAttributedString, NSAttributedString) {
+        let (first, second) = strings(for: item)
+        let textColor = selected ? Theme.selectedText : Theme.text
+        let firstText: NSAttributedString
+        if case .note = item {
+            firstText = MathText.attributed(first, font: textFont, color: textColor, failedColor: Theme.dimText, oneLine: true)
+        } else {
+            firstText = NSAttributedString(string: first, attributes: [.font: textFont, .foregroundColor: textColor])
+        }
+        return (firstText, MathText.attributed(second, font: textFont, color: noteColor, failedColor: Theme.dimText, oneLine: true))
+    }
+
     /// The row's height for `item` in a list `width` wide.
     static func height(of item: HighlightItem, width: CGFloat) -> CGFloat {
         let textWidth = max(20, width - insets.left - insets.right - pageWidth - 6)
-        func lines(_ string: String) -> CGFloat {
-            guard !string.isEmpty else { return 0 }
-            let height = (string as NSString).boundingRect(with: NSSize(width: textWidth, height: 1000), options: [.usesLineFragmentOrigin],
-                                                          attributes: [.font: textFont]).height
-            let line = ceil(textFont.ascender - textFont.descender + textFont.leading)
-            return min(2, max(1, (height / line).rounded())) * line
-        }
-        let first: String, second: String
-        switch item {
-        case .highlight(let highlight): (first, second) = (HighlightExport.oneLine(highlight.text), item.noteText.map(HighlightExport.oneLine) ?? "")
-        case .note: (first, second) = ("✎ " + (item.noteText.map(HighlightExport.oneLine) ?? "Empty note"), "")
-        }
-        let body = lines(first) + (second.isEmpty ? 0 : 2 + lines(second))
+        let (first, second) = attributed(for: item, selected: false)
+        let body = textHeight(first, width: textWidth) + (second.length == 0 ? 0 : 2 + textHeight(second, width: textWidth))
         return max(28, ceil(body + insets.top + insets.bottom))
+    }
+
+    /// A text's height, two lines at most: plain text measured quickly (a long list asks for every row's), text with
+    /// formulas laid out (their pictures make lines taller).
+    private static func textHeight(_ string: NSAttributedString, width: CGFloat) -> CGFloat {
+        let line = ceil(textFont.ascender - textFont.descender + textFont.leading)
+        guard string.length > 0 else { return line }
+        if string.containsAttachments(in: NSRange(location: 0, length: string.length)) {
+            return max(line, MathText.labelHeight(string, width: width, maxLines: 2))
+        }
+        let height = string.boundingRect(with: NSSize(width: width, height: 1000), options: [.usesLineFragmentOrigin]).height
+        return min(2, max(1, (height / line).rounded())) * line
     }
 
     override func resizeSubviews(withOldSize oldSize: NSSize) { layoutParts() }
@@ -472,16 +497,19 @@ final class HighlightCellView: NSTableCellView, SelectableRowCell {
         let pageHeight = page.intrinsicContentSize.height
         page.frame = NSRect(x: bounds.width - Self.pageWidth - insets.right, y: insets.top, width: Self.pageWidth, height: pageHeight)
         let width = max(20, page.frame.minX - 6 - insets.left)
-        let textHeight = min(text.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 1000)).height ?? 16,
-                             ceil(2 * (Self.textFont.ascender - Self.textFont.descender + Self.textFont.leading)) + 1)
+        let textHeight = Self.textHeight(text.attributedStringValue, width: width) + 1
         text.frame = NSRect(x: insets.left, y: insets.top, width: width, height: textHeight)
         let noteHeight = note.stringValue.isEmpty ? 0 : max(0, bounds.height - insets.bottom - text.frame.maxY - 2)
         note.frame = NSRect(x: insets.left, y: text.frame.maxY + 2, width: width, height: noteHeight)
     }
 
     private func refreshColors() {
-        text.textColor = isSelected ? Theme.selectedText : Theme.text
-        note.textColor = NSColor(srgbRed: 0.6, green: 0.76, blue: 1, alpha: 1)
+        if let item {
+            let (first, second) = Self.attributed(for: item, selected: isSelected)
+            text.attributedStringValue = first
+            note.attributedStringValue = second
+            text.toolTip = Self.strings(for: item).0
+        }
         page.textColor = isSelected ? Theme.text : Theme.dimText
     }
 }

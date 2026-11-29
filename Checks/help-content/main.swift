@@ -64,7 +64,7 @@ check("search: finds words in the text", byText.map(\.id) == ["first"])
 // MARK: Help.md itself
 
 let topics = HelpDocument.bundled
-let expected = ["opening", "tabs", "search", "find", "contents", "highlights", "pages", "split", "reopening", "look", "shortcuts"]
+let expected = ["opening", "tabs", "search", "find", "contents", "highlights", "math", "pages", "split", "reopening", "look", "shortcuts"]
 check("Help.md has the 11 topics, in order", topics.map(\.id) == expected, "\(topics.map(\.id))")
 check("every topic has a title and text", topics.allSatisfy { !$0.title.isEmpty && !$0.blocks.isEmpty })
 check("topic ids are unique", Set(topics.map(\.id)).count == topics.count)
@@ -98,8 +98,21 @@ check("every settings= names a real Settings page", topics.compactMap(\.settings
 check("every Settings page has a Help topic", SettingsPage.allCases.allSatisfy { HelpDocument.topicID(for: $0) != nil },
       "\(SettingsPage.allCases.filter { HelpDocument.topicID(for: $0) == nil })")
 check("Keyboard shortcuts topic has the shortcut list", HelpDocument.topic("shortcuts")?.blocks.contains(.shortcutTable) == true)
+/// What `keys` spans hold: LaTeX examples there may have braces (Math in notes).
+let keyTexts: [String] = topics.flatMap { topic in
+    topic.blocks.flatMap { block -> [String] in
+        switch block {
+        case .heading(let text), .paragraph(let text), .bullet(let text):
+            HelpDocument.spans(text).compactMap { if case .key(let key) = $0 { key } else { nil } }
+        case .shortcutTable: []
+        }
+    }
+}.filter { $0.contains("{") || $0.contains("}") }.sorted { $0.count > $1.count }
+func withoutBracedKeys(_ text: String) -> String {
+    keyTexts.reduce(text) { $0.replacingOccurrences(of: $1, with: "") }
+}
 check("Help text never shows markup", topics.allSatisfy { topic in
-    let plain = HelpDocument.plainText(topic)
+    let plain = withoutBracedKeys(HelpDocument.plainText(topic))
     return !plain.contains("**") && !plain.contains("`") && !plain.contains("](") && !plain.contains("{") && !plain.contains("}")
 })
 
@@ -120,7 +133,7 @@ MainActor.assumeIsolated {
           && HelpRenderer.command("swapSplitHalves")?.isShortcut == false)
     check("unknown commands aren't drawn as shortcuts", HelpRenderer.command("nope") == nil)
     let drawnTopics = topics.map { HelpRenderer.text(for: $0).string }
-    check("no topic draws a leftover {…}", drawnTopics.allSatisfy { !$0.contains("{") && !$0.contains("}") })
+    check("no topic draws a leftover {…} (outside `keys`)", drawnTopics.map(withoutBracedKeys).allSatisfy { !$0.contains("{") && !$0.contains("}") })
     let table = HelpRenderer.text(for: HelpDocument.topic("shortcuts")!).string
     check("the shortcut list names every command", Commands.all.allSatisfy { table.contains($0.settingsTitle) })
     let highlighted = HelpRenderer.text(for: HelpDocument.topic("tabs")!, highlighting: "quick tap")

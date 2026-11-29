@@ -162,6 +162,15 @@ final class BookmarksMenu: NSObject, NSMenuDelegate {
         for (index, bookmark) in list.enumerated() {
             let item = NSMenuItem(title: bookmark.name, action: #selector(ReaderWindowController.goToBookmark(_:)), keyEquivalent: "")
             item.tag = index
+            if MathText.hasMath(bookmark.name) {   // its math as small pictures, in the menu's text colour
+                var color = NSColor.labelColor
+                NSApp.effectiveAppearance.performAsCurrentDrawingAppearance {
+                    color = NSColor.labelColor.usingColorSpace(.sRGB) ?? .labelColor
+                }
+                item.attributedTitle = MathText.attributed(bookmark.name, font: .menuFont(ofSize: 0), color: color,
+                                                           failedColor: color, oneLine: true)
+                item.toolTip = bookmark.name   // as typed
+            }
             menu.addItem(item)
         }
     }

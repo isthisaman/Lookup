@@ -1,6 +1,6 @@
 <!--
 Lookup's help, shown in Help ▸ Lookup Help. Each "# Title {#id}" starts a topic; "settings=page" ends that topic
-with a Customize box holding the page's settings (general, tabs, search, split, shortcuts).
+with a Customize box holding the page's settings (general, tabs, search, split, highlights, math, shortcuts).
 
   ## Heading             a heading inside a topic
   - text                 a bullet (indented lines below it continue it)
@@ -162,6 +162,22 @@ it. Right-click a colour in the marker box to change it, name it, add a colour o
 - {copyHighlights} copies them all as text, by chapter, with page numbers. {clearHighlights} deletes them all (it asks
   first; Undo puts them back), as does Clear All… under the panel's list.
 - Highlights are kept by Lookup, never inside the PDF.
+
+# Math in notes {#math settings=math}
+
+<!-- Placeholder wording (2026-11-29): the owner will give the final text for this topic. -->
+Notes and bookmark names can hold LaTeX math: put it between `$` signs in a line, like `$E = mc^2$`, or between `$$`
+on a line of its own, set larger. `\(…\)` and `\[…\]` work too. `\$` is a dollar sign, and "costs $5 and $10"
+stays text.
+
+- Math shows typeset in the note shown on a pencil or a note icon, under the note box while you type, in the
+  panel's Highlights and Bookmarks lists, and in Go ▸ Bookmarks. {searchContents}, renaming a bookmark and
+  {copyHighlights} use what you typed.
+- Fractions, roots, Greek letters, sums and integrals, matrices, `cases`, accents and letters such as `\mathbb{R}`
+  all work. For a symbol with no command, type the character itself (Edit ▸ Emoji & Symbols).
+- For a command Lookup doesn't know, add a shortcut in [Settings ▸ Math](settings:math), like
+  `\abs{#1} = \left|#1\right|`. With TeX installed (MacTeX, BasicTeX or TinyTeX), a formula Lookup can't typeset is
+  typeset by it instead, a moment later the first time; without one, it shows as you typed it, a little dimmer.
 
 # Pages, back and forward {#pages}
 

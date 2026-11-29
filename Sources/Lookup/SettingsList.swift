@@ -6,7 +6,7 @@ import AppKit
 
 /// The pages of the Settings window, in order. A Help topic names the page it's about (`settings=` in Help.md).
 enum SettingsPage: String, CaseIterable, Sendable {
-    case general, tabs, search, split, highlights, shortcuts
+    case general, tabs, search, split, highlights, math, shortcuts
 
     var title: String {
         switch self {
@@ -15,6 +15,7 @@ enum SettingsPage: String, CaseIterable, Sendable {
         case .search: "Search"
         case .split: "Split View"
         case .highlights: "Highlights"
+        case .math: "Math"
         case .shortcuts: "Shortcuts"
         }
     }
@@ -27,6 +28,7 @@ enum SettingsPage: String, CaseIterable, Sendable {
         case .search: "magnifyingglass"
         case .split: "rectangle.split.2x1"
         case .highlights: "highlighter"
+        case .math: "function"
         case .shortcuts: "command"
         }
     }
@@ -208,6 +210,28 @@ enum SettingsList {
                                    set: { Preferences.highlightsFollowPageColors = $0 }),
                 tooltip: "With Sepia, Dark or your own page colours, highlights are recoloured with the page. Off, they "
                     + "keep their own colours, like a marker on paper."),
+
+        // Math (placeholder wording: the owner's to come)
+        Setting("typesetsMath", page: .math, label: "LaTeX:",
+                control: .checkbox(title: { "Typeset math ($…$) in notes and bookmark names" },
+                                   get: { Preferences.typesetsMath },
+                                   set: { Preferences.typesetsMath = $0 }),
+                tooltip: "Math goes between $…$ in a line, or $$…$$ on a line of its own. Off, notes and names show "
+                    + "what you typed."),
+        Setting("mathShortcuts", page: .math, label: "Shortcuts:",
+                control: .custom(fullWidth: false, make: { MathShortcutsView() }), inHelp: false,
+                tooltip: "Like \\newcommand: for commands Lookup doesn't know, such as the physics package's."),
+        Setting("mathUsesTeX", page: .math, label: "Installed TeX:",
+                control: .checkbox(title: { "Use it for formulas Lookup can't typeset" },
+                                   get: { Preferences.mathUsesTeX },
+                                   set: { Preferences.mathUsesTeX = $0 }),
+                tooltip: "A formula with a command Lookup doesn't have (\\cancel, \\middle…) is typeset by your TeX "
+                    + "instead, a moment later the first time.",
+                isEnabled: { Preferences.typesetsMath }),
+        Setting("texPath", page: .math, label: "",
+                control: .custom(fullWidth: false, make: { TeXChoiceView() }), inHelp: false, indent: 20),
+        Setting("texPackages", page: .math, label: "Extra packages:",
+                control: .custom(fullWidth: false, make: { TeXPackagesField() }), inHelp: false),
 
         // Shortcuts
         Setting("shortcuts", page: .shortcuts, label: "",

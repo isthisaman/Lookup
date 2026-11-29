@@ -20,6 +20,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.activate()
+        // LOOKUP_RESTORE_SESSION=1 (`open --env`): reopen the last session, as File ▸ Restore Last Session would, so a
+        // rebuilt Lookup can be relaunched where it was.
+        if ProcessInfo.processInfo.environment["LOOKUP_RESTORE_SESSION"] != nil, !Session.saved.isEmpty {
+            restoreLastSession(nil)
+        }
         // Files passed at launch arrive before this point. If none came, ask for one.
         DispatchQueue.main.async { [self] in
             if readers.isEmpty { openDocument(nil) }

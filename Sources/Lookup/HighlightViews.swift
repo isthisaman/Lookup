@@ -61,6 +61,13 @@ final class NoteEditorView: NSView, NSTextViewDelegate {
     private(set) var isClosed = false
     /// Typing's undo steps stay in the box: on the window's list they'd outlive it and do nothing.
     private let typingUndo = UndoManager()
+    /// Under the text, when it has math: the note typeset, as it will show, following the typing. Hidden otherwise.
+    let preview = NSTextField(wrappingLabelWithString: "")
+    private let rule = NSView()
+    private var previewHeight: CGFloat = 0
+    /// The box's height changed without typing (a formula arrived from TeX, the math settings changed).
+    var onResize: (() -> Void)?
+    static let previewMaxHeight: CGFloat = 160
 
     init(target: NoteTarget, text: String, anchor: (page: Int, rect: CGRect)) {
         self.target = target
@@ -91,10 +98,45 @@ final class NoteEditorView: NSView, NSTextViewDelegate {
         scroll.frame = bounds.insetBy(dx: NoteLook.padding, dy: NoteLook.padding)
         scroll.autoresizingMask = [.width, .height]
         addSubview(scroll)
+        rule.wantsLayer = true
+        rule.layer?.backgroundColor = Theme.panelBorder.cgColor
+        preview.setAccessibilityLabel("Typeset note")
+        addSubview(rule)
+        addSubview(preview)
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel("Note")
+        updatePreview()
+        NotificationCenter.default.addObserver(self, selector: #selector(mathChanged), name: MathText.didChange, object: nil)
     }
+
+    /// The preview strip's text and height for what's typed now.
+    func updatePreview() {
+        let text = textView.string
+        let inner = NoteLook.editorWidth - 2 * NoteLook.padding
+        if Preferences.typesetsMath, MathText.hasMath(text) {
+            var failures: [String] = []
+            preview.attributedStringValue = MathText.attributed(text, font: NoteLook.font, color: Theme.selectedText,
+                                                                failedColor: Theme.dimText, failures: &failures)
+            preview.toolTip = failures.isEmpty ? nil : failures.joined(separator: "\n")
+            previewHeight = min(Self.previewMaxHeight, MathText.labelHeight(preview.attributedStringValue, width: inner))
+        } else {
+            preview.stringValue = ""
+            preview.toolTip = nil
+            previewHeight = 0
+        }
+        preview.isHidden = previewHeight == 0
+        rule.isHidden = previewHeight == 0
+        layoutParts()
+    }
+
+    @objc private func mathChanged() {
+        updatePreview()
+        onResize?()
+    }
+
+    /// The strip's share of the box: a line, then the typeset note with a margin round it.
+    private var previewBlock: CGFloat { previewHeight > 0 ? 1 + 2 * NoteLook.padding + previewHeight : 0 }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -108,13 +150,19 @@ final class NoteEditorView: NSView, NSTextViewDelegate {
         if let container = textView.textContainer, let layout = textView.layoutManager {
             layout.ensureLayout(for: container)
             let used = layout.usedRect(for: container).height + 2 * textView.textContainerInset.height
-            return min(NoteLook.editorMaxHeight, max(NoteLook.editorMinHeight, ceil(used) + 2 * NoteLook.padding))
+            return min(NoteLook.editorMaxHeight, max(NoteLook.editorMinHeight, ceil(used) + 2 * NoteLook.padding)) + previewBlock
         }
-        return NoteLook.editorMinHeight
+        return NoteLook.editorMinHeight + previewBlock
     }
 
-    override func resizeSubviews(withOldSize oldSize: NSSize) {
-        scroll.frame = bounds.insetBy(dx: NoteLook.padding, dy: NoteLook.padding)
+    override func resizeSubviews(withOldSize oldSize: NSSize) { layoutParts() }
+
+    private func layoutParts() {
+        let pad = NoteLook.padding
+        let textPart = max(2 * pad, bounds.height - previewBlock)
+        scroll.frame = NSRect(x: pad, y: pad, width: max(0, bounds.width - 2 * pad), height: textPart - 2 * pad)
+        rule.frame = NSRect(x: pad, y: textPart, width: max(0, bounds.width - 2 * pad), height: 1)
+        preview.frame = NSRect(x: pad, y: textPart + 1 + pad, width: max(0, bounds.width - 2 * pad), height: previewHeight)
     }
 
     func focus() {
@@ -127,7 +175,10 @@ final class NoteEditorView: NSView, NSTextViewDelegate {
 
     func undoManager(for view: NSTextView) -> UndoManager? { typingUndo }
 
-    func textDidChange(_ notification: Notification) { onChange?(textView.string) }
+    func textDidChange(_ notification: Notification) {
+        updatePreview()
+        onChange?(textView.string)
+    }
 
     func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         if selector == #selector(NSResponder.cancelOperation(_:)) { close(refocus: true); return true }   // Esc
@@ -169,17 +220,27 @@ final class NoteBubbleView: NSView {
     nonisolated override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }   // never in the way of the page
 
-    var text: String { label.stringValue }
+    /// The note as written (its math as typed).
+    private(set) var text = ""
+    /// The note as shown, formulas as pictures (checks).
+    var shown: NSAttributedString { label.attributedStringValue }
+    /// Why formulas couldn't be typeset, if any did (its tooltip; checks).
+    private(set) var mathFailures: [String] = []
 
-    /// Shows `text` for `target`; returns the size it needs, at most `maxWidth` wide.
+    /// Shows `text` for `target`, its math typeset; returns the size it needs, at most `maxWidth` wide.
     func show(_ text: String, for target: NoteTarget, maxWidth: CGFloat) -> NSSize {
         self.target = target
-        label.stringValue = text
+        self.text = text
+        var failures: [String] = []
+        label.attributedStringValue = MathText.attributed(text, font: NoteLook.font, color: Theme.selectedText,
+                                                          failedColor: Theme.dimText, failures: &failures)
+        mathFailures = failures
         setAccessibilityLabel("Note: \(text)")
         let inner = max(40, min(NoteLook.bubbleMaxWidth, maxWidth) - 2 * NoteLook.padding)
         label.preferredMaxLayoutWidth = inner
-        let size = label.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: inner, height: 600)) ?? label.intrinsicContentSize
-        label.frame = NSRect(x: NoteLook.padding, y: NoteLook.padding, width: ceil(min(size.width, inner)), height: ceil(min(size.height, 400)))
+        let width = label.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: inner, height: 600)).width ?? inner
+        let height = MathText.labelHeight(label.attributedStringValue, width: ceil(min(width, inner)))
+        label.frame = NSRect(x: NoteLook.padding, y: NoteLook.padding, width: ceil(min(width, inner)), height: ceil(min(height, 400)))
         return NSSize(width: label.frame.width + 2 * NoteLook.padding, height: label.frame.height + 2 * NoteLook.padding)
     }
 

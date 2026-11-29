@@ -364,6 +364,7 @@ extension ReaderView {
         editorSession = NoteSession(target: target, key: key, highlight: highlight, note: note, isNew: isNew)
         let editor = NoteEditorView(target: target, text: content.text, anchor: (content.page, content.rect))
         editor.onChange = { [weak self] _ in self?.noteTyped() }
+        editor.onResize = { [weak self] in self?.placeNoteEditor() }
         editor.onClose = { [weak self, weak editor] text, refocus in
             guard let self, let editor, editor === self.noteEditor else { return }
             self.finishNoteEditor(text, save: true, refocus: refocus)

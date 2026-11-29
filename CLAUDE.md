@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## What this is
 
 Lookup: a minimal, fast, personal PDF reader for macOS. Native Swift 6 + AppKit + PDFKit, no third-party
-dependencies, no nib/storyboard, no Xcode project. The owner adds features step by step and cares about
+dependencies (except a copy of SwiftMath, kept in the repo: see LaTeX math), no nib/storyboard, no Xcode project. The owner adds features step by step and cares about
 launch speed and memory; measure both after changes that could affect them.
 
 ## Build and run
@@ -18,6 +18,7 @@ swift build -c release   # compile check (Swift 6 language mode; fix all warning
 ./build.sh open          # same, then launch
 open -a "$PWD/build/Lookup.app" file.pdf          # open -a needs an absolute app path
 open -n --env LOOKUP_TIMING=1 --stdout /tmp/t.txt -a "$PWD/build/Lookup.app" file.pdf   # ms to first window, frames/cost of each bar slide
+open --env LOOKUP_RESTORE_SESSION=1 -a "$PWD/build/Lookup.app"   # relaunch where it was (after quitting it with osascript, which saves the session)
 ```
 
 Running the binary directly with a file argument no longer opens the file on this macOS; go through `open` as above.
@@ -58,10 +59,11 @@ names; the build always runs). The full quiet suite (~10 min: every check compil
 code many features share: `ReaderView`, how `ReaderWindowController` shows, switches and unloads tabs,
 `ReaderContentView` layout, `ReadingPosition` and sessions, `Preferences`, `Commands`/`ShortcutStore`. Extend the
 checks when adding features. Each `Checks/<name>/main.swift` is compiled with
-`Sources/Lookup/*.swift` **minus `main.swift`** (it must define `launchStart`). Window-free ones (shortcuts,
+`Sources/Lookup/*.swift` **minus `main.swift`** (it must define `launchStart`), linked with SwiftMath (built once per
+change into `Checks/out/build/swiftmath/libSwiftMath.a`, Swift 5 mode). Window-free ones (shortcuts,
 contents-index, search-matcher, search-titles, find-matcher, navigation, split-layout, page-numbers, folder-scan,
-help-content, link-layout, page-colors, copy-text, bookmarks-store, highlights-store) just run. Test apps (animation, bookmarks, contents, find, fitpage, help, highlights, history, library,
-linkclick, linkpreview, memory, pagebox, pagecolors, pagelayout, copytext, peek, search, split, tabs, windows) get their
+help-content, link-layout, page-colors, copy-text, bookmarks-store, highlights-store, math-text) just run. Test apps (animation, bookmarks, contents, find, fitpage, help, highlights, history, library,
+linkclick, linkpreview, math, memory, pagebox, pagecolors, pagelayout, copytext, peek, search, split, tabs, windows) get their
 own bundle id `local.lookup.test.<id>` (`build/Lookup.app` shares UserDefaults with the owner's real app) and report
 `PASS` / `FAIL` / `SKIP` lines and a `RESULT` line. Test PDFs come from `Checks/tools` (made on first run). macOS
 doesn't hand a test app its files in the order given to `open`, and not reliably sorted by name either (it has grouped
@@ -522,12 +524,51 @@ swatches; HighlightList.swift: the panel's side; HighlightSettings.swift; the pl
   first colour: `replaceColor`) and "take on the page colours". A name being typed is saved before + / − and rebuilds
   (a button click doesn't end typing; a field ending as its row goes would save to a stale place); each colour is a
   `SwatchButton` that opens the colour panel (`ColorMenuActions`, as the palette does: colour wells cost ~4 MB more
-  while Settings was open; Settings adds ~25 MB, the help check's limit is 28); Settings and quitting end typing in every window. Restore Defaults keeps the colours. Help and Settings
+  while Settings was open; Settings adds ~27 MB with the Math page, the help check's limit is 31); Settings and quitting end typing in every window. Restore Defaults keeps the colours. Help and Settings
   wording are placeholders until the owner gives theirs.
 - **Checks:** highlights-store (window-free) and the highlights test app (quiet; a real drag selection in marker mode in
   focus runs only). A quiet test app handles no events, so the undo manager never closes its automatic group: the
   check turns `groupsByEvent` off and groups each action (`step`). Never `endUndoGrouping` the automatic group: that
   unbalanced it and corrupted memory (crashes later, anywhere).
+
+**LaTeX math** (MathText.swift, TeXFallback.swift, MathSettings.swift; Sources/SwiftMath; the plan in
+Plans/latex-math.md). Notes and bookmark names may hold `$…$` (inline) and `$$…$$` (display) math, also `\(…\)` /
+`\[…\]`; `\$` is a dollar sign, and `$` counts only by pandoc's rule (no space inside the delimiters, no digit after
+the closing one, no blank line), so "costs $5 and $10" stays text (`MathText.segments`, pure).
+- **SwiftMath** (MIT) is copied into `Sources/SwiftMath/` as its own SwiftPM target in Swift 5 mode, pinned to a commit,
+  with only the Latin Modern Math font (`Resources/MathFonts/`, 0.8 MB; build.sh copies it into the app, checks.sh into
+  test apps). Lookup's few changes are marked `LOOKUP:` and listed in `Sources/SwiftMath/LOOKUP.md` (fonts from
+  Lookup's Resources, not `Bundle.module`, which would break signing; operators keep their text-size glyph inline).
+  `LookupMath.render` (in that module, so it can use the internal typesetter) gives a `CGImage` + width / ascent /
+  descent; it sets SwiftMath's `.tex` layout conventions, so inline math stays near the text's height. App: 2.7 → 4.4 MB.
+- **`MathText.attributed`** turns a string into an `NSAttributedString` with each formula an `NSTextAttachment` on the
+  baseline (`bounds.y = -descent`), at 1.12 × the text size, display math on its own line; `oneLine` sets display math
+  inline (rows, menus), `maxHeight` shrinks a formula to fit a fixed row. A formula that fails shows as typed in
+  `failedColor`. `MathRenderer` caches pictures (NSCache, by formula, size, colour, style, scale). Shortcuts
+  (`MathShortcuts`, pure: `\name{#1}{#2} = …`, at most 10 rounds) expand first. Nothing is loaded until a formula is
+  first shown (`MathRenderer.typesetCount`: 0 at launch); off (`Preferences.typesetsMath`), nothing is.
+- **Where it shows typeset:** the note shown on hover (`NoteBubbleView.shown`), the note box's preview strip
+  (`NoteEditorView.preview`, only while the text has math; the box grows by it), the Highlights rows (notes only:
+  highlighted text is the PDF's own; heights from `MathText.labelHeight`, TextKit, since a label's `cellSize` ignores
+  its line limit once pictures are in), the Bookmarks rows (`ContentsCellView.configure(typesetsMath:)`; renaming shows
+  the source, and `endEditing` aborts the field editor so its plain text doesn't replace the typeset name) and Go ▸
+  Bookmarks (`attributedTitle`, the source as tooltip). As typed: ⌘;, the title banner, Copy Highlights and Notes, the
+  saved files.
+- **TeX fallback** (`TeXFallback`, `Preferences.mathUsesTeX`, default on): a formula SwiftMath refuses goes to pdflatex
+  (found in /Library/TeX/texbin, ~/Library/TinyTeX, Homebrew, or `Preferences.texPath`; apps don't see the shell's
+  PATH) on a background queue: `-no-shell-escape -interaction=nonstopmode -halt-on-error`, 10 s limit, a one-formula
+  `article` page measured with `\setbox0` (`LOOKUPBOX:` in the log), plus `Preferences.texPackages`. The PDF and its
+  measurements are cached in Caches/<bundle id>/latex/<sha256>.pdf/.json (`.failed` marks a formula TeX couldn't do);
+  it's drawn in the text colour (sourceIn fill). When one arrives, `MathText.didChange` is posted and the rows, the
+  note box and the panel redraw. The owner's TinyTeX lacks some packages (cancel.sty).
+- **Settings ▸ Math** (`SettingsPage.math`, Help topic `math`): the switch, `MathShortcutsView` (a text view, lines it
+  can't read pointed out in red, saved 0.6 s after typing and when typing ends), the TeX checkbox, `TeXChoiceView`
+  (what was found, Choose…, Use the Usual Places) and `TeXPackagesField`. `Preferences.changed()` calls
+  `MathText.settingsChanged()`, which posts `MathText.didChange` only if a math setting changed since math was drawn
+  (another TeX: looked for again, its cache dropped). Help.md's LaTeX examples sit inside `` `…` `` (help-content
+  allows braces only there). Wording is a placeholder until the owner gives theirs.
+- Checks: math-text (window-free: `$` rules, shortcuts, SwiftMath sizes and refusals, the fallback's pieces and, with a
+  TeX installed, a real pdflatex run) and the math test app (quiet).
 
 **Split view** (Split.swift, ReaderWindowController "Split view"). Two tabs of one window at once, side by side or
 stacked (`Preferences.splitStacked`, ⌃⌘\; divider ratio `Preferences.splitRatio`). The half the reader is in shows
@@ -569,7 +610,7 @@ shortcut list), the UserDefaults keys Restore Defaults removes, and whether it's
 `SettingsForm` turns a list of them into labelled rows and keeps every control in step with the stored value
 (`Preferences.didChange`, `ShortcutStore.didChange`, `SettingsForm.didChange`), so the same setting can sit in Settings
 and in Help at once. A setting with an empty label goes under the one above, in the same row.
-- **The window:** a sidebar of pages (General, Tabs, Search, Split View, Shortcuts) and the chosen page. All pages are
+- **The window:** a sidebar of pages (General, Tabs, Search, Split View, Highlights, Math, Shortcuts) and the chosen page. All pages are
   built with the window (checks find controls on hidden pages) and only the chosen one is visible; the window is
   sized once to the largest page, so switching never resizes it. Its title is the page's name. Each page ends with
   Restore Defaults (a message says what was reset until something changes) and a ? button that opens the page's
@@ -614,7 +655,8 @@ black page area, #3B3B3B selected row, 28pt rows on a 30pt pitch). Reader window
 `warnsBeforeQuitting`, `splitStacked`, `searchesFolders`, `searchFolders`, `quickTapGoesBack`, `quickTapMilliseconds`,
 `showsLinkPreviews`, `linkPreviewDelay`, `linkPreviewWidth`, `linkPreviewHeight`, `pageColors` (the theme's id),
 `pageThemes`, `pageColorsLeaveFigures`, `copiesCleanText`, `contentsShowsBookmarks`, `contentsShowsHighlights`,
-`highlightColors`, `highlightColor` (the one used last), `highlightsFollowPageColors`
+`highlightColors`, `highlightColor` (the one used last), `highlightsFollowPageColors`, `typesetsMath`, `mathShortcuts`,
+`mathUsesTeX`, `texPath`, `texPackages`
 (changes post `Preferences.didChange`, and every window relayouts), `splitRatio`, `sidebarWidth`,
 `contentsWidth`, `tabBarAnimationDuration` (used by both bars and the peek). The last session is under `"lastSession"`.
 

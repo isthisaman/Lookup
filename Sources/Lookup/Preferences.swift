@@ -224,6 +224,36 @@ enum Preferences {
         set { defaults.set(newValue, forKey: HighlightColorStorage.followsKey); changed() }
     }
 
+    /// LaTeX math in notes and bookmark names (MathText.swift): typeset `$…$` (else shown as typed).
+    static var typesetsMath: Bool {
+        get { defaults.object(forKey: "typesetsMath") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "typesetsMath"); changed() }
+    }
+
+    /// The owner's math shortcuts, one per line (`\abs{#1} = \left|#1\right|`); pre-filled the first time.
+    static var mathShortcuts: String {
+        get { defaults.string(forKey: "mathShortcuts") ?? MathShortcuts.defaultText }
+        set { defaults.set(newValue, forKey: "mathShortcuts"); changed() }
+    }
+
+    /// Whether a formula SwiftMath can't read goes to an installed TeX (TeXFallback.swift).
+    static var mathUsesTeX: Bool {
+        get { defaults.object(forKey: "mathUsesTeX") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "mathUsesTeX"); changed() }
+    }
+
+    /// The pdflatex chosen in Settings (nil: looked for in the usual places).
+    static var texPath: String? {
+        get { defaults.string(forKey: "texPath") }
+        set { defaults.set(newValue, forKey: "texPath"); changed() }
+    }
+
+    /// Extra LaTeX packages for the TeX fallback ("cancel, slashed").
+    static var texPackages: String {
+        get { defaults.string(forKey: "texPackages") ?? "" }
+        set { defaults.set(newValue, forKey: "texPackages"); changed() }
+    }
+
     /// Whether the contents panel shows the Highlights side (else Contents or Bookmarks, `contentsShowsBookmarks`).
     static var contentsShowsHighlights: Bool {
         get { defaults.bool(forKey: "contentsShowsHighlights") }
@@ -237,5 +267,6 @@ enum Preferences {
         PageColors.use(PageThemeStorage.choice(in: defaults))   // read by page drawing on other threads (also after Restore Defaults)
         HighlightColors.use(HighlightColorStorage.palette(in: defaults))
         NotificationCenter.default.post(name: didChange, object: nil)
+        MathText.settingsChanged()
     }
 }

@@ -50,6 +50,20 @@ make_pdfs() {
 cd "$REPO"
 SRCS=(); for f in Sources/Lookup/*.swift; do [[ "$f" == */main.swift ]] || SRCS+=("$f"); done
 
+# SwiftMath (Sources/SwiftMath, its own module in Swift 5 mode): compiled once into a library every check links,
+# again only when its sources change.
+SM=$BUILD/swiftmath
+mkdir -p "$SM"
+if [[ ! -f "$SM/libSwiftMath.a" ]] || [[ -n "$(find Sources/SwiftMath -name '*.swift' -newer "$SM/libSwiftMath.a" | head -1)" ]]; then
+  SMSRCS=(); while IFS= read -r f; do SMSRCS+=("$f"); done < <(find Sources/SwiftMath -name '*.swift' | sort)
+  if ! swiftc -swift-version 5 -O -whole-module-optimization -module-name SwiftMath -parse-as-library \
+       -emit-module -emit-module-path "$SM/SwiftMath.swiftmodule" -emit-library -static -o "$SM/libSwiftMath.a" \
+       "${SMSRCS[@]}" 2> "$SM/build.log"; then
+    echo "SwiftMath: COMPILE ERROR"; grep -E "error" "$SM/build.log" | head -5; rm -f "$SM/libSwiftMath.a"; FAILED=1
+  fi
+fi
+LINK=(-I "$SM" -L "$SM" -lSwiftMath)
+
 echo "== build"
 if swift build -c release 2>&1 | grep -E "error|warning:" | grep -v "search path"; then FAILED=1; else echo "release build: clean"; fi
 make_pdfs
@@ -58,7 +72,7 @@ make_pdfs
 unit() {
   local name=$1; shift
   local bin=$BUILD/$name
-  if ! swiftc -swift-version 6 -O -module-name Lookup "${SRCS[@]}" "$C/$name/main.swift" -o "$bin" 2> "$bin.log"; then
+  if ! swiftc -swift-version 6 -O -module-name Lookup "${LINK[@]}" "${SRCS[@]}" "$C/$name/main.swift" -o "$bin" 2> "$bin.log"; then
     echo "$name: COMPILE ERROR"; grep -E "error" "$bin.log" | head -5; FAILED=1; return
   fi
   local log; log=$("$bin" "$@" 2>&1)
@@ -76,12 +90,13 @@ ui() {
   for a in "$@"; do if [[ "$a" == *=* ]]; then envs+=(--env "$a"); else files+=("$a"); fi; done
   local app=$BUILD/$id.app out=$OUT/$id
   mkdir -p "$out"
-  if ! swiftc -swift-version 6 -O -module-name Lookup "${SRCS[@]}" "$C/QuietMode.swift" "$C/$name/main.swift" \
+  if ! swiftc -swift-version 6 -O -module-name Lookup "${LINK[@]}" "${SRCS[@]}" "$C/QuietMode.swift" "$C/$name/main.swift" \
        -o "$BUILD/$id" 2> "$BUILD/$id.log"; then
     echo "$id: COMPILE ERROR"; grep -E "error" "$BUILD/$id.log" | head -5; FAILED=1; return
   fi
   rm -rf "${app:?}"; mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"; cp "$BUILD/$id" "$app/Contents/MacOS/Test"
   cp Resources/Help.md "$app/Contents/Resources/"
+  cp -R Resources/MathFonts "$app/Contents/Resources/MathFonts"
   sed -e 's/<string>Lookup<\/string>/<string>Test<\/string>/g' -e "s/local.lookup.reader/local.lookup.test.$id/" \
       -e "s#</dict>#<key>LSUIElement</key><$([ $QUIET = 1 ] && echo true || echo false)/>\n</dict>#" \
       Resources/Info.plist > "$app/Contents/Info.plist"
@@ -126,6 +141,7 @@ wanted page-colors && { mkdir -p "$OUT/page-colors"; unit page-colors "$OUT/page
 wanted copy-text && unit copy-text
 wanted bookmarks-store && unit bookmarks-store
 wanted highlights-store && unit highlights-store
+wanted math-text && unit math-text
 
 # Watch which app is in front while the test apps run: in quiet mode it must never be one of them.
 FRONT_LOG=$OUT/front.log; : > "$FRONT_LOG"
@@ -147,6 +163,7 @@ wanted pagelayout && ui pagelayout pagelayout "$P/test-500.pdf" "$P/a.pdf" "$P/b
 wanted copytext && ui copytext copytext "$P/a.pdf"
 wanted bookmarks && ui bookmarks bookmarks "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/a.pdf"
 wanted highlights && ui highlights highlights "$P/toc/toc.pdf" "$P/a.pdf"
+wanted math && ui math math "$P/toc/toc.pdf" "$P/a.pdf"
 wanted linkpreview && ui linkpreview linkpreview "$P/test-500.pdf" "$P/a.pdf"
 wanted pagecolors && ui pagecolors pagecolors "$P/test-500.pdf" "$P/a.pdf"
 wanted history && ui history history "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/d.pdf"
