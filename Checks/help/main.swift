@@ -350,6 +350,20 @@ final class HelpHarness {
         }
         check("one recorder per command on Shortcuts",
               views(in: settings.view(of: .shortcuts)).filter { $0 is ShortcutRecorderView }.count == Commands.all.count)
+        // Every shortcut box fits inside the list (long command names once pushed them past the right edge). Test
+        // apps always show the scroll bar that takes room, so the list's visible width already leaves it out.
+        settings.show(.shortcuts)
+        settingsWindow.contentView?.layoutSubtreeIfNeeded()
+        let recorders = views(in: settings.view(of: .shortcuts)).compactMap { $0 as? ShortcutRecorderView }
+        if let clip = recorders.first?.enclosingScrollView?.contentView {
+            let cut = recorders.filter { clip.convert($0.bounds, from: $0).maxX > clip.bounds.width + 0.5 }
+            check("every shortcut box fits inside the list", cut.isEmpty,
+                  "\(cut.count) cut off, e.g. \(cut.first?.commandName ?? "") ends at "
+                  + "\(cut.first.map { clip.convert($0.bounds, from: $0).maxX } ?? 0) in \(clip.bounds.width)")
+        } else {
+            check("every shortcut box fits inside the list", false, "no list")
+        }
+        snapshot(settingsWindow.contentView, "settings-shortcuts")
 
         // Restore Defaults.
         Preferences.tabPosition = .top

@@ -17,13 +17,52 @@ Text before the first topic, and lines inside comments like this one, are not sh
 
 # Opening PDFs {#opening}
 
-Lookup shows each PDF as a tab in a window. Open PDFs with {open} (you can choose several at once), double-click
-one in Finder, use Finder's Open With ▸ Lookup, or drop it on Lookup's icon in the Dock.
+Lookup shows each PDF as a tab in a window. There are several ways to open one.
 
-- A PDF that's already open isn't opened twice: Lookup takes you to its tab.
-- New PDFs open as tabs in the front window.
-- Clicking Lookup's icon in the Dock with no window open asks for a PDF.
-- Every PDF you open joins the recent list, which [Search](help:search) can find later.
+## From Finder and the Dock
+
+- **Double-click a PDF in Finder.** This works when Lookup is your Mac's default PDF app; otherwise Preview opens
+  it. To make Lookup the default, select a PDF, choose File ▸ Get Info, pick Lookup under "Open with" and click
+  Change All.
+- **Right-click a PDF in Finder** and choose Open With ▸ Lookup.
+- **Drop PDFs on Lookup's icon in the Dock**, one or several at once.
+- **Right-click Lookup's icon in the Dock** to pick one of your recent PDFs.
+
+## Inside Lookup
+
+- {open} (File ▸ Open…) shows the Open window. Only PDFs can be chosen, and you can choose several at once with
+  `⌘`-click or `⇧`-click.
+- **Drag PDFs from Finder onto a Lookup window.** Drop them anywhere in the window: they open as tabs in that
+  window. Other kinds of files, and folders, are ignored.
+- {searchTabs} opens the [search bar](help:search). Besides your open tabs, it lists the PDFs you opened before and
+  the PDFs in your [search folders](settings:search) (to start with, Downloads and Drive/Books), even ones you've
+  never opened. Choosing one opens it as a tab in the window you're in.
+- {splitWithChosen} shows the same list. A PDF chosen there opens in the other half of a [split view](help:split).
+
+## Bringing back what was open
+
+- {reopenClosedTab} brings back the last tab you closed, at the page you left it. A window closed with several tabs
+  comes back whole, in a new window. Lookup remembers the last 20 closings until it quits.
+- {restoreSession} reopens every window and tab you had when Lookup last quit, each at its page.
+
+## When Lookup asks for a PDF
+
+Starting Lookup without a PDF (from the Dock, the Applications folder or Spotlight), or clicking its icon in the
+Dock while no window is open, shows the Open window straight away.
+
+## Good to know
+
+- **No duplicates.** If the PDF is already open, Lookup takes you to its tab and brings its window to the front.
+  The one exception is split view, which can show the same PDF in both halves: that adds a second tab for it.
+- **Which window.** PDFs open in the front Lookup window, or in the one you dropped them on or searched in. A new
+  window opens only when none is open. To give a tab a window of its own afterwards, use {openInNewWindow}.
+- **Where the tab goes.** At the end of the tab list, and it becomes the current tab.
+- **Which page.** A PDF you open starts at page 1. Reopening a closed tab or restoring the last session returns to
+  the page you were on.
+- **The recent list.** Every PDF you open joins it, so the search bar and the Dock menu can find it later.
+- **Problems.** A file that isn't a readable PDF, or that has been moved or deleted, gets a message saying so.
+- **Your notes come along.** Highlights, notes and bookmarks are kept apart from the PDF, so they're back whenever
+  you open it, even after the file is renamed or moved.
 
 ## Closing
 

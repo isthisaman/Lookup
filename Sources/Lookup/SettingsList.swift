@@ -619,15 +619,19 @@ final class ShortcutListView: NSView {
             + "sidebar (Upward goes up), and let go to stay.")
         hint.font = .systemFont(ofSize: 11)
         hint.textColor = .secondaryLabelColor
+        let (list, grid) = makeList()
+        // As wide as the widest row (the longest command name, then its shortcut box), plus room for a scroll bar
+        // that takes space: at a fixed 480pt, long names pushed the boxes past the right edge.
+        let scroller = NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
+        let width = max(480, ceil(grid.fittingSize.width) + scroller + 8)
         // Fixed wrap widths, so the page's height is known before it's on screen (Settings never resizes).
-        hint.preferredMaxLayoutWidth = 480
+        hint.preferredMaxLayoutWidth = width
         messageLabel.font = .systemFont(ofSize: 11)
         messageLabel.textColor = .secondaryLabelColor
-        messageLabel.preferredMaxLayoutWidth = 480
+        messageLabel.preferredMaxLayoutWidth = width
         messageLabel.maximumNumberOfLines = 2
         messageLabel.lineBreakMode = .byTruncatingTail
         messageLabel.heightAnchor.constraint(equalToConstant: 28).isActive = true   // room for two lines
-        let list = makeList()
         let stack = NSStackView(views: [hint, list, messageLabel])
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -639,7 +643,7 @@ final class ShortcutListView: NSView {
             stack.bottomAnchor.constraint(equalTo: bottomAnchor),
             stack.leadingAnchor.constraint(equalTo: leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: trailingAnchor),
-            widthAnchor.constraint(equalToConstant: 480),
+            widthAnchor.constraint(equalToConstant: width),
             hint.widthAnchor.constraint(equalTo: stack.widthAnchor),
             list.widthAnchor.constraint(equalTo: stack.widthAnchor),
             messageLabel.widthAnchor.constraint(equalTo: stack.widthAnchor),
@@ -657,8 +661,8 @@ final class ShortcutListView: NSView {
         }
     }
 
-    /// A scrolling two-column list: command name, shortcut field.
-    private func makeList() -> NSScrollView {
+    /// A scrolling two-column list: command name, shortcut field. Also returns the grid, to measure.
+    private func makeList() -> (NSScrollView, NSGridView) {
         let grid = NSGridView()
         grid.rowSpacing = 6
         grid.columnSpacing = 16
@@ -699,7 +703,7 @@ final class ShortcutListView: NSView {
             document.trailingAnchor.constraint(equalTo: scrollView.contentView.trailingAnchor),
             scrollView.heightAnchor.constraint(equalToConstant: 360),
         ])
-        return scrollView
+        return (scrollView, grid)
     }
 
     private func assign(_ shortcut: Shortcut?, to command: Command) {
