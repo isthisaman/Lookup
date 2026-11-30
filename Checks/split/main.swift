@@ -168,6 +168,27 @@ final class SplitHarness {
         await pause()
         check("starting a trackpad scroll in the other half moves there", tab === leftTab && reader.focusedFirst
               && focusLine?.frame.minX == leftFrame.minX)
+        // A trackpad scroll whose first event never reaches the event watcher (the owner's log: a scroll started soon
+        // after another arrived only as "changed" events): the other half's own scroll view saying a live scroll or
+        // pinch started moves there.
+        func liveScroll(_ view: PDFView?, pinch: Bool = false) {
+            guard let scrollView = view?.documentView?.enclosingScrollView else { return }
+            NotificationCenter.default.post(name: pinch ? NSScrollView.willStartLiveMagnifyNotification : NSScrollView.willStartLiveScrollNotification,
+                                            object: scrollView)
+        }
+        scroll(rightTab?.pdfView, phase: 2)        // only "changed" events reach the watcher…
+        await pause()
+        check("a scroll seen only mid-way doesn't move by itself", tab === leftTab)
+        liveScroll(rightTab?.pdfView)              // …but the other half's scroll view says a live scroll started
+        await pause()
+        check("a live scroll starting in the other half moves there", tab === rightTab && partner === leftTab && !reader.focusedFirst
+              && focusLine?.frame.minX == rightFrame.minX && reader.window?.firstResponder === rightTab?.pdfView)
+        liveScroll(rightTab?.pdfView)
+        await pause()
+        check("a live scroll in the half you're in stays there", tab === rightTab)
+        liveScroll(leftTab?.pdfView, pinch: true)
+        await pause()
+        check("a pinch starting in the other half moves there", tab === leftTab && reader.focusedFirst && focusLine?.frame.minX == leftFrame.minX)
 
         // Choosing another tab puts it in the half you're in.
         select("a")

@@ -615,7 +615,11 @@ window title) follows the current half with no extra code.
   a gesture's `.began` event counts (`SplitLayout.startsGesture`), never momentum, and the hit-tested view under the
   pointer must be inside the other half. `onFocus` is set only on the other half's view. The split check sends
   scroll events through `NSApp.sendEvent`; made-up events carry no window, so `gestureStarted` also accepts a
-  windowless event whose screen location is inside the window. ⌥⌘\ switches. The current half gets a 4pt blue line on top
+  windowless event whose screen location is inside the window. A real trackpad scroll's first event doesn't always
+  reach the monitor: one started soon after another can arrive there only as "changed" events (the owner's log,
+  2026-11-30: the other half scrolled, the blue line stayed). So the other half's own scroll view saying
+  `willStartLiveScroll` / `willStartLiveMagnify` (posted only for the reader's gestures and scroll-bar drags, never for
+  jumps) also moves there (`otherHalfStartedMoving`, observed while split; the split check posts it). ⌥⌘\ switches. The current half gets a 4pt blue line on top
   (`Theme.splitFocusLine`); the partner's row in the tab list is outlined (`TabItemView.isPartner`).
 - **Swapping:** `swapHalves()` flips `focusedFirst` and re-shows: the PDFs change places, the divider stays, the reader
   stays in the same PDF (View ▸ Swap Halves, no default shortcut). A round `SwapButton` (⇄, ⇅ when stacked) shows on

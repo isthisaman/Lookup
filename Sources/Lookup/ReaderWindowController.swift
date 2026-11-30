@@ -138,7 +138,9 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
     /// In a split, whether the half the reader is in is the first (left, or top when stacked) one.
     private(set) var focusedFirst = true
     /// While split: watches scroll and pinch events to move to the half where one starts. (PDFView's own
-    /// scroll view takes scroll events before the PDFView sees them, so the view itself can't tell.)
+    /// scroll view takes scroll events before the PDFView sees them, so the view itself can't tell.) A trackpad
+    /// scroll's first event doesn't always reach it, so the other half's scroll view saying a live scroll or pinch
+    /// started (`otherHalfStartedMoving`) moves there too.
     private var splitGestureMonitor: Any?
 
     /// The ⌘K search bar (made on first use, and also used for ⌘L) and what each of its candidates refers to.
@@ -354,10 +356,30 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
                 MainActor.assumeIsolated { self?.gestureStarted(event) }
                 return event
             }
+            let center = NotificationCenter.default
+            for name in [NSScrollView.willStartLiveScrollNotification, NSScrollView.willStartLiveMagnifyNotification] {
+                center.addObserver(self, selector: #selector(otherHalfStartedMoving(_:)), name: name, object: nil)
+            }
         } else if !watch, let monitor = splitGestureMonitor {
             NSEvent.removeMonitor(monitor)
             splitGestureMonitor = nil
+            let center = NotificationCenter.default
+            for name in [NSScrollView.willStartLiveScrollNotification, NSScrollView.willStartLiveMagnifyNotification] {
+                center.removeObserver(self, name: name, object: nil)
+            }
         }
+    }
+
+    /// The reader started scrolling or pinching the other half: its own scroll view says a live scroll (or pinch)
+    /// started, which it does only for the reader's own gestures and scroll-bar drags, never for a jump. That half
+    /// becomes current. Needed besides `gestureStarted`: a trackpad scroll started soon after another sometimes
+    /// reaches the event monitor only as "changed" events (seen in the owner's log), so it never looked like a
+    /// start there. Also used by the checks.
+    @objc func otherHalfStartedMoving(_ notification: Notification) {
+        guard let window, let view = splitPartner?.pdfView, readerView.overlay == nil,
+              let scrollView = notification.object as? NSScrollView, scrollView === view.documentView?.enclosingScrollView
+        else { return }
+        window.makeFirstResponder(view)   // → onFocus → that half becomes current
     }
 
     /// A scroll or pinch starting over the other half of the split makes it the current half (the event
