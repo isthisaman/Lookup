@@ -5,10 +5,11 @@ import PDFKit
 /// the others rebuild theirs on demand and return to the same spot.
 @MainActor
 final class ReaderTab {
-    let url: URL
+    /// The file. It changes only when a PDF in a temporary folder is kept with Save a Copy (`moveFile`).
+    private(set) var url: URL
     /// The PDF the file holds. For a scanned book whose text Lookup has read, this is the original (the scan): its
     /// structure (contents, page labels) and the keys of its bookmarks and highlights come from it.
-    let source: PDFDocument
+    private(set) var source: PDFDocument
     /// What's displayed: `source`, or a scanned book's text copy (`OCRCopy`), which draws the scan under its text.
     private(set) var document: PDFDocument
     /// Whether the tab shows a scanned book's text copy.
@@ -22,7 +23,13 @@ final class ReaderTab {
     /// Back / forward after jumps (⌘[ / ⌘]). Kept here, so it survives the view being unloaded.
     var history = NavigationHistory()
     /// The table of contents and how the panel left it. Made the first time the panel shows this tab.
-    private(set) lazy var contents = ContentsState(document: source, url: url)
+    var contents: ContentsState {
+        if let contentsState { return contentsState }
+        let made = ContentsState(document: source, url: url)
+        contentsState = made
+        return made
+    }
+    private var contentsState: ContentsState?
     /// When this tab was last used, across all windows (larger = more recent). Orders the ⌘K results.
     var lastUsed: UInt64 = 0
     /// What the find bar last looked for in this tab; ⌘F brings it back.
@@ -47,6 +54,18 @@ final class ReaderTab {
         unloadView()
         document = newDocument
         pageText = PageText(url: newDocument.documentURL ?? url, document: newDocument)
+    }
+
+    /// Reads `newURL` instead (a kept copy of the same PDF: Save a Copy of a file in a temporary folder), showing
+    /// `newDocument` (opened from it, or its text copy). A loaded view is let go and remade by whoever shows the tab,
+    /// at the same spot; history, find query and the rest stay, as the pages are the same.
+    func moveFile(to newURL: URL, document newDocument: PDFDocument) {
+        unloadView()
+        url = newURL
+        source = newDocument.structure
+        document = newDocument
+        contentsState = nil
+        pageText = PageText(url: newDocument.documentURL ?? newURL, document: newDocument)
     }
 
     /// Where the reader is in this tab, loaded or not.
@@ -869,6 +888,25 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         if reopensFind, let findTab, findTab.pdfView != nil { find?.open(findTab, focus: false, keepingPlace: true) }
     }
 
+    /// Every tab of this window reading `oldURL` reads `newURL` instead (a kept copy: Save a Copy of a PDF in a
+    /// temporary folder), showing `document`, each at the same spot. An open find bar opens again with its query.
+    func moveTabs(from oldURL: URL, to newURL: URL, document: PDFDocument) {
+        let oldPath = oldURL.standardizedFileURL.path
+        let affected = tabs.filter { $0.url.standardizedFileURL.path == oldPath }
+        guard !affected.isEmpty else { return }
+        let findTab = find?.tab
+        let reopensFind = findTab.map { tab in affected.contains { $0 === tab } } ?? false
+        if reopensFind { find?.close(restoreFocus: false) }
+        let onScreen = [selectedTab, splitPartner].compactMap { $0 }.contains { tab in affected.contains { $0 === tab } }
+        let oldSources = affected.map(\.source)
+        for tab in affected { tab.moveFile(to: newURL, document: document) }
+        for source in oldSources where !tabs.contains(where: { $0.source === source }) { readerView.contentsPanel.forget(source) }
+        // Undo steps for bookmarks and highlights name the file they were made in: they'd now act on the old one.
+        window?.undoManager?.removeAllActions()
+        if onScreen, selectedIndex >= 0 { show(selectedIndex) } else { reloadTabStrip() }
+        if reopensFind, let findTab, findTab.pdfView != nil { find?.open(findTab, focus: false, keepingPlace: true) }
+    }
+
     // MARK: Split view (⌘\, ⇧⌘\, ⌥⌘\)
 
     /// Splits the window with the previously used tab, or ends the split (both tabs stay open).
@@ -1320,7 +1358,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         case #selector(mergeAllReaderWindows(_:)), #selector(mergeWindowList(_:)):
             return isKey && !otherReaders.isEmpty
         case #selector(searchTabs(_:)), #selector(searchWindows(_:)), #selector(findInPDF(_:)), #selector(findNextMatch(_:)),
-             #selector(findPreviousMatch(_:)):
+             #selector(findPreviousMatch(_:)), #selector(saveCopy(_:)):
             return isKey && selectedTab != nil
         case #selector(findWithSelection(_:)):
             return isKey && selectionForFind != nil

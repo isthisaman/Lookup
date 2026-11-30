@@ -170,6 +170,7 @@ wanted ocr-writer && unit ocr-writer "$OUT/ocr-writer"
 wanted ocr-store && unit ocr-store "$OUT/ocr-store" "$P/scanned.pdf" "$P/a.pdf"
 wanted ocr-engine && unit ocr-engine "$OUT/ocr-engine" "$P/scanned.pdf"   # real Vision (no window)
 wanted ocr-display && unit ocr-display "$OUT/ocr-display" "$P/scanned.pdf"
+wanted save-copy && unit save-copy "$OUT/save-copy" "$P/a.pdf"
 
 # Watch which app is in front while the test apps run: in quiet mode it must never be one of them.
 FRONT_LOG=$OUT/front.log; : > "$FRONT_LOG"
@@ -195,6 +196,7 @@ wanted math && ui math math "$P/toc/toc.pdf" "$P/a.pdf"
 wanted linkpreview && ui linkpreview linkpreview "$P/test-500.pdf" "$P/a.pdf"
 wanted pagecolors && ui pagecolors pagecolors "$P/test-500.pdf" "$P/a.pdf"
 wanted ocr && ui ocr ocr "$P/scanned.pdf" "$P/a.pdf"
+wanted savecopy && ui savecopy savecopy "TOC_PDF=$P/toc/toc.pdf" "SCANNED_PDF=$P/scanned.pdf" "$P/a.pdf"
 wanted history && ui history history "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/d.pdf"
 # LINKCLICK_PDF / LINKCLICK_TEXT: click a link in another PDF (the first whose text contains LINKCLICK_TEXT).
 wanted linkclick && ui linkclick linkclick "${LINKCLICK_PDF:-$P/test-500.pdf}" ${LINKCLICK_TEXT:+"LINKCLICK_TEXT=$LINKCLICK_TEXT"}

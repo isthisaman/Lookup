@@ -34,10 +34,10 @@ struct Bookmark: Codable, Equatable, Sendable {
 
 /// How a saved entry says which PDF it belongs to (bookmarks and highlights alike).
 protocol SavedPDFEntry {
-    var path: String { get }
+    var path: String { get set }
     var pdfID: String? { get }
     var pageCount: Int { get }
-    var fileID: String? { get }
+    var fileID: String? { get set }
 }
 
 /// One PDF's bookmarks as saved: its path, and its permanent ID, page count and file number (to find it after a
@@ -48,6 +48,13 @@ struct BookmarkedFile: Codable, Equatable, Sendable, SavedPDFEntry {
     var pageCount: Int
     var fileID: String? = nil
     var bookmarks: [Bookmark]
+
+    /// `other`'s bookmarks added to `file`'s (the same PDF kept twice), except one at a spot `file` already marks.
+    nonisolated static func join(_ file: inout BookmarkedFile, _ other: BookmarkedFile) {
+        for bookmark in other.bookmarks where !file.bookmarks.contains(where: { $0.isAt(bookmark.position) }) {
+            file.bookmarks.append(bookmark)
+        }
+    }
 }
 
 /// What the store needs to find a PDF's bookmarks: its path, permanent ID, page count and file number. It holds no
@@ -91,6 +98,33 @@ enum BookmarkMatching {
             $0.fileID == fileID && ($0.pdfID == nil || pdfID == nil || $0.pdfID == pdfID) && moved($0) }) { return byFile }
         if let pdfID, let byID = files.firstIndex(where: { $0.pdfID == pdfID && moved($0) }) { return byID }
         return nil
+    }
+
+    /// Whether two entries are for the same PDF: the same page count and, when both have one, the same permanent ID.
+    nonisolated static func samePDF(_ a: some SavedPDFEntry, _ b: some SavedPDFEntry) -> Bool {
+        a.pageCount == b.pageCount && (a.pdfID == nil || b.pdfID == nil || a.pdfID == b.pdfID)
+    }
+
+    /// `files` with the entry at `index` moved to `path` (file number `fileID`): a PDF kept with Save a Copy. An entry
+    /// already at `path` for the same PDF (a copy saved there before) takes in the moved one's items (`merge`); one for
+    /// another PDF (a file the copy replaced) gives way to it.
+    nonisolated static func moving<Entry: SavedPDFEntry>(_ files: [Entry], at index: Int, to path: String, fileID: String?,
+                                                         merge: (inout Entry, Entry) -> Void) -> [Entry] {
+        var all = files
+        var moved = all.remove(at: index)
+        moved.path = path
+        moved.fileID = fileID
+        if let there = all.firstIndex(where: { $0.path == path }) {
+            if samePDF(all[there], moved) {
+                merge(&all[there], moved)
+                all[there].fileID = fileID
+            } else {
+                all[there] = moved
+            }
+        } else {
+            all.append(moved)
+        }
+        return all
     }
 }
 
@@ -173,6 +207,14 @@ final class BookmarkStore {
             files = all
         }
         return index
+    }
+
+    /// The PDF `key` names was kept as `path` (Save a Copy of a PDF in a temporary folder): its bookmarks go along,
+    /// joining any already saved for a copy there (one at the same spot isn't added twice).
+    func move(_ key: BookmarkKey, to path: String) {
+        guard let index = entry(for: key) else { return }
+        files = BookmarkMatching.moving(files, at: index, to: path, fileID: BookmarkKey.fileID(of: path), merge: BookmarkedFile.join)
+        changed()
     }
 
     /// This PDF's bookmarks, as saved (`PDFDocument.inPageOrder` sorts them).

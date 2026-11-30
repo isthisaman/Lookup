@@ -45,6 +45,14 @@ Lookup shows each PDF as a tab in a window. There are several ways to open one.
   comes back whole, in a new window. Lookup remembers the last 20 closings until it quits.
 - {restoreSession} reopens every window and tab you had when Lookup last quit, each at its page.
 
+## Keeping a copy
+
+- {saveCopy} (File ▸ Save a Copy…) puts a copy of the PDF in a folder you choose. Lookup never changes the PDF
+  itself, so the copy can't go on top of it.
+- **PDFs from your browser.** A browser that opens a PDF in Lookup first puts it in a temporary folder, which macOS
+  empties by itself after a while. Save a copy to keep it: the tab then reads the copy you kept, at the same page,
+  and its bookmarks, highlights, notes and read text go with it.
+
 ## When Lookup asks for a PDF
 
 Starting Lookup without a PDF (from the Dock, the Applications folder or Spotlight), or clicking its icon in the

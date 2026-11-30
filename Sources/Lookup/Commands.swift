@@ -42,6 +42,10 @@ enum Commands {
     static let reopenClosedTab = Command(
         id: "reopenClosedTab", title: "Reopen Closed Tab",
         action: #selector(AppDelegate.reopenClosedTab(_:)), shortcut: Shortcut("T", [.command, .shift]))
+    /// A copy of the PDF in a folder you choose (a PDF in a temporary folder is then read from the copy).
+    static let saveCopy = Command(
+        id: "saveCopy", title: "Save a Copy…", settingsTitle: "Save a Copy of the PDF",
+        action: #selector(ReaderWindowController.saveCopy(_:)), shortcut: Shortcut("S", [.command, .shift]))
     static let restoreSession = Command(
         id: "restoreSession", title: "Restore Last Session", settingsTitle: "Restore Tabs From Last Quit",
         action: #selector(AppDelegate.restoreLastSession(_:)), shortcut: Shortcut("T", [.control, .shift]))
@@ -228,7 +232,7 @@ enum Commands {
 
     /// Sections shown in Settings, in order.
     static let groups: [(title: String, commands: [Command])] = [
-        ("File", [open, reopenClosedTab, restoreSession, closeTab, closeWindow]),
+        ("File", [open, reopenClosedTab, restoreSession, saveCopy, closeTab, closeWindow]),
         ("Edit", [copyAsLaidOut]),
         ("Highlights", [highlight, addNote, copyHighlights, clearHighlights]),
         ("Go", [goBack, goForward, goToPage]),

@@ -63,8 +63,8 @@ checks when adding features. Each `Checks/<name>/main.swift` is compiled with
 change into `Checks/out/build/swiftmath/libSwiftMath.a`, Swift 5 mode). Window-free ones (shortcuts,
 contents-index, search-matcher, search-titles, find-matcher, navigation, split-layout, page-numbers, folder-scan,
 help-content, link-layout, page-colors, copy-text, bookmarks-store, highlights-store, math-text, page-analysis, ocr-layout,
-ocr-writer, ocr-store, ocr-engine, ocr-display) just run; one that ends with a non-zero status and no FAIL line (a crash takes its unwritten lines along) fails. Test apps (animation, bookmarks, contents, find, fitpage, help, highlights, history, library,
-linkclick, linkpreview, math, memory, ocr, pagebox, pagecolors, pagelayout, copytext, peek, search, split, tabs, windows) get their
+ocr-writer, ocr-store, ocr-engine, ocr-display, save-copy) just run; one that ends with a non-zero status and no FAIL line (a crash takes its unwritten lines along) fails. Test apps (animation, bookmarks, contents, find, fitpage, help, highlights, history, library,
+linkclick, linkpreview, math, memory, ocr, pagebox, pagecolors, pagelayout, copytext, peek, savecopy, search, split, tabs, windows) get their
 own bundle id `local.lookup.test.<id>` (`build/Lookup.app` shares UserDefaults with the owner's real app), are built
 in `Checks/out/build/apps.noindex/` (Spotlight skips it) and taken off Launch Services' list (`lsregister -u`) as soon as
 they quit: they claim PDFs, so otherwise every one showed in Finder's Open With and in Spotlight. They report
@@ -710,6 +710,25 @@ Forget Text… asks, then deletes the copy. Only on request; nothing reads at la
   using `Checks/out/pdfs/scanned.pdf` from `tools/make_scanned_pdf.swift`: pictures of known text, two columns, a turned page,
   a crop box, a mixed page, contents, labels, a link, an Ink annotation) and the `ocr` test app (quiet). Never use the
   shared store in a window-free check (no bundle id: it would be the owner's).
+
+**Save a Copy** (SaveCopy.swift; File ▸ Save a Copy…, ⇧⌘S, command `saveCopy`; the first piece of
+Plans/save-a-copy.md). Copies the file as it is (`SaveCopy.copy`: a hidden partial file next to the destination, then
+moved into place, mode 0644 since browsers hand over read-only files; a file there is replaced, the sheet having
+asked) into the folder chosen in an `NSSavePanel` sheet, named without WebKit's "Ab12Cd-" prefix (`suggestedName`).
+The sheet (`SaveCopySheetDelegate`) and the copy refuse the PDF itself and any PDF open in Lookup (`problem`, by
+`isSameFile`: path with links followed and /private dropped, else the file's resource identifier).
+- **A PDF in a temporary folder** (`isTemporary`: the Mac's temporary folder, /var/folders, /tmp; a browser's "open
+  in" puts PDFs in /var/folders/…/T/WebKitPDFs-…, which macOS empties) is then read from the kept copy
+  (`AppDelegate.keepCopy`): typing ends first (`makeFirstResponder(nil)`, so a note or rename saves under the old
+  key), the bookmarks, highlights and read text entries move to the new path (`BookmarkStore` / `HighlightStore` /
+  `OCRStore.move`, all through `BookmarkMatching.moving`: an entry already there for the same PDF takes in the moved
+  one's items (`join`), one for another PDF gives way), a reading in progress carries on and reports for the new path
+  (`OCRReader.fileMoved`; `markComplete` takes the entry as saved now), the new document is loaded
+  (`loadDocument`: its text copy, its highlights), and every window's tabs of the old file move with
+  `moveTabs(from:to:document:)` → `ReaderTab.moveFile` (url and source change; position, history, find query, split
+  stay; contents state is remade). The window's undo list is cleared (its steps name the old file). Recent PDFs get
+  the kept copy; the session saves it.
+- Checks: save-copy (window-free) and the savecopy test app (quiet).
 
 **PDFKit's page analysis is off** (`ReaderView.turnOffPageAnalysis`: the private `documentAnalysisEnabled`, set in
 `init` before any PDF, only if PDFKit responds to it). On by default, it scans the pages in view with Vision on

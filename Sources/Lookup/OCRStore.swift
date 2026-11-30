@@ -27,6 +27,11 @@ struct OCREntry: Codable, Equatable, Sendable, SavedPDFEntry {
     var format: Int
     var layout: Int
     var engine: String
+
+    /// Two texts for the same book kept in one place: `other` replaces `entry`, unless only `entry` is finished.
+    nonisolated static func join(_ entry: inout OCREntry, _ other: OCREntry) {
+        if other.complete || !entry.complete { entry = other }
+    }
 }
 
 /// Whether a copy still belongs to its file. Pure, so the checks need no files.
@@ -175,6 +180,16 @@ final class OCRStore {
         entries = all
     }
 
+    /// The book `key` names was kept as `path` (Save a Copy of a PDF in a temporary folder): its text goes along. A
+    /// finished text already saved for a copy there is kept over an unfinished one.
+    func move(_ key: BookmarkKey, to path: String) {
+        guard let moving = entry(for: key) else { return }
+        var all = entries
+        guard let index = all.firstIndex(where: { $0.id == moving.id }) else { return }
+        all = BookmarkMatching.moving(all, at: index, to: path, fileID: BookmarkKey.fileID(of: path), merge: OCREntry.join)
+        entries = all
+    }
+
     /// Deletes a book's text: its entry and its files.
     func forget(_ entry: OCREntry) {
         entries = entries.filter { $0.id != entry.id }
@@ -226,7 +241,7 @@ final class OCRStore {
 
     /// A book's reading finished: the entry is complete, with the file's SHA-256 (taken off the main thread).
     func markComplete(_ entry: OCREntry, url: URL) {
-        var done = entry
+        var done = entries.first { $0.id == entry.id } ?? entry   // as saved now: its file may have been kept elsewhere
         done.complete = true
         update(done)
         let id = done.id
@@ -270,7 +285,7 @@ final class OCRReader {
     static let finished = Notification.Name("LookupOCRFinished")
 
     struct Job {
-        let url: URL
+        var url: URL
         let key: BookmarkKey
         let entry: OCREntry
         var done = 0
@@ -316,6 +331,19 @@ final class OCRReader {
         guard current?.url.path == path, let process else { return }
         stoppedByUser = true
         process.terminate()
+    }
+
+    /// The file at `old` was kept as `new` (Save a Copy of a PDF in a temporary folder): reading it carries on (the
+    /// helper still reads `old`, which stays until macOS empties its folder), and its progress and end are posted
+    /// for `new`.
+    func fileMoved(from old: URL, to new: URL) {
+        let oldPath = old.standardizedFileURL.path, new = new.standardizedFileURL
+        if var job = current, job.url.path == oldPath {
+            job.url = new
+            current = job
+            post(Self.progressChanged, job, [:])
+        }
+        for index in waiting.indices where waiting[index].url.path == oldPath { waiting[index].url = new }
     }
 
     /// Ends any reading now (Lookup is quitting): nothing keeps running after Lookup.

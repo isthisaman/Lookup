@@ -208,6 +208,13 @@ struct AnnotatedFile: Codable, Equatable, Sendable, SavedPDFEntry {
     var notes: [PageNote] = []
 
     var isEmpty: Bool { highlights.isEmpty && notes.isEmpty }
+
+    /// `other`'s highlights and notes added to `file`'s (the same PDF kept twice), except ones it already has.
+    nonisolated static func join(_ file: inout AnnotatedFile, _ other: AnnotatedFile) {
+        let highlights = Set(file.highlights.map(\.id)), notes = Set(file.notes.map(\.id))
+        file.highlights += other.highlights.filter { !highlights.contains($0.id) }
+        file.notes += other.notes.filter { !notes.contains($0.id) }
+    }
 }
 
 /// A change to a PDF's highlights and notes: what to add or replace (by id) and what to remove. Applying one returns
@@ -481,6 +488,14 @@ final class HighlightStore {
         files = all
         NotificationCenter.default.post(name: Self.didChange, object: nil, userInfo: ["path": key.path])
         return undo
+    }
+
+    /// The PDF `key` names was kept as `path` (Save a Copy of a PDF in a temporary folder): its highlights and notes
+    /// go along, joining any already saved for a copy there.
+    func move(_ key: BookmarkKey, to path: String) {
+        guard let index = entry(for: key) else { return }
+        files = BookmarkMatching.moving(files, at: index, to: path, fileID: BookmarkKey.fileID(of: path), merge: AnnotatedFile.join)
+        NotificationCenter.default.post(name: Self.didChange, object: nil, userInfo: ["path": path])
     }
 
     /// How many highlights and notes, in every PDF, use this colour.
