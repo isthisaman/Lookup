@@ -71,7 +71,7 @@ check("dragged tab: no tabs, no crash", TabStripView.dropIndex(leading: 0, lengt
 
 MainActor.assumeIsolated {
     let home = NSHomeDirectory()
-    check("default search folders: Downloads and ~/Drive/Books", Preferences.defaultSearchFolders == [home + "/Downloads", home + "/Drive/Books"])
+    check("default search folder: Downloads", Preferences.defaultSearchFolders == [home + "/Downloads"])
 }
 
 print(failures == 0 ? "UNIT all passed" : "UNIT \(failures) failed")

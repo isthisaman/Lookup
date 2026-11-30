@@ -155,7 +155,7 @@ final class HelpHarness {
         guard let window = help.window else { check("Help window builds", false); return }
         window.appearance = NSAppearance(named: .aqua)   // snapshots read better light
         check("Lookup Help opens the Help window", window.isVisible && window.title == "Lookup Help")
-        check("12 topics listed, the first one shown", help.listed.count == 12 && help.topic?.id == "opening"
+        check("13 topics listed, the first one shown", help.listed.count == 13 && help.topic?.id == "opening"
               && help.list.selectedRow == 0, "\(help.listed.count) \(help.topic?.id ?? "none")")
         let (fits, measures) = textFits(help)
         check("the text wraps inside the window, no line past the right edge", fits, measures)
@@ -298,7 +298,7 @@ final class HelpHarness {
               "\(before ?? "-") → \(help.topic?.id ?? "-")")
         search(help, "")
         await pause(50)
-        check("clearing the search lists every topic again", help.listed.count == 12)
+        check("clearing the search lists every topic again", help.listed.count == 13)
 
         // Links in the text.
         help.follow("lookup-help:pages")

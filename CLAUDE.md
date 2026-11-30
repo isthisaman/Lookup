@@ -4,9 +4,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Lookup: a minimal, fast, personal PDF reader for macOS. Native Swift 6 + AppKit + PDFKit, no third-party
-dependencies (except a copy of SwiftMath, kept in the repo: see LaTeX math), no nib/storyboard, no Xcode project. The owner adds features step by step and cares about
-launch speed and memory; measure both after changes that could affect them.
+Lookup: a minimal, fast PDF reader for macOS, open source (MIT, `LICENSE`; `README.md` is for people installing it).
+Native Swift 6 + AppKit + PDFKit, no third-party dependencies except a copy of SwiftMath, kept in the repo (see LaTeX
+math), and Sparkle, the updater, a prebuilt framework SwiftPM downloads (see Updates and releases); no nib/storyboard,
+no Xcode project. The owner adds features step by step and cares about launch speed and memory; measure both after
+changes that could affect them.
 
 ## Build and run
 
@@ -16,6 +18,8 @@ Only the Command Line Tools are installed (no Xcode), so there is no XCTest and 
 swift build -c release   # compile check (Swift 6 language mode; fix all warnings)
 ./build.sh               # build + bundle into build/Lookup.app (Info.plist from Resources/, signed: see below)
 ./build.sh open          # same, then launch
+./build.sh universal     # Apple Silicon + Intel in one app (what release.sh ships)
+./release.sh             # a release: see Updates and releases
 open -a "$PWD/build/Lookup.app" file.pdf          # open -a needs an absolute app path
 open -n --env LOOKUP_TIMING=1 --stdout /tmp/t.txt -a "$PWD/build/Lookup.app" file.pdf   # ms to first window, frames/cost of each bar slide
 open --env LOOKUP_RESTORE_SESSION=1 -a "$PWD/build/Lookup.app"   # relaunch where it was (after quitting it with osascript, which saves the session)
@@ -27,7 +31,10 @@ Running the binary directly with a file argument no longer opens the file on thi
 Signing; `security` lists it as not trusted, which doesn't matter) when it's there, so the app's identity
 (`identifier "local.lookup.reader" and certificate leaf = H"2bcc…"`) is the same every build and macOS keeps its
 permissions, such as Downloads access. With an ad-hoc signature (the fallback, and what checks.sh's test apps use)
-macOS identifies the app by a hash of this build, so it asked for Downloads again after every rebuild.
+macOS identifies the app by a hash of this build, so it asked for Downloads again after every rebuild. Releases must
+be signed with it (release.sh refuses otherwise): Sparkle installs an update only if it's signed like the installed
+copy, and users keep their permissions across updates the same way. `build.sh` signs Sparkle's helpers inside out,
+then the app.
 
 **App icon:** `Resources/AppIcon.svg` is the source (two eyes looking up over a page; Apple's 824 px icon shape on a
 1024 canvas). `build.sh` turns it into `build/AppIcon.icns` with `Resources/make_icon.swift` (AppKit reads SVG itself,
@@ -59,7 +66,8 @@ names; the build always runs). The full quiet suite (~10 min: every check compil
 code many features share: `ReaderView`, how `ReaderWindowController` shows, switches and unloads tabs,
 `ReaderContentView` layout, `ReadingPosition` and sessions, `Preferences`, `Commands`/`ShortcutStore`. Extend the
 checks when adding features. Each `Checks/<name>/main.swift` is compiled with
-`Sources/Lookup/*.swift` **minus `main.swift`** (it must define `launchStart`), linked with SwiftMath (built once per
+`Sources/Lookup/*.swift` **minus `main.swift`** (it must define `launchStart`; main.swift is also the only file that
+imports Sparkle, so checks never link it and `Updates.checker` is nil there), linked with SwiftMath (built once per
 change into `Checks/out/build/swiftmath/libSwiftMath.a`, Swift 5 mode). Window-free ones (shortcuts,
 contents-index, search-matcher, search-titles, find-matcher, navigation, split-layout, page-numbers, folder-scan,
 help-content, link-layout, page-colors, copy-text, bookmarks-store, highlights-store, math-text, page-analysis, ocr-layout,
@@ -285,7 +293,8 @@ cap: some of the owner's file names are ~600pt); a longer name wraps onto up to 
 being cut short.
 
 **Search folders** (FolderSearch.swift, Settings ▸ Search Folders). ⌘K (and the ⇧⌘\ split list) also offers PDFs from
-`Preferences.searchFolders` (default ~/Downloads and ~/Drive/Books; + / − in Settings) and all their subfolders, when
+`Preferences.searchFolders` (default ~/Downloads only, since 2026-12-01; the owner's list, with ~/Drive/Books, is saved
+in their settings; + / − in Settings) and all their subfolders, when
 `Preferences.searchesFolders` (default on). `FolderScan.pdfs` walks them (skips hidden files/folders and package
 insides, doesn't follow folder links, resolves symlinks, dedupes overlaps, newest first, caps at 20,000).
 `FolderLibrary.shared` keeps the last scan; `openSearch` shows it straight away and starts a background rescan, and
@@ -745,6 +754,27 @@ Archisman.pdf it read `-[PDFView document]` on its queue. **Never override a `PD
 the main thread** (`document`): Swift 6 checks a main-actor override's caller and stops the app (EXC_BREAKPOINT in
 `@objc ReaderView.document.getter`). `ReaderView` reacts to `.PDFViewDocumentChanged` instead. Checks: page-analysis
 (window-free; it also reads `document` on another thread).
+
+**Updates and releases** (Updates.swift, main.swift, release.sh; Lookup ▸ Check for Updates…, Help topic `updates`).
+Lookup is published on GitHub, not notarized (the owner's choice): a downloaded copy needs Open Anyway once (README),
+then updates itself with Sparkle 2 (pinned exactly in Package.swift; tools in `.build/artifacts/sparkle/Sparkle/bin`).
+- **In the app:** `UpdateChecker` (Updates.swift) is a protocol; `SparkleUpdates` in main.swift implements it with an
+  `SPUStandardUpdaterController` made by `start()`, which `AppDelegate` calls `Updates.startDelay` (1 s) after launch,
+  so Sparkle costs the first frame nothing. The menu item validates on `canCheckForUpdates`. Sparkle asks on the second
+  launch whether to check automatically (daily) and keeps its own `SU…` keys in the app's defaults.
+- **Info.plist:** `SUFeedURL` = `https://github.com/<owner>/<repo>/releases/latest/download/appcast.xml` (GitHub
+  redirects to the latest non-pre-release's file); `SUPublicEDKey`, whose private half is in the owner's login keychain
+  (`generate_keys --account lookup`; back it up with `-x <file>`: without it no installed copy accepts an update).
+  The version is in both `CFBundleShortVersionString` and `CFBundleVersion` (Sparkle compares the latter;
+  `./release.sh version X.Y.Z` sets both).
+- **Bundle:** `build.sh` copies Sparkle.framework into Contents/Frameworks (the binary has an `@executable_path/
+  ../Frameworks` rpath from Package.swift) and the licences into Contents/Resources/Licenses. App: ~8 MB.
+- **release.sh:** needs a clean tree, the signing certificate and a real feed URL; `./build.sh universal`, zips with
+  `ditto` into build/release/Lookup-X.Y.Z.zip, signs it with `sign_update --account lookup`, writes appcast.xml (one
+  item; optional HTML notes file as its description), then prints the tag and GitHub release steps (both files
+  attached to the release).
+- **Never change** the bundle id `local.lookup.reader` (settings and Application Support data live under it) or the
+  feed URL's repository without a redirect: installed copies would lose their data or their updates.
 
 **Look.** `Theme` holds fixed dark colors and metrics measured from the owner's reference screenshot (sidebar #252525,
 black page area, #3B3B3B selected row, 28pt rows on a 30pt pitch). Reader windows force `.darkAqua`.

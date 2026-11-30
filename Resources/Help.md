@@ -35,7 +35,7 @@ Lookup shows each PDF as a tab in a window. There are several ways to open one.
 - **Drag PDFs from Finder onto a Lookup window.** Drop them anywhere in the window: they open as tabs in that
   window. Other kinds of files, and folders, are ignored.
 - {searchTabs} opens the [search bar](help:search). Besides your open tabs, it lists the PDFs you opened before and
-  the PDFs in your [search folders](settings:search) (to start with, Downloads and Drive/Books), even ones you've
+  the PDFs in your [search folders](settings:search) (to start with, Downloads), even ones you've
   never opened. Choosing one opens it as a tab in the window you're in.
 - {splitWithChosen} shows the same list. A PDF chosen there opens in the other half of a [split view](help:split).
 
@@ -131,7 +131,7 @@ tab opens it again at the same place, which can take a moment.
 
 - tabs that are open, in any Lookup window,
 - PDFs you opened before,
-- PDFs in your search folders (to start with, Downloads and Drive/Books), even ones you've never opened.
+- PDFs in your search folders (to start with, Downloads), even ones you've never opened.
 
 Every word you type has to match, in any order. Matches at the start of a name or of a word come first; you can
 also type part of a folder's name. Capitals and accents don't matter. When matches are equally good, open tabs
@@ -343,6 +343,12 @@ into the page instead of embedded, as in some older papers.
   too.
 - With Reduce Transparency on, the search bar darkens the window behind it instead of blurring it.
 - Tabs can sit on the side or on top: see [Tabs and the sidebar](help:tabs).
+
+# Updates {#updates}
+
+Lookup ▸ Check for Updates… looks for a newer version of Lookup. When there is one, it shows what's new, and can
+download and install it and then reopen Lookup. The second time you open Lookup, it asks whether to check by itself
+once a day. Your settings, bookmarks, highlights and notes stay as they are.
 
 # Keyboard shortcuts {#shortcuts settings=shortcuts}
 

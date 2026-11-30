@@ -95,10 +95,9 @@ enum Preferences {
         set { defaults.set(newValue, forKey: "searchFolders"); changed() }
     }
 
-    /// Downloads and the owner's ~/Drive/Books.
+    /// Downloads, the one folder every Mac has. (The owner's own list, with ~/Drive/Books, is saved in their settings.)
     static var defaultSearchFolders: [String] {
-        let home = NSHomeDirectory()
-        return [home + "/Downloads", home + "/Drive/Books"]
+        [NSHomeDirectory() + "/Downloads"]
     }
 
     /// Whether ⌘Q asks before quitting while PDFs are open.

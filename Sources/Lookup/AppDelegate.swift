@@ -30,6 +30,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         DispatchQueue.main.async { [self] in
             if readers.isEmpty { openDocument(nil) }
         }
+        perform(#selector(startUpdates), with: nil, afterDelay: Updates.startDelay)
+    }
+
+    // MARK: Updates (Updates.swift)
+
+    @objc private func startUpdates() {
+        Updates.checker?.start()
+    }
+
+    @objc func checkForUpdates(_ sender: Any?) {
+        Updates.checker?.checkForUpdates()
     }
 
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
@@ -402,6 +413,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return !RecentlyClosed.shared.items.isEmpty
         case #selector(restoreLastSession(_:)):
             return !Session.saved.isEmpty
+        case #selector(checkForUpdates(_:)):
+            return Updates.checker?.canCheckForUpdates ?? false
         default:
             break
         }
