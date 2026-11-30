@@ -41,7 +41,9 @@ fi
 
 ./build.sh universal
 APP=build/Lookup.app
-codesign -dvv "$APP" 2>&1 | grep -q "^Authority=${LOOKUP_SIGNING_IDENTITY:-Lookup local signing}$" \
+# codesign's whole answer first: piped straight into `grep -q`, codesign is cut off mid-write and pipefail fails it.
+SIGNED_BY=$(codesign -dvv "$APP" 2>&1 | grep '^Authority=' || true)
+[[ "$SIGNED_BY" == *"Authority=${LOOKUP_SIGNING_IDENTITY:-Lookup local signing}"* ]] \
     || { echo "$APP isn't signed with the Lookup certificate, so installed copies would refuse it: no release."; exit 1; }
 
 OUT=build/release
