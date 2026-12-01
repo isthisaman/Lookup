@@ -8,6 +8,8 @@ import PDFKit
 
 /// One book's text, as the store's index records it. Found like bookmarks (`BookmarkMatching`): by path, then by the
 /// file's number on its disk, then by the PDF's permanent ID, with the same page count.
+/// Saved as JSON: a field added later must be optional. A default value doesn't help: decoding still refuses a file
+/// that lacks the field, so every older file would stop loading.
 struct OCREntry: Codable, Equatable, Sendable, SavedPDFEntry {
     var id: String
     var path: String
@@ -105,8 +107,6 @@ enum OCRStaleness {
 @MainActor
 final class OCRStore {
     static let shared = OCRStore()
-    /// Posted after any change (object: nil).
-    static let didChange = Notification.Name("LookupOCRStoreDidChange")
 
     let folder: URL
 
@@ -143,7 +143,6 @@ final class OCRStore {
             loaded = newValue
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             if let data = try? JSONEncoder().encode(newValue) { try? data.write(to: indexURL, options: .atomic) }
-            NotificationCenter.default.post(name: Self.didChange, object: nil)
         }
     }
 

@@ -117,7 +117,6 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
 
     /// Tabs in most-recently-used order; the first is the current tab. Drives ⌃⇥.
     private var recentTabs: [ReaderTab] = []
-    /// While the user holds ⌃ and taps ⇥, the order being walked and how far along we are.
     /// A ⌃⇥ in progress: the tab it started from, how many tabs down (+) or up (−) the sidebar it has gone,
     /// and whether it's still waiting to see if ⌃ is let go quickly (then it goes to the previous tab instead).
     private var recentSwitch: (start: ReaderTab, steps: Int, pending: Bool)?
@@ -151,7 +150,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         case tabs      // ⌘K: tabs, recent and folder PDFs; switch to it
         case split     // ⇧⌘\: the same list; put it in the other half of a split
         case windows   // ⌘L: reader windows; bring it to the front
-        case contents  // ⌘;: this PDF's bookmarks and contents entries; go there
+        case contents  // ⌘;: this PDF's bookmarks, highlights and notes, and contents entries; go there
     }
     private(set) var searchMode = SearchMode.tabs
     /// The find bar (⌘F), made on first use.
@@ -163,7 +162,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         weak var tab: ReaderTab?
         weak var reader: ReaderWindowController?
         var recentURL: URL?
-        /// ⌘;: where a contents entry or bookmark goes.
+        /// ⌘;: where a contents entry, bookmark, highlight or note goes.
         var destination: PDFDestination?
         var action: PDFAction?
     }
@@ -656,9 +655,9 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         search.focusField()
     }
 
-    // MARK: Search contents and bookmarks (⌘;)
+    // MARK: Search contents, bookmarks and highlights (⌘;)
 
-    /// ⌘;: a bar in ⌘K's look over this PDF's bookmarks and contents (the half you're in). Pressed again it closes;
+    /// ⌘;: a bar in ⌘K's look over this PDF's bookmarks, highlights and notes, and contents (the half you're in). Pressed again it closes;
     /// over another list it switches.
     @objc func searchContentsAndBookmarks(_ sender: Any?) {
         guard isKey else { return }
@@ -678,7 +677,8 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
                    selecting: current, nothingToSearch: "This PDF has no table of contents, bookmarks or highlights.")
     }
 
-    /// The tab's bookmarks, then every contents entry in book order (a sub-section says which chapter it's in), and
+    /// The tab's bookmarks, then its highlights and notes in page order, then every contents entry in book order (a
+    /// sub-section says which chapter it's in), and
     /// the index of the entry being read (highlighted first, so ↑↓ go to its neighbours).
     private func contentsCandidates(for tab: ReaderTab) -> ([TabSearchCandidate], [SearchTarget], Int?) {
         var candidates: [TabSearchCandidate] = []

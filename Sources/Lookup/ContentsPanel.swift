@@ -135,8 +135,9 @@ extension PDFDestination {
 }
 
 /// The table of contents panel, between the tab sidebar and the page. Click an entry to go there; the entry
-/// for the part of the PDF on screen stays highlighted as you scroll. A switch at the top shows the PDF's bookmarks
-/// instead (the side last used is remembered): the same rows, in page order.
+/// for the part of the PDF on screen stays highlighted as you scroll. A switch at the top (Contents | Bookmarks |
+/// Highlights) shows the PDF's bookmarks, or its highlights and notes, instead (the side last used is remembered), in
+/// page order.
 @MainActor
 final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate, NSTableViewDataSource,
                                NSTableViewDelegate, NSTextFieldDelegate {
@@ -654,7 +655,7 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
         highlightList.show(document: state?.document, url: state?.url, in: pdfView as? ReaderView)
         guard state !== self.state else {
             updateVisibility()   // the Highlights side follows only while tracking: reopened on the same tab, it's on again
-            updateCurrentItem(scrollToIt: true)
+            updateCurrentItem()
             if showsBookmarks, bookmarksStale, isLoaded { reloadBookmarks() } else { updateCurrentBookmark() }
             return
         }
@@ -688,7 +689,7 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
         isLoaded = true
         if showsBookmarks { reloadBookmarks() }   // the bookmarks file is read only for the Bookmarks side
         updateVisibility()   // (the Highlights side reads its PDF's highlights when it becomes active)
-        updateCurrentItem(scrollToIt: true)
+        updateCurrentItem()
     }
 
     /// A tab left the window (closed, or moved to another window) while the panel was closed and still showing its
@@ -772,7 +773,7 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
     // MARK: Following the reading position
 
     @objc private func readingPositionChanged(_ notification: Notification) {
-        updateCurrentItem(scrollToIt: true)
+        updateCurrentItem()
         updateCurrentBookmark()
         highlightList.updateCurrent()
     }
@@ -784,7 +785,7 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
         return state.index.entry(lines: lines)
     }
 
-    private func updateCurrentItem(scrollToIt: Bool) {
+    private func updateCurrentItem() {
         guard let state, state.root != nil, isLoaded else { return }
         guard state.hasIndex else {
             // Indexing a long outline takes a few milliseconds: do it once the window has drawn.
@@ -800,14 +801,14 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
         guard item !== lastPositionItem else { return }
         lastPositionItem = item
         currentItem = item
-        highlight(scrollToIt: scrollToIt)
+        highlight(scrollToIt: true)
     }
 
     @objc private func buildIndexLater() {
         indexPending = false
         guard let state, isTracking else { return }
         _ = state.index
-        updateCurrentItem(scrollToIt: true)
+        updateCurrentItem()
     }
 
     /// Selects the current entry's row, or the row of its closest collapsed parent.

@@ -77,8 +77,6 @@ enum QuietMode {
 
     /// The app (and the test code) may ask to come to the front; quietly, it doesn't.
     private static func neverActivate() {
-        typealias Plain = @convention(c) (AnyObject, Selector) -> Void
-        typealias WithFlag = @convention(c) (AnyObject, Selector, Bool) -> Void
         if let method = class_getInstanceMethod(NSApplication.self, NSSelectorFromString("activate")) {
             let noOp: @convention(block) (AnyObject) -> Void = { _ in }
             method_setImplementation(method, imp_implementationWithBlock(noOp))
@@ -87,6 +85,5 @@ enum QuietMode {
             let noOp: @convention(block) (AnyObject, Bool) -> Void = { _, _ in }
             method_setImplementation(method, imp_implementationWithBlock(noOp))
         }
-        _ = (Plain.self, WithFlag.self)
     }
 }

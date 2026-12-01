@@ -5,7 +5,8 @@ import AppKit
 /// Something the search bar can find: an open tab, a recently opened PDF, a PDF in a search folder, or (⌘L) a
 /// reader window.
 struct TabSearchCandidate: Sendable {
-    /// ⌘K lists tabs, recent and folder PDFs; ⌘L windows; ⌘; this PDF's bookmarks and contents entries.
+    /// ⌘K lists tabs, recent and folder PDFs; ⌘L windows; ⌘; this PDF's bookmarks, highlights and notes, and contents
+    /// entries.
     enum Kind: Sendable { case tab, recent, folder, window, bookmark, highlight, note, chapter }
     let title: String
     /// Matched like a folder (word starts), and shown dimmed after the title unless there's a `detail`, e.g.
@@ -252,8 +253,8 @@ private enum Look {
     static let listPadding: CGFloat = 6          // above the first row and below the last
 }
 
-/// The ⌘K search bar (and ⌘L, the same bar listing windows): a field centered near the top third of the window
-/// with the results below, over a darkened, slightly blurred window. Lives on top of `ReaderContentView` while open.
+/// The ⌘K search bar (and ⌘L, the same bar listing windows): a field at `Look.verticalPosition` of the window's
+/// height (its middle, by default) with the results below, over a darkened, slightly blurred window. Lives on top of `ReaderContentView` while open.
 @MainActor
 final class TabSearchView: NSView, NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
     /// Called with the index (into the candidates given to `begin`) of the chosen result.

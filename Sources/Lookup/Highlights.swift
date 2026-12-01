@@ -205,6 +205,8 @@ struct PageNote: Codable, Equatable, Sendable {
 }
 
 /// One PDF's highlights and notes as saved, with what finds the PDF again after a rename or move.
+/// Saved as JSON: a field added later must be optional. A default value doesn't help: decoding still refuses a file
+/// that lacks the field, so every older file would stop loading.
 struct AnnotatedFile: Codable, Equatable, Sendable, SavedPDFEntry {
     var path: String
     var pdfID: String?

@@ -2,7 +2,7 @@ import AppKit
 import UniformTypeIdentifiers
 
 // Settings ▸ Math's own controls: the shortcuts (a small text editor that points out lines it can't read), which TeX
-// the fallback uses (what was found, Choose…, Use the Usual One), and its extra packages. Each keeps itself in step
+// the fallback uses (what was found, Choose…, Use the Usual Places), and its extra packages. Each keeps itself in step
 // with the stored value, as SettingsForm's controls do. (Placeholder wording: the owner's to come.)
 
 /// The math shortcuts, one per line, saved as they're typed (a moment after the last key, and when typing ends).

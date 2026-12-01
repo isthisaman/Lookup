@@ -2,10 +2,11 @@ import AppKit
 import PDFKit
 
 // Bookmarks: ⌘D marks the spot at the top of the window, named after the contents entry being read there and the
-// printed page. A PDF's bookmarks are listed in the contents panel (Contents | Bookmarks) and in Go ▸ Bookmarks, and
-// ⌘; searches them along with the contents. They're kept in Lookup's own file, never in the PDF, read the first time
-// they're needed. A renamed or moved PDF finds its bookmarks by the permanent ID PDFs carry (or, without one, by its
-// file's number on the disk); copies keep their own.
+// printed page. A PDF's bookmarks are listed in the contents panel (Contents | Bookmarks | Highlights) and in Go ▸
+// Bookmarks, and ⌘; searches them along with the contents and highlights. They're kept in Lookup's own file, never in
+// the PDF, read the first time they're needed. A renamed or moved PDF finds its bookmarks by its file's number on the
+// disk (copies moved together each keep their own), else by the permanent ID PDFs carry (a PDF moved to another
+// disk); see `BookmarkMatching`.
 
 /// A marked spot: where (the page and the point at the window's top-left), its name, and when it was made.
 struct Bookmark: Codable, Equatable, Sendable {
@@ -42,6 +43,8 @@ protocol SavedPDFEntry {
 
 /// One PDF's bookmarks as saved: its path, and its permanent ID, page count and file number (to find it after a
 /// rename or move). `fileID` is optional, so older files still load.
+/// Saved as JSON: a field added later must be optional. A default value doesn't help: decoding still refuses a file
+/// that lacks the field, so every older file would stop loading.
 struct BookmarkedFile: Codable, Equatable, Sendable, SavedPDFEntry {
     var path: String
     var pdfID: String?

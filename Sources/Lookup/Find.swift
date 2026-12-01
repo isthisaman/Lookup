@@ -127,7 +127,7 @@ final class PageText {
                     copy = PDFDocument(url: url)
                     guard let copy, copy.pageCount == count else {
                         // The file moved or changed since it was opened: read the tab's own document instead.
-                        send(batch)
+                        // (Nothing is waiting in `batch`: every 20th page starts a fresh batch of 10.)
                         DispatchQueue.main.async { MainActor.assumeIsolated { owner.value?.readFromDocument() } }
                         return
                     }

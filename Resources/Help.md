@@ -101,7 +101,8 @@ narrower.
   too, up to 8).
 - {nextTab} and {previousTab} go down and up the list.
 - {searchTabs} finds a tab by its name: see [Search](help:search).
-- Drag a tab up or down to change the order. The numbers follow the new order.
+- Drag a tab along the list (up or down in the sidebar, left or right with tabs on top) to change the order. The
+  numbers follow the new order.
 
 ## Back and forth between two tabs
 
@@ -198,11 +199,11 @@ nothing. Bookmarks are kept by Lookup, never inside the PDF, and they stay with 
 - {clearBookmarks} deletes all of the PDF's bookmarks (it asks first; Undo puts them back), as does Clear All… under the
   list. To delete a few, select them with ⌘-click or ⇧-click and press `Delete`.
 
-## Searching contents and bookmarks
+## Searching contents, bookmarks and highlights
 
-{searchContents} opens a search bar over the PDF you're in: type part of a chapter's or bookmark's name, such as "mag
-cur" for "Magnetization Currents", and press `Return` to go there. With nothing typed it lists the bookmarks, then the
-whole table of contents with the chapter you're reading picked, so the arrow keys go to the ones around it. A
+{searchContents} opens a search bar over the PDF you're in: type part of a chapter's or bookmark's name, or of a
+highlight or note, such as "mag cur" for "Magnetization Currents", and press `Return` to go there. With nothing typed it
+lists the bookmarks, then the highlights and notes, then the whole table of contents with the chapter you're reading picked, so the arrow keys go to the ones around it. A
 sub-section says which chapter it's in. `Esc` closes it; the contents panel doesn't need to be open.
 
 # Highlights and notes {#highlights settings=highlights}
@@ -265,8 +266,14 @@ can turn clean copying off in [Settings ▸ General](settings:general).
 
 ## Page layout
 
-View ▸ Page Layout shows a PDF as {layoutSinglePageContinuous} (the usual), {layoutSinglePage}, {layoutTwoPagesContinuous}
-or {layoutTwoPages}, as the page's right-click menu does. With two pages, {coverAlone} puts the first page on its own,
+A PDF can be shown in four layouts, also in the page's right-click menu:
+
+- one page under another, scrolling (the usual): {layoutSinglePageContinuous}
+- one page at a time: {layoutSinglePage}
+- two pages side by side, scrolling: {layoutTwoPagesContinuous}
+- two pages at a time: {layoutTwoPages}
+
+With two pages, {coverAlone} puts the first page on its own,
 so later pages pair up as in a printed book. Each tab keeps its own layout, also when it's reopened, and {fitPage} fits
 a whole two-page spread.
 

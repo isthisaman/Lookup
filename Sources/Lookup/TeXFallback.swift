@@ -39,7 +39,8 @@ final class TeXFallback {
          "/usr/local/bin/pdflatex"]
     }
 
-    /// The pdflatex to use: the chosen one if it's there, else the first of the usual places that is.
+    /// The pdflatex to use: the chosen one (nil if it's gone); with none chosen, the first of the usual places that
+    /// has one.
     nonisolated static func find(chosen: String?, home: String, exists: (String) -> Bool) -> String? {
         if let chosen, !chosen.isEmpty {
             let path = (chosen as NSString).expandingTildeInPath
@@ -82,7 +83,7 @@ final class TeXFallback {
 
     /// The formula typeset by TeX, at `size` points in `color`, if it's ready; otherwise nil, and (once) it's handed to
     /// pdflatex in the background, after which `MathText.didChange` is posted. Nil too if TeX couldn't typeset it.
-    func picture(_ latex: String, size: CGFloat, color: NSColor, display: Bool, font: NSFont) -> MathRenderer.Picture? {
+    func picture(_ latex: String, size: CGFloat, color: NSColor, display: Bool) -> MathRenderer.Picture? {
         guard let pdflatex else { return nil }
         let packages = Self.packages(Preferences.texPackages)
         let key = Self.key(latex, display: display, packages: packages)

@@ -72,8 +72,13 @@ enum SaveCopy {
         do {
             try manager.copyItem(at: source, to: partial)
             try manager.setAttributes([.posixPermissions: 0o644], ofItemAtPath: partial.path)
-            if manager.fileExists(atPath: destination.path) { try manager.removeItem(at: destination) }
-            try manager.moveItem(at: partial, to: destination)
+            if manager.fileExists(atPath: destination.path) {
+                // Swapped in one step: there's never a moment with neither file. The copy keeps its own
+                // permissions and dates, not the old file's.
+                _ = try manager.replaceItemAt(destination, withItemAt: partial, options: .usingNewMetadataOnly)
+            } else {
+                try manager.moveItem(at: partial, to: destination)
+            }
         } catch {
             try? manager.removeItem(at: partial)
             throw error

@@ -89,7 +89,7 @@ func imagePage(_ texts: [Text], media: CGRect = letter, crop: CGRect? = nil, rot
     return Page(media: media, crop: crop, rotate: rotate, content: Data("q \(cm) cm /Im0 Do Q".utf8), image: image, annotations: annotations)
 }
 
-// 0: title page, with a link over its fourth line (to page 2) — the link's destination is filled in below.
+// 0: title page, with a link over its fifth line, "Magnetic fields…" (to page 2) — the link's destination is filled in below.
 pages.append(imagePage(lines([Book.title[0]], top: 700, size: 24) + lines(Array(Book.title.dropFirst()), top: 650),
                        annotations: ["LINK"]))
 // 1: two columns on the same baselines.

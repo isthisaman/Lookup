@@ -60,18 +60,23 @@ trap 'exit 130' INT TERM
 
 # Test PDFs, made on first run: a–c (5 pages), d–h and "extra" (8 pages), test-500, and two with a table of contents.
 make_pdfs() {
-  [ -f "$P/toc/toc-big.pdf" ] && return
+  # Made on the first run, and again when a tool that makes them changed (toc-big is made last).
+  [[ -f "$P/toc/toc-big.pdf" && ! "$C/tools/make_pdf.swift" -nt "$P/toc/toc-big.pdf" \
+     && ! "$C/tools/make_toc_pdf.py" -nt "$P/toc/toc-big.pdf" ]] && return
   echo "== making test PDFs"
   swiftc -O "$C/tools/make_pdf.swift" -o "$BUILD/make_pdf" 2>/dev/null || { echo "make_pdf: COMPILE ERROR"; exit 1; }
-  for n in a b c; do "$BUILD/make_pdf" "$P/$n.pdf" 5 >/dev/null; done
-  for n in d e f g h extra; do "$BUILD/make_pdf" "$P/$n.pdf" 8 >/dev/null; done
-  "$BUILD/make_pdf" "$P/test-500.pdf" 500 >/dev/null
-  python3 "$C/tools/make_toc_pdf.py" "$P/toc/toc.pdf" 60 >/dev/null
-  python3 "$C/tools/make_toc_pdf.py" "$P/toc/toc-big.pdf" 60 big >/dev/null
+  local made=1
+  for n in a b c; do "$BUILD/make_pdf" "$P/$n.pdf" 5 >/dev/null || made=0; done
+  for n in d e f g h extra; do "$BUILD/make_pdf" "$P/$n.pdf" 8 >/dev/null || made=0; done
+  "$BUILD/make_pdf" "$P/test-500.pdf" 500 >/dev/null || made=0
+  python3 "$C/tools/make_toc_pdf.py" "$P/toc/toc.pdf" 60 >/dev/null || made=0
+  python3 "$C/tools/make_toc_pdf.py" "$P/toc/toc-big.pdf" 60 big >/dev/null || made=0
+  [ $made = 1 ] || { echo "making test PDFs: FAILED"; rm -f "$P/toc/toc-big.pdf"; FAILED=1; }
 }
 
 # Added later than the others, so made on its own when missing: a book-like PDF with printed page numbers.
-[ -f "$P/labels.pdf" ] || python3 "$C/tools/make_toc_pdf.py" "$P/labels.pdf" 60 labels >/dev/null
+[[ -f "$P/labels.pdf" && ! "$C/tools/make_toc_pdf.py" -nt "$P/labels.pdf" ]] \
+  || python3 "$C/tools/make_toc_pdf.py" "$P/labels.pdf" 60 labels >/dev/null || { echo "labels.pdf: FAILED"; FAILED=1; }
 # A "scanned" test book (pictures of known text, two columns, a turned page, a crop box, a mixed page…), remade when its
 # tool changes.
 if [[ ! -f "$P/scanned.pdf" || "$C/tools/make_scanned_pdf.swift" -nt "$P/scanned.pdf" ]]; then

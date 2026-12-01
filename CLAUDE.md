@@ -205,7 +205,8 @@ point (the row itself moves along).
 `PDFOutline` objects themselves (PDFKit keeps them identical across calls). Each tab has a lazy `ContentsState`
 (outline root, expanded items, scroll offset, `ContentsIndex` of entries sorted by page, then how far down
 the page as shown (`PDFDestination.down(on:)`, turned pages included), for "which chapter is on screen"); the panel saves into it when switching tabs. While open, the panel observes the selected `PDFView`'s
-clip-view bounds and page changes; the reading position is a line 15% below the top of the view (the bottom edge
+clip-view bounds and page changes; the reading position is a line 15% below the top of the view, at most 120pt
+(`PDFView.readingLines`; the bottom edge
 once scrolled to the very end). A clicked entry stays highlighted until scrolling reaches a different entry. Closed,
 it observes nothing. Launch cost is kept off the first frame: a new window fills the list, and long outlines build
 their index, from a zero-delay timer, which fires after the window has drawn (`DispatchQueue.main.async` would run
@@ -219,8 +220,8 @@ window-free. Every word must match the title (prefix > word start > contiguous >
 bumped in `markRecent` and when a window resigns key; the current tab comes last. Text is folded one `Character` at a
 time so the bold ranges map back to the original UTF-16 (é, decomposed accents, ß→ss). `TabSearchView` is the
 overlay `ReaderContentView.overlay`:
-- **Look:** a `.withinWindow` `NSVisualEffectView` at 0.7 alpha plus a 30% black dim (50% dim only with Reduce
-  Transparency). The field panel has a white glow, set through `NSView.shadow` with `clipsToBounds = false`: on a
+- **Look:** a `.withinWindow` `NSVisualEffectView` at 0.7 alpha plus a 30% black dim (with Reduce
+  Transparency, no blur and a ~66% dim: white behind it becomes #575757, `Look.dimWithoutBlur`). The field panel has a white glow, set through `NSView.shadow` with `clipsToBounds = false`: on a
   layer-backed view AppKit keeps the layer's `shadowOpacity` at 0 unless the view has a `shadow`, so a shadow set
   straight on the layer draws nothing (it never showed until this was found). The panels are siblings of the effect
   view, so its vibrancy doesn't wash out the text. Every tunable value (blur, dim, glow, width, vertical position, font and
@@ -433,12 +434,13 @@ top to bottom as the page is *shown* (`ReadingPosition.down(rotation:)`: on a tu
   (switching to Contents, emptied, the panel hiding: `isHidden` willSet) and has the keys, they go back to the page
   (`releaseKeys`), or the window would keep them. Empty: "No bookmarks yet. Press ⌘D to mark this spot." (the
   current shortcut, updated on `ShortcutStore.didChange`).
-- **⌘; Search Contents and Bookmarks** (`searchContents`, `openContentsSearch`, search mode `.contents`): the ⌘K bar
-  over the current PDF's bookmarks (`Kind.bookmark`) and every contents entry (`.chapter`, in book order through
+- **⌘; Search Contents, Bookmarks and Highlights** (`searchContents`, `openContentsSearch`, search mode `.contents`):
+  the ⌘K bar over the current PDF's bookmarks (`Kind.bookmark`), highlights and notes (`.highlight` / `.note`) and
+  every contents entry (`.chapter`, in book order through
   `recency`; folder/detail = "in <top-level entry>" for anything deeper), matched like ⌘K, the page on the right
-  (`TabSearchCandidate.trailing`). Nothing typed: bookmarks, then the contents; the entry the panel would highlight
+  (`TabSearchCandidate.trailing`). Nothing typed: bookmarks, then highlights and notes, then the contents; the entry the panel would highlight
   (at `readingLine`) is picked first (`begin(selecting:)`). Return jumps (recorded), Esc closes, works with the panel closed; with neither:
-  "This PDF has no table of contents or bookmarks." (`nothingToSearch`). Folder rescans don't replace this list.
+  "This PDF has no table of contents, bookmarks or highlights." (`nothingToSearch`). Folder rescans don't replace this list.
 - Checks: bookmarks-store (window-free: matching, names, order, saving, ⌘; ranking) and the bookmarks test app.
 
 **Link preview** (LinkPreview.swift, `ReaderView` "Link preview"). Resting the pointer on a link
@@ -532,7 +534,7 @@ swatches; HighlightList.swift: the panel's side; HighlightSettings.swift; the pl
 - **Making:** ⇧⌘H (`highlightOrMark`, stored as "H"+⇧⌘) highlights the selection, joining highlights it overlaps (notes
   kept), else starts / stops marker mode (the menu title follows). ⇧⌘N (`addNote`): selection → highlight + note box;
   else at the pointer the highlight's note or a new free note; off the page, the margin by the reading spot. Right-click
-  items (`highlightMenuItems`) go above the window's and PDFKit's; colours are a `SwatchRowView` row.
+  items (`highlightMenuItems`) go below the window's own (Open in Split View, Open in New Window) and above PDFKit's; colours are a `SwatchRowView` row.
 - **Notes:** `NoteEditorView` (TextKit 1: a TextKit 2 view freed after the box crashed asking it for layout) beside the
   highlight's last line (its last line in view, for one taller than the window) or the icon; its text area is sized in
   `init` (a box made at the size it keeps never gets a resize), clicks in its margin stay in it, and typing has its own
@@ -694,7 +696,7 @@ current shortcut (or its menu path when it has none, `ShortcutStore.menuPath`), 
 `#filePath`. It's read on first use (`HelpDocument.bundled`), never at launch.
 - **The window** (`HelpWindowController.shared`, made on demand, let go on close like Settings): a search field and topic
   list on the left, the topic on the right: `HelpTextView` (TextKit 1), the scroll view's document. Its
-  `prepareContent(in:)` limits AppKit's drawing ahead of scrolling to half a screen above and below: by default it
+  `prepareContent(in:)` limits AppKit's drawing ahead of scrolling to a quarter of a screen above and below: by default it
   draws up to the whole topic while idle (+50 MB on the shortcut list). The `CustomizeBox` is its subview, placed in
   an empty last paragraph as tall as the box (re-placed when the text reflows). The text view is always exactly as
   wide as the visible area (`HelpScrollView.tile` and `HelpTextView.setFrameSize` both hold it): in the owner's

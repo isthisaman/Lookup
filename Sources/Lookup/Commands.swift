@@ -84,7 +84,7 @@ enum Commands {
         action: #selector(ReaderWindowController.clearAllHighlights(_:)), shortcut: nil)
 
     /// Bookmarks: ⌘D marks the spot; Go ▸ Bookmarks lists them, with Next / Previous; ⌘; searches this PDF's
-    /// contents and bookmarks. ⌘; arrives as ";" (see the shortcut encoding notes).
+    /// contents, bookmarks and highlights. ⌘; arrives as ";" (see the shortcut encoding notes).
     static let addBookmark = Command(
         id: "addBookmark", title: "Add Bookmark", settingsTitle: "Add a Bookmark Here",
         action: #selector(ReaderWindowController.addBookmark(_:)), shortcut: Shortcut("d", .command))
@@ -123,7 +123,9 @@ enum Commands {
         id: "findWithSelection", title: "Use Selection for Find", settingsTitle: "Find Selected Text",
         action: #selector(ReaderWindowController.findWithSelection(_:)), shortcut: Shortcut("e", .command))
 
-    /// Tap: previously active tab. Hold the modifier and tap again to go further back.
+    /// Quick tap: the previously active tab. Held longer (or tapped again), it walks down the sidebar from where it
+    /// started; with quick taps off in Settings, every tap goes to the next tab. In a split, it stays in the half
+    /// you're in.
     static let recentTab = Command(
         id: "recentTab", title: "Switch to Recent Tab", settingsTitle: "Switch Tab (Quick Tap: Last Active)",
         action: #selector(ReaderWindowController.switchToRecentTab(_:)), shortcut: Shortcut("\t", .control))

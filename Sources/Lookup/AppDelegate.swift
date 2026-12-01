@@ -126,12 +126,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if let url = document.structure.documentURL { HighlightStore.shared.attach(document, url: url) }
     }
 
-    /// Whether `url` is open in some window.
-    private func isOpen(_ url: URL) -> Bool {
-        let url = url.standardizedFileURL
-        return readerControllers.contains { $0.indexOfTab(for: url) != nil }
-    }
-
     // MARK: Reopening (⇧⌘T, ⌃⇧T)
 
     /// Brings back the most recently closed tab (in the front window) or closed window (as a new window).

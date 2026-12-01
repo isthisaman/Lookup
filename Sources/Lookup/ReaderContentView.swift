@@ -877,7 +877,7 @@ final class ReaderView: PDFView {
         }
     }
 
-    /// Items the window puts at the top of the page's right-click menu (Open in New Window).
+    /// Items the window puts at the top of the page's right-click menu (Open in Split View, Open in New Window).
     var pageMenuItems: (() -> [NSMenuItem])?
 
     /// PDFKit's own right-click menu (zoom, page layout…), with the highlight items for what was clicked and the
@@ -907,7 +907,7 @@ final class ReaderView: PDFView {
     var noteBubble: NoteBubbleView?
     var hoveredNote: NoteTarget?
     var noteHoverTimer: Timer?
-    /// A free note being dragged.
+    /// A free note's icon or a highlight's pencil being dragged.
     var noteDrag: NoteDrag?
     /// Where the last press was (window coordinates), and where the last right-click was (view coordinates).
     var pressPoint: NSPoint?

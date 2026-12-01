@@ -6,7 +6,7 @@ protocol TabStripDelegate: AnyObject {
     func tabStrip(_ strip: TabStripView, didCloseTabAt index: Int)
     func tabStrip(_ strip: TabStripView, menuForTabAt index: Int) -> NSMenu?
     func tabStripDidRequestOpen(_ strip: TabStripView)
-    /// A tab was dragged from `from` to `to` (positions in the list before the move).
+    /// A tab was dragged from `from` (its index before the move) to `to` (its index after it).
     func tabStrip(_ strip: TabStripView, moveTabFrom from: Int, to: Int)
 }
 

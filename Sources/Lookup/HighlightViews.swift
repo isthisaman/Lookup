@@ -225,17 +225,13 @@ final class NoteBubbleView: NSView {
     private(set) var text = ""
     /// The note as shown, formulas as pictures (checks).
     var shown: NSAttributedString { label.attributedStringValue }
-    /// Why formulas couldn't be typeset, if any did (its tooltip; checks).
-    private(set) var mathFailures: [String] = []
 
     /// Shows `text` for `target`, its math typeset; returns the size it needs, at most `maxWidth` wide.
     func show(_ text: String, for target: NoteTarget, maxWidth: CGFloat) -> NSSize {
         self.target = target
         self.text = text
-        var failures: [String] = []
         label.attributedStringValue = MathText.attributed(text, font: NoteLook.font, color: Theme.selectedText,
-                                                          failedColor: Theme.dimText, failures: &failures)
-        mathFailures = failures
+                                                          failedColor: Theme.dimText)
         setAccessibilityLabel("Note: \(text)")
         let inner = max(40, min(NoteLook.bubbleMaxWidth, maxWidth) - 2 * NoteLook.padding)
         label.preferredMaxLayoutWidth = inner

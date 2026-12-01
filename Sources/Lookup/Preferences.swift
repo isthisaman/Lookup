@@ -7,7 +7,8 @@ enum Preferences {
         case side, top
     }
 
-    /// Posted when `tabPosition`, `tabsHidden`, `showsSidebarAtLeftEdge` or `contentsShown` changes.
+    /// Posted when any setting changes, except the remembered sizes (`sidebarWidth`, `contentsWidth`, `splitRatio`)
+    /// and `tabBarAnimationDuration`.
     static let didChange = Notification.Name("LookupPreferencesDidChange")
 
     private static var defaults: UserDefaults { .standard }

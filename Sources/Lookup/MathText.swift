@@ -296,12 +296,6 @@ enum MathRenderer {
             return .failure(failed)
         }
     }
-
-    /// Forgets what was drawn (the colours or settings changed; checks).
-    static func forget() {
-        pictures.removeAllObjects()
-        failures.removeAllObjects()
-    }
 }
 
 extension MathText {
@@ -372,7 +366,7 @@ extension MathText {
                     picture = typeset
                 case .failure(let why):
                     if Preferences.mathUsesTeX, let fallback = TeXFallback.shared.picture(expanded, size: size, color: color,
-                                                                                          display: display, font: font) {
+                                                                                          display: display) {
                         picture = fallback
                     } else {
                         failures.append(why.message)

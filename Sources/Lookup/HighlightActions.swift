@@ -723,11 +723,11 @@ extension ReaderWindowController {
         addNoteHere()
     }
 
-    /// No key-window check: the checks call this (`pointer`: a window point in place of the real pointer).
-    func addNoteHere(pointer: NSPoint? = nil) {
+    /// ⇧⌘N's work, after its key-window check.
+    func addNoteHere() {
         guard let view = selectedTab?.pdfView, let window else { return }
         if view.highlightSelection(openingNote: true) { return }
-        let windowPoint = pointer ?? view.pointerLocation?() ?? window.mouseLocationOutsideOfEventStream
+        let windowPoint = view.pointerLocation?() ?? window.mouseLocationOutsideOfEventStream
         let point = view.convert(windowPoint, from: nil)
         // Only where the page shows (not under the colour palette, the page box or a peeking sidebar).
         if view.bounds.contains(point), view.isPointerOnPage(windowPoint), view.page(for: point, nearest: false) != nil {
@@ -835,13 +835,11 @@ extension ReaderWindowController {
             readerView.markerPalette = nil
             return
         }
-        let palette = markerPalette ?? makeMarkerPalette()
+        let palette = madePalette ?? makeMarkerPalette()
         palette.update(colors: Preferences.highlightColors, chosen: Preferences.highlightColorID, notesOn: marker.notesOn)
         readerView.markerPalette = palette
         readerView.relayout()
     }
-
-    private var markerPalette: MarkerPaletteView? { madePalette }
 
     private func makeMarkerPalette() -> MarkerPaletteView {
         let palette = MarkerPaletteView()
