@@ -14,18 +14,7 @@ final class OCRProgressView: NSView {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        wantsLayer = true
-        layer?.backgroundColor = Theme.searchPanel.cgColor
-        layer?.cornerRadius = FindLook.cornerRadius
-        layer?.borderWidth = 1
-        layer?.borderColor = Theme.panelBorder.cgColor
-        shadow = {
-            let shadow = NSShadow()
-            shadow.shadowColor = NSColor.black.withAlphaComponent(0.5)
-            shadow.shadowBlurRadius = 8
-            shadow.shadowOffset = NSSize(width: 0, height: -2)
-            return shadow
-        }()
+        usePanelLook()
         label.font = .monospacedDigitSystemFont(ofSize: FindLook.countFontSize, weight: .regular)
         label.textColor = Theme.text
         label.lineBreakMode = .byClipping

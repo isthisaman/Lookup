@@ -1,110 +1,6 @@
 import AppKit
 import PDFKit
 
-/// One open PDF. Only recently used tabs keep a page view (and its rendered pages) in memory;
-/// the others rebuild theirs on demand and return to the same spot.
-@MainActor
-final class ReaderTab {
-    /// The file. It changes only when a PDF in a temporary folder is kept with Save a Copy (`moveFile`).
-    private(set) var url: URL
-    /// The PDF the file holds. For a scanned book whose text Lookup has read, this is the original (the scan): its
-    /// structure (contents, page labels) and the keys of its bookmarks and highlights come from it.
-    private(set) var source: PDFDocument
-    /// What's displayed: `source`, or a scanned book's text copy (`OCRCopy`), which draws the scan under its text.
-    private(set) var document: PDFDocument
-    /// Whether the tab shows a scanned book's text copy.
-    var isRecognized: Bool { document !== source }
-    /// Whether most of the file's pages have no text (then Read Text is offered). Worked out once, when first asked.
-    private(set) lazy var isMostlyScanned = ScannedPDF.isMostlyScanned(source)
-    private(set) var pdfView: ReaderView?
-    /// Where to put the page when the view is (re)made: kept while the tab is unloaded, or given when a
-    /// closed tab or a session is reopened.
-    private var savedPosition: ReadingPosition?
-    /// Back / forward after jumps (⌘[ / ⌘]). Kept here, so it survives the view being unloaded.
-    var history = NavigationHistory()
-    /// The table of contents and how the panel left it. Made the first time the panel shows this tab.
-    var contents: ContentsState {
-        if let contentsState { return contentsState }
-        let made = ContentsState(document: source, url: url)
-        contentsState = made
-        return made
-    }
-    private var contentsState: ContentsState?
-    /// When this tab was last used, across all windows (larger = more recent). Orders the ⌘K results.
-    var lastUsed: UInt64 = 0
-    /// What the find bar last looked for in this tab; ⌘F brings it back.
-    var findQuery = ""
-    /// Every page's plain text, for the find bar. Read the first time this tab is searched.
-    private(set) lazy var pageText = PageText(url: document.documentURL ?? url, document: document)
-
-    var title: String { url.deletingPathExtension().lastPathComponent }
-
-    /// `document`: what to display (a text copy brings its original along as `source`).
-    init(url: URL, document: PDFDocument, position: ReadingPosition? = nil) {
-        self.url = url
-        self.source = document.structure
-        self.document = document
-        savedPosition = position
-    }
-
-    /// Displays `newDocument` instead (the text copy once read, or the original again): a loaded view is let go and
-    /// remade by whoever shows the tab, at the same spot. Find reads the new document's text.
-    func useDocument(_ newDocument: PDFDocument) {
-        guard newDocument !== document, newDocument.structure === source else { return }
-        unloadView()
-        document = newDocument
-        pageText = PageText(url: newDocument.documentURL ?? url, document: newDocument)
-    }
-
-    /// Reads `newURL` instead (a kept copy of the same PDF: Save a Copy of a file in a temporary folder), showing
-    /// `newDocument` (opened from it, or its text copy). A loaded view is let go and remade by whoever shows the tab,
-    /// at the same spot; history, find query and the rest stay, as the pages are the same.
-    func moveFile(to newURL: URL, document newDocument: PDFDocument) {
-        unloadView()
-        url = newURL
-        source = newDocument.structure
-        document = newDocument
-        contentsState = nil
-        pageText = PageText(url: newDocument.documentURL ?? newURL, document: newDocument)
-    }
-
-    /// Where the reader is in this tab, loaded or not.
-    var position: ReadingPosition? { pdfView?.readingPosition ?? savedPosition }
-
-    /// The tab as it's saved with a session or a closed window.
-    var saved: SavedTab { SavedTab(path: url.path, position: position) }
-
-    /// The tab's page view, created if it was unloaded.
-    func loadView() -> ReaderView {
-        if let pdfView { return pdfView }
-        let view = ReaderView()
-        view.displayMode = .singlePageContinuous
-        view.displaysPageBreaks = true
-        view.autoScales = true
-        view.backgroundColor = Theme.content
-        view.document = document
-        view.onJump = { [weak self] from in self?.history.recordJump(from: from) }
-        pdfView = view
-        return view
-    }
-
-    /// Puts an unloaded tab back where the reader was. Call once the view has its frame.
-    func restorePositionIfNeeded() {
-        guard let view = pdfView, let saved = savedPosition else { return }
-        savedPosition = nil
-        view.go(to: saved, applyingScale: true)
-    }
-
-    /// Frees the page view and its rendered pages, remembering the reading position.
-    func unloadView() {
-        guard let view = pdfView else { return }
-        if let position = view.readingPosition { savedPosition = position }
-        view.removeFromSuperview()
-        view.document = nil
-        pdfView = nil
-    }
-}
-
 /// A window holding several PDFs as tabs, with the tab bar on the side or on top.
 @MainActor
 final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
@@ -272,7 +168,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         // and with its document it would hold ~35–50 MB until Lookup quits. (A tab moving to another window
         // gets a new view there, at the same place.)
         closed.unloadView()
-        if !tabs.contains(where: { $0.source === closed.source }) { readerView.contentsPanel.forget(closed.source) }
+        forgetInPanel(ifGone: [closed.source])
         guard !tabs.isEmpty else {
             selectedIndex = -1
             splitPartner = nil
@@ -415,9 +311,19 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
     }
 
     /// Moves `tab` to the front of the recent list and frees page views of tabs not used lately.
-    private func markRecent(_ tab: ReaderTab) {
+    /// The closed contents panel lets go of these PDFs if no tab here shows them any more (it would keep their pages).
+    private func forgetInPanel(ifGone sources: [PDFDocument]) {
+        for source in sources where !tabs.contains(where: { $0.source === source }) { readerView.contentsPanel.forget(source) }
+    }
+
+    /// Stamps `tab` as used now (across windows: ⌘K lists the most recently used first).
+    private func noteUsed(_ tab: ReaderTab) {
         Self.useCount += 1
         tab.lastUsed = Self.useCount
+    }
+
+    private func markRecent(_ tab: ReaderTab) {
+        noteUsed(tab)
         recentTabs.removeAll { $0 === tab }
         recentTabs.insert(tab, at: 0)
         // The other half of a split stays loaded however long ago it was used.
@@ -692,12 +598,10 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         }
         // Highlights (the text; the note shows under it) and free notes, in page order.
         if let file = HighlightStore.shared.file(for: tab.bookmarkKey) {
-            func rotation(_ page: Int) -> Int { document.page(at: page)?.rotation ?? 0 }
-            let items = HighlightLogic.inPageOrder(file.highlights.map(HighlightItem.highlight) + file.notes.map(HighlightItem.note),
-                                                   rotation: rotation)
+            let items = file.items(inPageOrderOf: document)
             for item in items {
                 let page = document.page(at: item.page)
-                let position = item.jumpPosition(rotation: rotation(item.page), box: page?.bounds(for: .cropBox) ?? .zero)
+                let position = item.jumpPosition(rotation: document.rotation(ofPage: item.page), box: page?.bounds(for: .cropBox) ?? .zero)
                 // Cut short: every candidate's title and folder are folded again on each keystroke.
                 let note = item.noteText.map { String(HighlightExport.oneLine($0).prefix(160)) }
                 switch item {
@@ -915,13 +819,22 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
     /// original is `source`, each at the same spot. An open find bar on one of them opens again with its query.
     func switchDocument(of source: PDFDocument, to document: PDFDocument) {
         let affected = tabs.filter { $0.source === source && $0.document !== document }
+        changing(affected, reloadingStripOffScreen: false) {
+            for tab in affected { tab.useDocument(document) }
+        }
+    }
+
+    /// Changes `affected` tabs' documents (`change`) and shows them again, each at the same spot: a find bar on one of
+    /// them closes first and opens again after with its query; one on screen is shown again (else, if asked, the tab
+    /// list is redrawn: their names may have changed).
+    private func changing(_ affected: [ReaderTab], reloadingStripOffScreen: Bool, _ change: () -> Void) {
         guard !affected.isEmpty else { return }
         let findTab = find?.tab
         let reopensFind = findTab.map { tab in affected.contains { $0 === tab } } ?? false
         if reopensFind { find?.close(restoreFocus: false) }
         let onScreen = [selectedTab, splitPartner].compactMap { $0 }.contains { tab in affected.contains { $0 === tab } }
-        for tab in affected { tab.useDocument(document) }
-        if onScreen, selectedIndex >= 0 { show(selectedIndex) }
+        change()
+        if onScreen, selectedIndex >= 0 { show(selectedIndex) } else if reloadingStripOffScreen { reloadTabStrip() }
         if reopensFind, let findTab, findTab.pdfView != nil { find?.open(findTab, focus: false, keepingPlace: true) }
     }
 
@@ -930,18 +843,13 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
     func moveTabs(from oldURL: URL, to newURL: URL, document: PDFDocument) {
         let oldPath = oldURL.standardizedFileURL.path
         let affected = tabs.filter { $0.url.standardizedFileURL.path == oldPath }
-        guard !affected.isEmpty else { return }
-        let findTab = find?.tab
-        let reopensFind = findTab.map { tab in affected.contains { $0 === tab } } ?? false
-        if reopensFind { find?.close(restoreFocus: false) }
-        let onScreen = [selectedTab, splitPartner].compactMap { $0 }.contains { tab in affected.contains { $0 === tab } }
-        let oldSources = affected.map(\.source)
-        for tab in affected { tab.moveFile(to: newURL, document: document) }
-        for source in oldSources where !tabs.contains(where: { $0.source === source }) { readerView.contentsPanel.forget(source) }
-        // Undo steps for bookmarks and highlights name the file they were made in: they'd now act on the old one.
-        window?.undoManager?.removeAllActions()
-        if onScreen, selectedIndex >= 0 { show(selectedIndex) } else { reloadTabStrip() }
-        if reopensFind, let findTab, findTab.pdfView != nil { find?.open(findTab, focus: false, keepingPlace: true) }
+        changing(affected, reloadingStripOffScreen: true) {
+            let oldSources = affected.map(\.source)
+            for tab in affected { tab.moveFile(to: newURL, document: document) }
+            forgetInPanel(ifGone: oldSources)
+            // Undo steps for bookmarks and highlights name the file they were made in: they'd now act on the old one.
+            window?.undoManager?.removeAllActions()
+        }
     }
 
     // MARK: Split view (⌘\, ⇧⌘\, ⌥⌘\)
@@ -1245,13 +1153,16 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         updateWindowTitle()
     }
 
+    /// The window's name, else its current PDF's file name.
+    private var displayName: String { name ?? selectedTab?.url.lastPathComponent ?? "Lookup" }
+
     private func updateWindowTitle() {
-        window?.title = name ?? selectedTab?.url.lastPathComponent ?? "Lookup"
+        window?.title = displayName
     }
 
     /// How Merge Window With lists this window: its name (or its PDF's) and how many other tabs it has.
     var menuLabel: String {
-        let title = name ?? selectedTab?.url.lastPathComponent ?? "Lookup"
+        let title = displayName
         let more = tabs.count - 1
         return more < 1 ? title : "\(title) + \(more) \(more == 1 ? "tab" : "tabs")"
     }
@@ -1362,12 +1273,15 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
     func pageMenuItems(for tab: ReaderTab) -> [NSMenuItem] {
         guard let index = tabs.firstIndex(where: { $0 === tab }) else { return [] }
         return [(Commands.openInSplit.title, #selector(openTabInSplitFromMenu(_:))),
-                (Commands.openInNewWindow.title, #selector(openTabInNewWindowFromMenu(_:)))].map { title, action in
-            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
-            item.target = self
-            item.tag = index
-            return item
-        }
+                (Commands.openInNewWindow.title, #selector(openTabInNewWindowFromMenu(_:)))].map { tabMenuItem($0, $1, tab: index) }
+    }
+
+    /// A menu item acting on the tab at `index` (the page's and the tab list's right-click menus).
+    private func tabMenuItem(_ title: String, _ action: Selector, tab index: Int) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        item.target = self
+        item.tag = index
+        return item
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
@@ -1459,10 +1373,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         readerView.endPeek()   // a sidebar shown at the left edge goes away with the window's focus
         closeTabSearch(restoreFocus: true)
         // The tab you leave in this window counts as just used, so ⌘K elsewhere lists it first.
-        if let tab = selectedTab {
-            Self.useCount += 1
-            tab.lastUsed = Self.useCount
-        }
+        if let tab = selectedTab { noteUsed(tab) }
     }
     func windowDidEnterFullScreen(_ notification: Notification) { readerView.relayout() }
     func windowDidExitFullScreen(_ notification: Notification) { readerView.relayout() }
@@ -1519,10 +1430,7 @@ extension ReaderWindowController: TabStripDelegate {
                                 (Commands.openInNewWindow.title, #selector(openTabInNewWindowFromMenu(_:))),
                                 ("Show in Finder", #selector(showInFinder(_:)))] {
             if action == #selector(openTabInSplitFromMenu(_:)) { menu.addItem(.separator()) }
-            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
-            item.target = self
-            item.tag = index
-            menu.addItem(item)
+            menu.addItem(tabMenuItem(title, action, tab: index))
         }
         return menu
     }

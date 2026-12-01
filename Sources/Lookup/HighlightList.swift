@@ -83,7 +83,7 @@ final class HighlightListView: NSView, NSTableViewDataSource, NSTableViewDelegat
         addSubview(emptyLabel)
         addSubview(clearButton)
         let center = NotificationCenter.default
-        center.addObserver(self, selector: #selector(storeChanged), name: HighlightStore.didChange, object: nil)
+        center.addObserver(self, selector: #selector(storeChanged(_:)), name: HighlightStore.didChange, object: nil)
         center.addObserver(self, selector: #selector(settingsChanged), name: Preferences.didChange, object: nil)
         center.addObserver(self, selector: #selector(shortcutsChanged), name: ShortcutStore.didChange, object: nil)
         center.addObserver(self, selector: #selector(mathChanged), name: MathText.didChange, object: nil)
@@ -137,7 +137,9 @@ final class HighlightListView: NSView, NSTableViewDataSource, NSTableViewDelegat
         updateVisibility()
     }
 
-    @objc private func storeChanged() {
+    @objc private func storeChanged(_ notification: Notification) {
+        // Another PDF's highlights changed (the store says whose): nothing here to read again.
+        if let path = notification.userInfo?["path"] as? String, let key, path != key.path { return }
         if isActive { reload() } else { stale = true }
     }
 
@@ -160,10 +162,8 @@ final class HighlightListView: NSView, NSTableViewDataSource, NSTableViewDelegat
         stale = false
         let file = key.flatMap { HighlightStore.shared.file(for: $0) }
         let document = document
-        func rotation(_ page: Int) -> Int { document?.page(at: page)?.rotation ?? 0 }
         let chosen = ContentsPanelView.chosenIDs(table.selectedRowIndexes, of: items.map(\.id))
-        items = HighlightLogic.inPageOrder((file?.highlights ?? []).map(HighlightItem.highlight) + (file?.notes ?? []).map(HighlightItem.note),
-                                           rotation: rotation)
+        items = file?.items(inPageOrderOf: document) ?? []
         table.reloadData()
         ContentsPanelView.keepChosen(chosen, ids: items.map(\.id), in: table)
         if let current = currentID, !items.contains(where: { $0.id == current }) {
@@ -198,7 +198,7 @@ final class HighlightListView: NSView, NSTableViewDataSource, NSTableViewDelegat
             if items.isEmpty { table.deselectAll(nil) }
             return
         }
-        let here = HighlightLogic.item(in: items, at: pdfView.readingLines) { document.page(at: $0)?.rotation ?? 0 }?.id
+        let here = HighlightLogic.item(in: items, at: pdfView.readingLines) { document.rotation(ofPage: $0) }?.id
         if here != lastPositionID {
             lastPositionID = here
             currentID = here
@@ -230,7 +230,7 @@ final class HighlightListView: NSView, NSTableViewDataSource, NSTableViewDelegat
         let page = document.page(at: item.page)
         let position = item.jumpPosition(rotation: page?.rotation ?? 0, box: page?.bounds(for: .cropBox) ?? .zero)
         pdfView.recordingJump { pdfView.go(to: position, applyingScale: false) }
-        lastPositionID = HighlightLogic.item(in: items, at: pdfView.readingLines) { document.page(at: $0)?.rotation ?? 0 }?.id
+        lastPositionID = HighlightLogic.item(in: items, at: pdfView.readingLines) { document.rotation(ofPage: $0) }?.id
         currentID = item.id
         highlightCurrent()
     }
@@ -325,17 +325,10 @@ final class HighlightListView: NSView, NSTableViewDataSource, NSTableViewDelegat
         pasteboard.setString(text, forType: .string)
     }
 
-    private func giveKeysToPage() {
-        if let page = pdfView ?? (window?.windowController as? ReaderWindowController)?.selectedTab?.pdfView {
-            window?.makeFirstResponder(page)
-        }
-    }
+    private func giveKeysToPage() { giveKeys(toPage: pdfView) }
 
     /// The list is going away: keys it has go back to the page (else the window would keep them).
-    func releaseKeys() {
-        guard let responder = window?.firstResponder as? NSView, responder.isDescendant(of: self) else { return }
-        giveKeysToPage()
-    }
+    func releaseKeys() { releaseKeys(within: self, toPage: pdfView) }
 
     // MARK: Table
 
@@ -355,9 +348,7 @@ final class HighlightListView: NSView, NSTableViewDataSource, NSTableViewDelegat
             return cell
         }()
         let item = items[row]
-        let colors = Preferences.highlightColors
-        let color = (colors.first { $0.id == item.color } ?? colors[0]).color
-        cell.show(item, color: color, pageLabel: document?.pageLabel(at: item.page) ?? "\(item.page + 1)")
+        cell.show(item, color: shownPalette.color(for: item.color), pageLabel: document?.pageLabel(at: item.page) ?? "\(item.page + 1)")
         return cell
     }
 

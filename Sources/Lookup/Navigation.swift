@@ -89,6 +89,9 @@ extension PDFView {
 
     /// The pages from the view's top edge to its bottom edge. (`visiblePages` is briefly empty after a long jump,
     /// and its change notice comes before it's right again.)
+    /// The clip view the pages scroll in (PDFKit keeps the scroll view inside).
+    var clipView: NSClipView? { documentView?.enclosingScrollView?.contentView }
+
     var pagesInView: ClosedRange<Int>? {
         guard let document, document.pageCount > 0 else { return nil }
         // A quarter in from each side too: with two pages side by side, the middle is the gap between them.
@@ -109,7 +112,7 @@ extension PDFView {
     }
 
     /// The rotation of page `index` (0 if there's no such page).
-    func rotation(ofPage index: Int) -> Int { document?.page(at: index)?.rotation ?? 0 }
+    func rotation(ofPage index: Int) -> Int { document?.rotation(ofPage: index) ?? 0 }
 
     /// Where the reader is now (the top-left of the view), with the zoom if it isn't "fit width".
     var readingPosition: ReadingPosition? {
@@ -273,4 +276,9 @@ enum QuitWarning {
         let restore = restoreShortcut.map { " (\($0))" } ?? ""
         return count + " You can open them again later with File ▸ Restore Last Session\(restore)."
     }
+}
+
+extension PDFDocument {
+    /// The rotation of page `index` (0 if there's no such page).
+    func rotation(ofPage index: Int) -> Int { page(at: index)?.rotation ?? 0 }
 }

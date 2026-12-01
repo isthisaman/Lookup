@@ -117,6 +117,14 @@ parsing, `Commands`, matchers, view construction and layout). PDFs with a table 
 
 ## Architecture
 
+**Files.** `ReaderWindowController` (tabs, split, search modes, menus) and `ReaderTab` (one open PDF) each have a file;
+`ReaderContentView.swift` lays out a window's views and `ReaderView.swift` is the PDFView subclass (its features add
+extensions in PageBox, LinkPreview, HighlightActions, OCRInterface…). Shared pieces: `SavedEntries` (SavedEntries.swift:
+the three stores' JSON file, its set-aside rule and finding a PDF's entry; `LookupFolders` for Application Support and
+Caches), `NSView.usePanelLook()` / `fade(to:duration:)` and `FindLook.legacyScrollerWidth` (Find.swift: the look and
+fades of the panels over the page), `PDFView.clipView`, `PDFDocument.rotation(ofPage:)` and
+`AnnotatedFile.items(inPageOrderOf:)`.
+
 **Window and tabs.** Lookup draws its own tabs. Native NSWindow tabbing is disabled (`allowsAutomaticWindowTabbing = false`,
 `tabbingMode = .disallowed`). `ReaderWindowController` owns `tabs: [ReaderTab]`, `selectedIndex`, and an MRU list
 `recentTabs`. It is the window delegate, so its `@objc` actions are found through the responder chain.
@@ -395,7 +403,8 @@ otherwise the left page's (`ContentsIndex.entry(lines:)`, `PDFDocument.bookmark(
 "Bookmarked: …" / "Already bookmarked: …". No ribbon, not in ⌘K (the owner's choices). Order is page order, then
 top to bottom as the page is *shown* (`ReadingPosition.down(rotation:)`: on a turned page "down" runs along x;
 `PDFDocument.inPageOrder`, `comesBefore(_:rotation:)`).
-- **Saved** in `BookmarkStore.shared`: Application Support/<bundle id>/bookmarks.json (test apps: their own), read on
+- **Saved** in `BookmarkStore.shared` (through `SavedEntries`, as highlights and read text are):
+  Application Support/<bundle id>/bookmarks.json (test apps: their own), read on
   first use (never at launch; `hasRead` for checks), written after each change, posts `BookmarkStore.didChange`. Never
   in the PDF. An unreadable file is moved aside (bookmarks-unreadable-<time>.json), never written over. The store
   takes a `BookmarkKey` (path, permanent ID, page count, file number), not a PDFDocument, so Undo's records don't keep
@@ -403,7 +412,8 @@ top to bottom as the page is *shown* (`ReadingPosition.down(rotation:)`: on a tu
   longer exists (renamed or moved), one with the same page count and first the same file number ("volume UUID:inode",
   `BookmarkKey.fileID`, unless the IDs differ: copies moved together each keep their own), else the same permanent ID
   (`PDFDocument.permanentID`, the trailer's first /ID: a PDF moved to another disk is a new file there); its path and
-  number are then updated. Copies share the ID but keep their own (path wins). A window closing (`windowWillClose`,
+  number are then updated (highlights update a saved number only when none was saved: Undo's records may know a
+  replaced file by its old number; `SavedEntries.FileNumberUpdate`). Copies share the ID but keep their own (path wins). A window closing (`windowWillClose`,
   `takeAllTabs`) or the app quitting first ends any typing (`makeFirstResponder(nil)`), so a rename in progress is
   saved.
 - **Go menu:** Add Bookmark, Bookmarks (`BookmarksMenu`: the key window's bookmarks only — none behind About,

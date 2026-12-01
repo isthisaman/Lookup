@@ -247,7 +247,7 @@ extension ReaderView {
         switch target {
         case .highlight(let id):
             guard let highlight = file.highlights.first(where: { $0.id == id }), let last = highlight.lastLine else { return nil }
-            if highlight.pencil != nil, let place = highlight.pencilPlace(rotation: { document.page(at: $0)?.rotation ?? 0 }) {
+            if highlight.pencil != nil, let place = highlight.pencilPlace(rotation: { document.rotation(ofPage: $0) }) {
                 return (highlight.note ?? "", place.page, place.rect)   // dragged somewhere: the box goes by it
             }
             func inView(_ line: PageRect) -> Bool {
@@ -255,7 +255,7 @@ extension ReaderView {
                 return bounds.intersects(convert(line.rect, from: page))
             }
             let line = inView(last) ? last : highlight.rects.last(where: inView) ?? last
-            let rotation = document.page(at: line.page)?.rotation ?? 0
+            let rotation = document.rotation(ofPage: line.page)
             let rect = line == last ? line.rect.union(PageMarks.pencilRect(after: line.rect, rotation: rotation)) : line.rect
             return (highlight.note ?? "", line.page, rect)
         case .note(let id):
@@ -501,7 +501,7 @@ extension ReaderView {
         noteHoverTimer = nil
         guard let target = hoveredNote, let window, let content = noteContent(for: target),
               let page = document?.page(at: content.page) else { return }
-        let windowPoint = pointerLocation?() ?? window.mouseLocationOutsideOfEventStream
+        let windowPoint = pointerInWindow(window)
         guard noteSpot(atView: convert(windowPoint, from: nil)) == target else { endNoteHover(); return }
         let text = HighlightLogic.cleanNote(content.text) ?? "Empty note"
         let bubble = noteBubble ?? NoteBubbleView()
@@ -727,7 +727,7 @@ extension ReaderWindowController {
     func addNoteHere() {
         guard let view = selectedTab?.pdfView, let window else { return }
         if view.highlightSelection(openingNote: true) { return }
-        let windowPoint = view.pointerLocation?() ?? window.mouseLocationOutsideOfEventStream
+        let windowPoint = view.pointerInWindow(window)
         let point = view.convert(windowPoint, from: nil)
         // Only where the page shows (not under the colour palette, the page box or a peeking sidebar).
         if view.bounds.contains(point), view.isPointerOnPage(windowPoint), view.page(for: point, nearest: false) != nil {
@@ -755,9 +755,8 @@ extension ReaderWindowController {
     func highlightsText(for tab: ReaderTab) -> String? {
         guard let file = HighlightStore.shared.file(for: tab.bookmarkKey), !file.isEmpty else { return nil }
         let document = tab.document
-        func rotation(_ page: Int) -> Int { document.page(at: page)?.rotation ?? 0 }
-        let items = HighlightLogic.inPageOrder(file.highlights.map(HighlightItem.highlight) + file.notes.map(HighlightItem.note),
-                                               rotation: rotation)
+        let items = file.items(inPageOrderOf: document)
+        func rotation(_ page: Int) -> Int { document.rotation(ofPage: page) }
         let entries = items.map { item -> HighlightExport.Entry in
             let position = item.position(rotation: rotation(item.page))
             let chapter = tab.contents.root == nil ? nil

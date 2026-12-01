@@ -184,6 +184,39 @@ enum FindLook {
     static let currentColor = NSColor(srgbRed: 1, green: 0.55, blue: 0, alpha: 0.75)
 }
 
+extension FindLook {
+    /// How much a legacy (always shown) scroll bar takes at the page's right edge; 0 with overlay scroll bars.
+    @MainActor static var legacyScrollerWidth: CGFloat {
+        NSScroller.preferredScrollerStyle == .legacy ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
+    }
+}
+
+extension NSView {
+    /// Fades to `alpha` over `duration`: at once with Reduce Motion, or when not `animated`.
+    @MainActor func fade(to alpha: CGFloat, duration: TimeInterval, animated: Bool = true) {
+        let animate = animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = animate ? duration : 0
+            animator().alphaValue = alpha
+        }
+    }
+
+    /// The find bar's look, shared by the panels over the page (find bar, page box, title banner, link preview, note
+    /// box and bubble, colour palette, reading progress): its background, rounded corners, border and shadow.
+    @MainActor func usePanelLook() {
+        wantsLayer = true
+        layer?.backgroundColor = Theme.searchPanel.cgColor
+        layer?.cornerRadius = FindLook.cornerRadius
+        layer?.borderWidth = 1
+        layer?.borderColor = Theme.panelBorder.cgColor
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.5)
+        shadow.shadowBlurRadius = 8
+        shadow.shadowOffset = NSSize(width: 0, height: -2)
+        self.shadow = shadow
+    }
+}
+
 // MARK: - Bar
 
 /// The find bar: magnifier, field, "3 of 27", previous / next, close.
@@ -207,18 +240,7 @@ final class FindBarView: NSView {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        wantsLayer = true
-        layer?.backgroundColor = Theme.searchPanel.cgColor
-        layer?.cornerRadius = FindLook.cornerRadius
-        layer?.borderWidth = 1
-        layer?.borderColor = Theme.panelBorder.cgColor
-        shadow = {
-            let shadow = NSShadow()
-            shadow.shadowColor = NSColor.black.withAlphaComponent(0.5)
-            shadow.shadowBlurRadius = 8
-            shadow.shadowOffset = NSSize(width: 0, height: -2)
-            return shadow
-        }()
+        usePanelLook()
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel("Find in PDF")
@@ -397,7 +419,7 @@ final class FindController: NSObject, NSTextFieldDelegate {
             bar.pageView = view
             host.findBar = bar
             // Scrolling, zooming and resizing all move the clip view's bounds.
-            if let clip = view.documentView?.enclosingScrollView?.contentView {
+            if let clip = view.clipView {
                 NotificationCenter.default.addObserver(self, selector: #selector(pageMoved(_:)),
                                                        name: NSView.boundsDidChangeNotification, object: clip)
             }
@@ -418,7 +440,7 @@ final class FindController: NSObject, NSTextFieldDelegate {
         let fieldHadFocus = bar.field.currentEditor() != nil
         tab.pageText.onPagesAdded = nil
         if let pdfView {
-            if let clip = pdfView.documentView?.enclosingScrollView?.contentView {
+            if let clip = pdfView.clipView {
                 NotificationCenter.default.removeObserver(self, name: NSView.boundsDidChangeNotification, object: clip)
             }
             pdfView.highlightedSelections = nil

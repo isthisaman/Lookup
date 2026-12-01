@@ -24,6 +24,8 @@ enum LinkPreviewLook {
     }
     /// With less room than this above and below the link, no preview shows.
     static let minHeight: CGFloat = 60
+    /// Nor with less room than this across (unless what it shows is narrower still).
+    static let minWidth: CGFloat = 60
     /// The target page is drawn at the reader's zoom, kept within this range.
     static let zoomRange: ClosedRange<CGFloat> = 1...2
     /// Space between the link and the panel, and the least space from the page view's edges.
@@ -89,7 +91,7 @@ enum LinkPreviewLayout {
         } else {
             (above, height) = roomAbove >= roomBelow ? (true, roomAbove) : (false, roomBelow)
         }
-        guard height >= minHeight, width >= min(look.minHeight, content.width + 2 * look.inset) else { return nil }
+        guard height >= minHeight, width >= min(look.minWidth, content.width + 2 * look.inset) else { return nil }
         let y = above ? link.maxY + look.gap : link.minY - look.gap - height
         let x = min(max(bounds.minX + look.margin, pointerX - width / 2), bounds.maxX - look.margin - width)
         return NSRect(x: x.rounded(), y: y.rounded(), width: width.rounded(), height: height.rounded())
@@ -198,18 +200,7 @@ final class LinkPreviewView: NSView {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        wantsLayer = true
-        layer?.backgroundColor = Theme.searchPanel.cgColor
-        layer?.cornerRadius = FindLook.cornerRadius
-        layer?.borderWidth = 1
-        layer?.borderColor = Theme.panelBorder.cgColor
-        shadow = {
-            let shadow = NSShadow()   // the find bar's
-            shadow.shadowColor = NSColor.black.withAlphaComponent(0.5)
-            shadow.shadowBlurRadius = 8
-            shadow.shadowOffset = NSSize(width: 0, height: -2)
-            return shadow
-        }()
+        usePanelLook()
         pageLayer.backgroundColor = NSColor.white.cgColor
         pageLayer.contentsGravity = .resize
         pageLayer.cornerRadius = max(0, FindLook.cornerRadius - LinkPreviewLook.inset)
@@ -241,11 +232,7 @@ final class LinkPreviewView: NSView {
         update(image, content: content)
         isShown = true
         isHidden = false
-        let animate = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = animate ? LinkPreviewLook.fadeIn : 0
-            animator().alphaValue = 1
-        }
+        fade(to: 1, duration: LinkPreviewLook.fadeIn)
     }
 
     /// New contents in the same panel (after a scroll).
@@ -337,18 +324,7 @@ final class LinkAddressView: NSView {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        wantsLayer = true
-        layer?.backgroundColor = Theme.searchPanel.cgColor
-        layer?.cornerRadius = FindLook.cornerRadius
-        layer?.borderWidth = 1
-        layer?.borderColor = Theme.panelBorder.cgColor
-        shadow = {
-            let shadow = NSShadow()   // the find bar's
-            shadow.shadowColor = NSColor.black.withAlphaComponent(0.5)
-            shadow.shadowBlurRadius = 8
-            shadow.shadowOffset = NSSize(width: 0, height: -2)
-            return shadow
-        }()
+        usePanelLook()
         label.font = .systemFont(ofSize: LinkPreviewLook.addressFontSize)
         label.textColor = Theme.selectedText
         label.lineBreakMode = .byTruncatingMiddle
@@ -384,11 +360,7 @@ final class LinkAddressView: NSView {
         layoutSubtreeIfNeeded()
         isShown = true
         isHidden = false
-        let animate = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = animate ? LinkPreviewLook.fadeIn : 0
-            animator().alphaValue = 1
-        }
+        fade(to: 1, duration: LinkPreviewLook.fadeIn)
     }
 
     func hide() {
@@ -505,7 +477,7 @@ extension ReaderView {
     private func checkLinkHover() {
         guard let hovered = hoveredLink, Preferences.showsLinkPreviews, let window,
               !linkPreviewNeedsKeyWindow || (window.isKeyWindow && NSApp.isActive) else { endLinkPreview(); return }
-        let windowPoint = pointerLocation?() ?? window.mouseLocationOutsideOfEventStream
+        let windowPoint = pointerInWindow(window)
         let point = convert(windowPoint, from: nil)
         let onPage = isPointerOnPage(windowPoint)
         if onPage, isNearLinkPreview(point) {

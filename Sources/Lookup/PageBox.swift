@@ -65,18 +65,7 @@ final class PageBoxView: NSView, NSTextFieldDelegate {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        wantsLayer = true
-        layer?.backgroundColor = Theme.searchPanel.cgColor
-        layer?.cornerRadius = FindLook.cornerRadius
-        layer?.borderWidth = 1
-        layer?.borderColor = Theme.panelBorder.cgColor
-        shadow = {
-            let shadow = NSShadow()   // the find bar's
-            shadow.shadowColor = NSColor.black.withAlphaComponent(0.5)
-            shadow.shadowBlurRadius = 8
-            shadow.shadowOffset = NSSize(width: 0, height: -2)
-            return shadow
-        }()
+        usePanelLook()
         alphaValue = 0
         setAccessibilityElement(true)
         setAccessibilityRole(.group)

@@ -159,58 +159,22 @@ final class BookmarkStore {
     /// Posted after any change (object: nil).
     static let didChange = Notification.Name("LookupBookmarksDidChange")
 
-    private var loaded: [BookmarkedFile]?
-
-    let fileURL: URL = {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
-        return base.appendingPathComponent(Bundle.main.bundleIdentifier ?? "local.lookup.reader")
-            .appendingPathComponent("bookmarks.json")
-    }()
-
+    private let saved = SavedEntries<BookmarkedFile>(url: LookupFolders.support("bookmarks.json"), asideName: "bookmarks",
+                                                     fileNumbers: .whenDifferent)
+    var fileURL: URL { saved.url }
     private var files: [BookmarkedFile] {
-        get {
-            if let loaded { return loaded }
-            var read: [BookmarkedFile] = []
-            if let data = try? Data(contentsOf: fileURL) {
-                if let decoded = try? JSONDecoder().decode([BookmarkedFile].self, from: data) {
-                    read = decoded
-                } else {
-                    // Unreadable (damaged, or from a newer Lookup): kept aside, never written over.
-                    let aside = fileURL.deletingLastPathComponent()
-                        .appendingPathComponent("bookmarks-unreadable-\(Int(Date().timeIntervalSince1970)).json")
-                    try? FileManager.default.moveItem(at: fileURL, to: aside)
-                }
-            }
-            loaded = read
-            return read
-        }
-        set {
-            loaded = newValue
-            try? FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            if let data = try? JSONEncoder().encode(newValue) { try? data.write(to: fileURL, options: .atomic) }
-        }
+        get { saved.all }
+        set { saved.all = newValue }
     }
 
     /// Forgets what was read, so the next use reads the file again (checks).
-    func reload() { loaded = nil }
+    func reload() { saved.reload() }
 
     /// Whether the file has been read since launch (or `reload`): checks that it isn't read when not needed.
-    var hasRead: Bool { loaded != nil }
+    var hasRead: Bool { saved.hasRead }
 
     /// The saved entry for this PDF; a renamed or moved one's saved path (and file number) is brought up to date.
-    private func entry(for key: BookmarkKey) -> Int? {
-        var all = files
-        guard let index = BookmarkMatching.index(in: all, path: key.path, pdfID: key.pdfID, pageCount: key.pageCount,
-                                                 fileID: key.fileID, exists: { FileManager.default.fileExists(atPath: $0) })
-        else { return nil }
-        if all[index].path != key.path || (key.fileID != nil && all[index].fileID != key.fileID) {
-            all[index].path = key.path
-            all[index].fileID = key.fileID ?? all[index].fileID
-            files = all
-        }
-        return index
-    }
+    private func entry(for key: BookmarkKey) -> Int? { saved.index(for: key) }
 
     /// The PDF `key` names was kept as `path` (Save a Copy of a PDF in a temporary folder): its bookmarks go along,
     /// joining any already saved for a copy there (one at the same spot isn't added twice).
@@ -229,9 +193,9 @@ final class BookmarkStore {
     /// Adds `bookmark` to this PDF's, unless one is already at that spot. Returns whether it was added.
     @discardableResult
     func add(_ bookmark: Bookmark, for key: BookmarkKey) -> Bool {
+        let index = entry(for: key)   // (brings the entry's path and file number up to date first)
         var all = files
-        if let index = entry(for: key) {
-            all = files   // (the entry may have just been brought up to date)
+        if let index {
             guard !all[index].bookmarks.contains(where: { $0.isAt(bookmark.position) }) else { return false }
             all[index].bookmarks.append(bookmark)
         } else {
@@ -358,21 +322,20 @@ final class BookmarkClearUndo: NSObject {
 extension PDFDocument {
     /// `list` in page order: by page, then top to bottom as each page is shown (turned pages included).
     func inPageOrder(_ list: [Bookmark]) -> [Bookmark] {
-        list.sorted { Bookmark.pageOrder($0, $1, rotation: page(at: $0.position.page)?.rotation ?? 0) }
+        list.sorted { Bookmark.pageOrder($0, $1, rotation: rotation(ofPage: $0.position.page)) }
     }
 
     /// The bookmark being read (`list` in page order) on a row of pages (`PDFView.readingLines`), as with the contents
     /// entries: on a later page, the last one on that page at or above the line, if any; else the last one at or
     /// above the line on the first page.
     func bookmark(in list: [Bookmark], at lines: [ReadingPosition]) -> Bookmark? {
-        func rotation(_ index: Int) -> Int { page(at: index)?.rotation ?? 0 }
         guard let first = lines.first else { return nil }
         for line in lines.dropFirst().reversed() {
-            if let found = list.last(where: { $0.position.page == line.page && !line.comesBefore($0.position, rotation: rotation(line.page)) }) {
+            if let found = list.last(where: { $0.position.page == line.page && !line.comesBefore($0.position, rotation: rotation(ofPage: line.page)) }) {
                 return found
             }
         }
-        return list.last { !first.comesBefore($0.position, rotation: rotation($0.position.page)) }
+        return list.last { !first.comesBefore($0.position, rotation: rotation(ofPage: $0.position.page)) }
     }
 }
 

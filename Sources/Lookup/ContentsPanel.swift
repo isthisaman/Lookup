@@ -134,6 +134,22 @@ extension PDFDestination {
     }
 }
 
+extension NSView {
+    /// Gives the keys to the page the panel follows (`tracked`), else to the window's current page (the Bookmarks and
+    /// Highlights lists, after a rename, Esc, or the list going away).
+    @MainActor func giveKeys(toPage tracked: PDFView?) {
+        if let page = tracked ?? (window?.windowController as? ReaderWindowController)?.selectedTab?.pdfView {
+            window?.makeFirstResponder(page)
+        }
+    }
+
+    /// The same, only if the keys are somewhere inside `ancestor` (a list going away: else the window would keep them).
+    @MainActor func releaseKeys(within ancestor: NSView, toPage tracked: PDFView?) {
+        guard let responder = window?.firstResponder as? NSView, responder.isDescendant(of: ancestor) else { return }
+        giveKeys(toPage: tracked)
+    }
+}
+
 /// The table of contents panel, between the tab sidebar and the page. Click an entry to go there; the entry
 /// for the part of the PDF on screen stays highlighted as you scroll. A switch at the top (Contents | Bookmarks |
 /// Highlights) shows the PDF's bookmarks, or its highlights and notes, instead (the side last used is remembered), in
@@ -356,8 +372,10 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
 
     @objc private func sideChanged(_ sender: Any?) {
         let side = sideSwitch.selectedSegment
-        if (side == 2) != Preferences.contentsShowsHighlights { Preferences.contentsShowsHighlights = side == 2 }
+        // The Bookmarks choice first: Highlights wins over it, so the panel changes once. (Leaving Highlights first
+        // showed Bookmarks for a moment on the way to Contents, reading the bookmarks file for nothing.)
         if side != 2, (side == 1) != Preferences.contentsShowsBookmarks { Preferences.contentsShowsBookmarks = side == 1 }
+        if (side == 2) != Preferences.contentsShowsHighlights { Preferences.contentsShowsHighlights = side == 2 }
     }
 
     @objc private func settingsChanged() {
@@ -610,19 +628,12 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
 
     /// Esc in the list: keys go back to the page. The window's current page when the panel no longer follows one
     /// (closing: a click during its slide away still put the keys in the list).
-    private func giveKeysToPage() {
-        if let page = pdfView ?? (window?.windowController as? ReaderWindowController)?.selectedTab?.pdfView {
-            window?.makeFirstResponder(page)
-        }
-    }
+    private func giveKeysToPage() { giveKeys(toPage: pdfView) }
 
     /// The bookmark list is going away (hidden, or the panel closing): if it has the keys, or a rename's field does,
     /// they go back to the page (a rename keeps what's typed). Otherwise the window itself would get them, and the
     /// page would ignore keys until clicked.
-    private func releaseKeys() {
-        guard let responder = window?.firstResponder as? NSView, responder.isDescendant(of: bookmarkScroll) else { return }
-        giveKeysToPage()
-    }
+    private func releaseKeys() { releaseKeys(within: bookmarkScroll, toPage: pdfView) }
 
     // MARK: NSTableViewDataSource / Delegate (bookmarks)
 
@@ -662,13 +673,7 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
         if let renaming { finishRenaming(renaming, save: true, refocus: false) }   // into the tab it belongs to
         saveState()
         self.state = state
-        currentItem = nil
-        lastPositionItem = nil
-        currentBookmark = nil
-        lastPositionBookmark = nil
-        bookmarks = []
-        bookmarkTable.reloadData()
-        bookmarksStale = true
+        clearShownItems()
         NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(loadState), object: nil)
         if window?.isVisible == true {
             loadState()
@@ -699,16 +704,22 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
         if let renaming { finishRenaming(renaming, save: true, refocus: false) }
         NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(loadState), object: nil)
         state = nil
+        clearShownItems()
+        outlineView.reloadData()
+        highlightList.show(document: nil, url: nil, in: nil)
+        updateVisibility()
+    }
+
+    /// What the panel knew about the PDF it showed is gone (another PDF comes, or none): the entry and bookmark being
+    /// read, and the bookmark list (read again when next needed).
+    private func clearShownItems() {
         currentItem = nil
         lastPositionItem = nil
-        outlineView.reloadData()
         currentBookmark = nil
         lastPositionBookmark = nil
         bookmarks = []
         bookmarkTable.reloadData()
         bookmarksStale = true
-        highlightList.show(document: nil, url: nil, in: nil)
-        updateVisibility()
     }
 
     /// Stops following the page while the panel is closed. What it shows stays as it is.
@@ -725,7 +736,7 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
         let center = NotificationCenter.default
         if let old = pdfView {
             center.removeObserver(self, name: .PDFViewPageChanged, object: old)
-            if let clip = old.documentView?.enclosingScrollView?.contentView {
+            if let clip = old.clipView {
                 center.removeObserver(self, name: NSView.boundsDidChangeNotification, object: clip)
             }
         }
@@ -733,7 +744,7 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
         isTracking = newView != nil
         guard let newView else { return }
         center.addObserver(self, selector: #selector(readingPositionChanged(_:)), name: .PDFViewPageChanged, object: newView)
-        if let clip = newView.documentView?.enclosingScrollView?.contentView {
+        if let clip = newView.clipView {
             center.addObserver(self, selector: #selector(readingPositionChanged(_:)),
                                name: NSView.boundsDidChangeNotification, object: clip)
         }

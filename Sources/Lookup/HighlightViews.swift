@@ -14,20 +14,6 @@ enum NoteLook {
     static let gap: CGFloat = 6
     static var font: NSFont { .systemFont(ofSize: 13) }
 
-    @MainActor static func style(_ view: NSView) {
-        view.wantsLayer = true
-        view.layer?.backgroundColor = Theme.searchPanel.cgColor
-        view.layer?.cornerRadius = FindLook.cornerRadius
-        view.layer?.borderWidth = 1
-        view.layer?.borderColor = Theme.panelBorder.cgColor
-        view.shadow = {
-            let shadow = NSShadow()
-            shadow.shadowColor = NSColor.black.withAlphaComponent(0.5)
-            shadow.shadowBlurRadius = 8
-            shadow.shadowOffset = NSSize(width: 0, height: -2)
-            return shadow
-        }()
-    }
 }
 
 /// What a note box or a shown note belongs to.
@@ -73,7 +59,7 @@ final class NoteEditorView: NSView, NSTextViewDelegate {
         self.target = target
         self.anchor = anchor
         super.init(frame: NSRect(x: 0, y: 0, width: NoteLook.editorWidth, height: NoteLook.editorMinHeight))
-        NoteLook.style(self)
+        usePanelLook()
         textView.string = text
         textView.font = NoteLook.font
         textView.textColor = Theme.selectedText
@@ -207,7 +193,7 @@ final class NoteBubbleView: NSView {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        NoteLook.style(self)
+        usePanelLook()
         label.font = NoteLook.font
         label.textColor = Theme.selectedText
         addSubview(label)
@@ -357,7 +343,7 @@ final class MarkerPaletteView: NSView {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        NoteLook.style(self)
+        usePanelLook()
         layer?.cornerRadius = 12
         line.wantsLayer = true
         line.layer?.backgroundColor = Theme.panelBorder.cgColor

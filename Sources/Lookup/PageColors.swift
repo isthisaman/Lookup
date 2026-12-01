@@ -142,13 +142,9 @@ final class ThemedPage: PDFPage {
             let figures = figureRects(for: box)
             if !figures.isEmpty {
                 // Figures as they are, on white: drawn again inside them.
-                context.saveGState()
-                context.clip(to: figures)
-                context.setFillColor(.white)
-                context.fill(figures)
-                drawContent(box, in: context)
-                if marksInside, let marks { drawHighlights(marks, palette: palette, box: box, in: context) }
-                context.restoreGState()
+                drawPlain(in: figures, box: box, context: context) {
+                    if marksInside, let marks { drawHighlights(marks, palette: palette, box: box, in: context) }
+                }
             }
         }
         guard let marks else { return }
@@ -157,16 +153,23 @@ final class ThemedPage: PDFPage {
             // inside them, then the colour over it.
             let rects = shownRects(marks.highlights.flatMap(\.rects), box: box)
             if !rects.isEmpty {
-                context.saveGState()
-                context.clip(to: rects)
-                context.setFillColor(.white)
-                context.fill(rects)
-                drawContent(box, in: context)
-                context.restoreGState()
+                drawPlain(in: rects, box: box, context: context)
                 drawHighlights(marks, palette: palette, box: box, in: context)
             }
         }
         drawNoteIcons(marks, palette: palette, box: box, in: context)
+    }
+
+    /// The page as it is, on white, inside `rects` only (over the recoloured page: figures left alone, highlights in
+    /// their own colours), with `extra` drawn there too.
+    private func drawPlain(in rects: [CGRect], box: PDFDisplayBox, context: CGContext, extra: () -> Void = {}) {
+        context.saveGState()
+        context.clip(to: rects)
+        context.setFillColor(.white)
+        context.fill(rects)
+        drawContent(box, in: context)
+        extra()
+        context.restoreGState()
     }
 
     /// The page itself. A scanned book's text copy draws the original's scan first, underneath its invisible text

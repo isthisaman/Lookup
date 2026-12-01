@@ -58,11 +58,7 @@ final class TeXFallback {
 
     // MARK: Typesetting
 
-    let cacheDirectory: URL = {
-        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Caches")
-        return base.appendingPathComponent(Bundle.main.bundleIdentifier ?? "local.lookup.reader").appendingPathComponent("latex")
-    }()
+    let cacheDirectory = LookupFolders.caches("latex")
 
     private let queue = DispatchQueue(label: "local.lookup.tex", qos: .userInitiated)
     /// Formulas being typeset now (by key), so each is asked for once.

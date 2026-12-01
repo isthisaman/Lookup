@@ -217,6 +217,13 @@ struct AnnotatedFile: Codable, Equatable, Sendable, SavedPDFEntry {
 
     var isEmpty: Bool { highlights.isEmpty && notes.isEmpty }
 
+    /// Its highlights and notes in page order, each page as `document` shows it (turned pages too).
+    func items(inPageOrderOf document: PDFDocument?) -> [HighlightItem] {
+        HighlightLogic.inPageOrder(highlights.map(HighlightItem.highlight) + notes.map(HighlightItem.note)) {
+            document?.rotation(ofPage: $0) ?? 0
+        }
+    }
+
     /// `other`'s highlights and notes added to `file`'s (the same PDF kept twice), except ones it already has.
     nonisolated static func join(_ file: inout AnnotatedFile, _ other: AnnotatedFile) {
         let highlights = Set(file.highlights.map(\.id)), notes = Set(file.notes.map(\.id))
@@ -432,60 +439,23 @@ final class HighlightStore {
     /// Posted after any change; userInfo["path"]: the PDF's path.
     static let didChange = Notification.Name("LookupHighlightsDidChange")
 
-    private var loaded: [AnnotatedFile]?
-
-    let fileURL: URL = {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
-        return base.appendingPathComponent(Bundle.main.bundleIdentifier ?? "local.lookup.reader")
-            .appendingPathComponent("highlights.json")
-    }()
-
+    private let saved = SavedEntries<AnnotatedFile>(url: LookupFolders.support("highlights.json"), asideName: "highlights",
+                                                    fileNumbers: .whenMissing)
+    var fileURL: URL { saved.url }
     private var files: [AnnotatedFile] {
-        get {
-            if let loaded { return loaded }
-            var read: [AnnotatedFile] = []
-            if let data = try? Data(contentsOf: fileURL) {
-                if let decoded = try? JSONDecoder().decode([AnnotatedFile].self, from: data) {
-                    read = decoded
-                } else {
-                    // Unreadable (damaged, or from a newer Lookup): kept aside, never written over.
-                    let aside = fileURL.deletingLastPathComponent()
-                        .appendingPathComponent("highlights-unreadable-\(Int(Date().timeIntervalSince1970)).json")
-                    try? FileManager.default.moveItem(at: fileURL, to: aside)
-                }
-            }
-            loaded = read
-            return read
-        }
-        set {
-            loaded = newValue
-            try? FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            if let data = try? JSONEncoder().encode(newValue) { try? data.write(to: fileURL, options: .atomic) }
-        }
+        get { saved.all }
+        set { saved.all = newValue }
     }
 
     /// Forgets what was read, so the next use reads the file again (checks).
-    func reload() { loaded = nil }
+    func reload() { saved.reload() }
 
     /// Whether the file has been read since launch (or `reload`).
-    var hasRead: Bool { loaded != nil }
+    var hasRead: Bool { saved.hasRead }
 
-    /// The saved entry for this PDF; a renamed or moved one's saved path (and file number) is brought up to date.
-    private func entry(for key: BookmarkKey) -> Int? {
-        var all = files
-        guard let index = BookmarkMatching.index(in: all, path: key.path, pdfID: key.pdfID, pageCount: key.pageCount,
-                                                 fileID: key.fileID, exists: { FileManager.default.fileExists(atPath: $0) })
-        else { return nil }
-        // Brought up to date only when the PDF was renamed or moved, or its file number was never saved: callers may
-        // know the file by different numbers after it was replaced on disk, and the file mustn't be rewritten for that.
-        if all[index].path != key.path || (key.fileID != nil && all[index].fileID == nil) {
-            all[index].path = key.path
-            all[index].fileID = key.fileID ?? all[index].fileID
-            files = all
-        }
-        return index
-    }
+    /// The saved entry for this PDF; a renamed or moved one's saved path is brought up to date (its file number only
+    /// when none was saved: see `SavedEntries.FileNumberUpdate.whenMissing`).
+    private func entry(for key: BookmarkKey) -> Int? { saved.index(for: key) }
 
     /// This PDF's highlights and notes (nil: none saved).
     func file(for key: BookmarkKey) -> AnnotatedFile? {
@@ -496,12 +466,12 @@ final class HighlightStore {
     @discardableResult
     func apply(_ change: HighlightChange, for key: BookmarkKey) -> HighlightChange {
         guard !change.isEmpty else { return HighlightChange() }
+        let index = entry(for: key)   // (brings the entry's path and file number up to date first)
         var all = files
-        let index = entry(for: key)
-        if index != nil { all = files }   // (the entry may have just been brought up to date)
-        var file = index.map { all[$0] } ?? AnnotatedFile(path: key.path, pdfID: key.pdfID, pageCount: key.pageCount, fileID: key.fileID)
+        let before = index.map { all[$0] } ?? AnnotatedFile(path: key.path, pdfID: key.pdfID, pageCount: key.pageCount, fileID: key.fileID)
+        var file = before
         let undo = HighlightChange.apply(change, to: &file)
-        guard file != (index.map { all[$0] }) else { return HighlightChange() }
+        guard file != before else { return HighlightChange() }   // nothing to do: nothing written, nothing posted
         if let index {
             if file.isEmpty { all.remove(at: index) } else { all[index] = file }
         } else if !file.isEmpty {
@@ -650,7 +620,7 @@ enum HighlightMarks {
     static func show(_ file: AnnotatedFile?, on document: PDFDocument) {
         var byPage: [Int: (highlights: [PageMarks.Mark], notes: [PageMarks.Icon])] = [:]
         for highlight in file?.highlights ?? [] {
-            let place = highlight.hasNote ? highlight.pencilPlace { document.page(at: $0)?.rotation ?? 0 } : nil
+            let place = highlight.hasNote ? highlight.pencilPlace { document.rotation(ofPage: $0) } : nil
             let pages = Set(highlight.rects.map(\.page)).union(place.map { [$0.page] } ?? [])
             for page in pages.sorted() {
                 let pencil = place?.page == page ? place?.rect : nil

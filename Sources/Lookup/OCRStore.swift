@@ -112,58 +112,27 @@ final class OCRStore {
 
     /// `folder`: checks give their own, so they never touch a real store.
     init(folder: URL? = nil) {
-        self.folder = folder ?? {
-            let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-                ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
-            return base.appendingPathComponent(Bundle.main.bundleIdentifier ?? "local.lookup.reader")
-                .appendingPathComponent("ocr.noindex")
-        }()
+        self.folder = folder ?? LookupFolders.support("ocr.noindex")
+        saved = SavedEntries(url: self.folder.appendingPathComponent("index.json"), asideName: "index",
+                             fileNumbers: .whenDifferent)
     }
-    var indexURL: URL { folder.appendingPathComponent("index.json") }
+    var indexURL: URL { saved.url }
 
-    private var loaded: [OCREntry]?
-
+    private let saved: SavedEntries<OCREntry>
     private var entries: [OCREntry] {
-        get {
-            if let loaded { return loaded }
-            var read: [OCREntry] = []
-            if let data = try? Data(contentsOf: indexURL) {
-                if let decoded = try? JSONDecoder().decode([OCREntry].self, from: data) {
-                    read = decoded
-                } else {
-                    // Unreadable (damaged, or from a newer Lookup): kept aside, never written over.
-                    let aside = folder.appendingPathComponent("index-unreadable-\(Int(Date().timeIntervalSince1970)).json")
-                    try? FileManager.default.moveItem(at: indexURL, to: aside)
-                }
-            }
-            loaded = read
-            return read
-        }
-        set {
-            loaded = newValue
-            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            if let data = try? JSONEncoder().encode(newValue) { try? data.write(to: indexURL, options: .atomic) }
-        }
+        get { saved.all }
+        set { saved.all = newValue }
     }
 
     /// Forgets what was read, so the next use reads the index again (checks).
-    func reload() { loaded = nil }
-    var hasRead: Bool { loaded != nil }
+    func reload() { saved.reload() }
+    var hasRead: Bool { saved.hasRead }
 
     func files(for entry: OCREntry) -> OCRFiles { OCRFiles(folder: folder, id: entry.id) }
 
     /// The entry for this book; a renamed or moved one's path (and file number) is brought up to date.
     func entry(for key: BookmarkKey) -> OCREntry? {
-        var all = entries
-        guard let index = BookmarkMatching.index(in: all, path: key.path, pdfID: key.pdfID, pageCount: key.pageCount,
-                                                 fileID: key.fileID, exists: { FileManager.default.fileExists(atPath: $0) })
-        else { return nil }
-        if all[index].path != key.path || (key.fileID != nil && all[index].fileID != key.fileID) {
-            all[index].path = key.path
-            all[index].fileID = key.fileID ?? all[index].fileID
-            entries = all
-        }
-        return all[index]
+        saved.index(for: key).map { entries[$0] }
     }
 
     /// The entry for a book about to be read: its own if reading had started (to carry on), else a new one.
@@ -234,44 +203,43 @@ final class OCRStore {
     /// the entry and calls back on the main thread with whether the copy can be used.
     func verify(_ entry: OCREntry, url: URL, document: PDFDocument, then done: @escaping @Sendable @MainActor (Bool) -> Void) {
         let pages = OCRStaleness.pagesFingerprint(OCRStaleness.geometry(of: document))
-        DispatchQueue.global(qos: .utility).async { [weak self] in
-            let sha = OCRStaleness.sha256(of: url)
-            let stamp = OCRStaleness.stamp(of: url)
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated {
-                    guard let self, let sha, let stamp else { done(false); return }
-                    var updated = entry
-                    switch OCRStaleness.compare(entry, sha256: sha, pages: pages) {
-                    case .same: break
-                    case .samePages: updated.fileChanged = true
-                    case .different: done(false); return
-                    }
-                    updated.size = stamp.size
-                    updated.modified = stamp.modified
-                    if updated != entry { self.update(updated) }
-                    done(true)
-                }
+        fingerprint(of: url) { store, sha, stamp in
+            guard let store, let sha, let stamp else { done(false); return }
+            var updated = entry
+            switch OCRStaleness.compare(entry, sha256: sha, pages: pages) {
+            case .same: break
+            case .samePages: updated.fileChanged = true
+            case .different: done(false); return
             }
+            updated.size = stamp.size
+            updated.modified = stamp.modified
+            if updated != entry { store.update(updated) }
+            done(true)
         }
     }
 
     /// A book's reading finished: the entry is complete, with the file's SHA-256 (taken off the main thread).
+    /// The file's SHA-256, size and date, worked out off the main thread (a big book takes a moment), then handed to
+    /// `use` back on it (with the store, nil if it's gone).
+    private func fingerprint(of url: URL,
+                             then use: @escaping @Sendable @MainActor (OCRStore?, String?, (size: Int64, modified: Double)?) -> Void) {
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let sha = OCRStaleness.sha256(of: url)
+            let stamp = OCRStaleness.stamp(of: url)
+            DispatchQueue.main.async { MainActor.assumeIsolated { use(self, sha, stamp) } }
+        }
+    }
+
     func markComplete(_ entry: OCREntry, url: URL) {
         var done = entries.first { $0.id == entry.id } ?? entry   // as saved now: its file may have been kept elsewhere
         done.complete = true
         update(done)
         let id = done.id
-        DispatchQueue.global(qos: .utility).async { [weak self] in
-            let sha = OCRStaleness.sha256(of: url)
-            let stamp = OCRStaleness.stamp(of: url)
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated {
-                    guard let self, var current = self.entries.first(where: { $0.id == id }) else { return }
-                    current.sha256 = sha
-                    if let stamp { current.size = stamp.size; current.modified = stamp.modified }
-                    self.update(current)
-                }
-            }
+        fingerprint(of: url) { store, sha, stamp in
+            guard let store, var current = store.entries.first(where: { $0.id == id }) else { return }
+            current.sha256 = sha
+            if let stamp { current.size = stamp.size; current.modified = stamp.modified }
+            store.update(current)
         }
     }
 }
