@@ -22,10 +22,17 @@ enum PageNumbers {
 
     /// The page (0-based) that `input` names: a printed page number (case ignored; if several pages share it,
     /// the one nearest `current`), else a plain number counted as the file's own page. Nil if neither.
+    /// Digits of any script as 0–9 ("１２" typed in full-width, "१२", "١٢"), so they match a page number.
+    static func asciiDigits(_ text: String) -> String {
+        String(text.map { character in
+            if character.isNumber, let value = character.wholeNumberValue, (0...9).contains(value) { Character("\(value)") } else { character }
+        })
+    }
+
     static func page(for input: String, labels: [String], current: Int) -> Int? {
-        let wanted = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let wanted = asciiDigits(input.trimmingCharacters(in: .whitespacesAndNewlines))
         guard !wanted.isEmpty else { return nil }
-        let matches = labels.indices.filter { labels[$0].caseInsensitiveCompare(wanted) == .orderedSame }
+        let matches = labels.indices.filter { asciiDigits(labels[$0]).caseInsensitiveCompare(wanted) == .orderedSame }
         if let nearest = matches.min(by: { abs($0 - current) < abs($1 - current) }) { return nearest }
         if let number = Int(wanted), number >= 1, number <= labels.count { return number - 1 }
         return nil
@@ -37,7 +44,7 @@ enum PageNumbers {
 /// The box itself: the page number (editable when clicked), then "/ 120" dimmed. Looks like the find bar.
 @MainActor
 final class PageBoxView: NSView, NSTextFieldDelegate {
-    let field = NSTextField()
+    let field = PageNumberField()
     let detail = NSTextField(labelWithString: "")
     /// Return in the field, with what was typed.
     var onCommit: ((String) -> Void)?
@@ -89,6 +96,7 @@ final class PageBoxView: NSView, NSTextFieldDelegate {
         field.toolTip = "Type a page to go to (⌥⌘G)"
         field.setAccessibilityLabel("Page number")
         field.delegate = self
+        field.onFocus = { [weak self] in self?.typingBegan() }
         addSubview(field)
 
         detail.font = .monospacedDigitSystemFont(ofSize: FindLook.countFontSize, weight: .regular)
@@ -158,11 +166,14 @@ final class PageBoxView: NSView, NSTextFieldDelegate {
         layoutParts()
     }
 
-    func controlTextDidBeginEditing(_ notification: Notification) {
+    /// A click into the field: typing starts there and then, not with the first key (Esc and Return work at once).
+    private func typingBegan() {
         guard !isEditing else { return }
-        isEditing = true   // a click into the field
+        isEditing = true
         onBeginEditing?()
     }
+
+    func controlTextDidBeginEditing(_ notification: Notification) { typingBegan() }
 
     func controlTextDidEndEditing(_ notification: Notification) {
         guard isEditing else { return }
@@ -202,5 +213,17 @@ final class PageBoxView: NSView, NSTextFieldDelegate {
         } else {
             super.scrollWheel(with: event)
         }
+    }
+}
+
+/// The page box's number: says when it takes the keys (a click), which the field's delegate hears only once a key
+/// is typed.
+final class PageNumberField: NSTextField {
+    var onFocus: (() -> Void)?
+
+    override func becomeFirstResponder() -> Bool {
+        let became = super.becomeFirstResponder()
+        if became { onFocus?() }
+        return became
     }
 }

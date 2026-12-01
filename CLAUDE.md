@@ -58,7 +58,11 @@ Checks/checks.sh focus    # also the keyboard/mouse checks — they take focus, 
 Checks/checks.sh focus search tabs    # only the named checks (either mode)
 ```
 
-A focus run keeps the display awake (`caffeinate`). If the screen locks anyway (`loginwindow` in front), focus checks
+A name that isn't a check (or the mode after the names) stops the run at once instead of passing with nothing run.
+The release build counts by its own status, not only by its output. A run stopped early (Ctrl-C) still kills the
+front-app watcher, the memory helper and the test app, and takes the app off Launch Services' list (`cleanup`).
+SwiftMath's library is rebuilt when the compiler changes too (`compiler.txt`). A focus run keeps the display awake
+(`caffeinate`). If the screen locks anyway (`loginwindow` in front), focus checks
 abort and window teardown is delayed, so rerun them rather than trusting those results.
 
 After a change, run the window-free checks and the test apps for what it touched (`Checks/checks.sh` with their
@@ -131,7 +135,10 @@ parsing, `Commands`, matchers, view construction and layout). PDFs with a table 
   `steps`, wrapping; ⌃⇧⇥ goes up; two quick taps = two tabs down). The first keyDown only records a pending walk,
   installs a local `.flagsChanged` monitor and schedules `startSidebarWalk`. Releasing the modifiers commits
   (`finishRecentSwitch(letGo: true)`: a still-pending walk goes to the previous tab); a click, resign key or close just
-  stops. The menu item (no held modifier) goes to the previous tab at once. Checks: the tabs test (focus only).
+  stops. The menu item (no held modifier) goes to the previous tab at once. In a split, every ⌃⇥ stays in the half
+  you're in (the owner's rule): the walk and Cycle pass over the other half's tab (`tabIndex(steps:from:)`), and the
+  quick tap goes to the most recent tab that's on screen in neither half (none used yet: the next one down). Checks:
+  the tabs test (focus only); the split test (quiet) for the split rule.
 
 **Moving tabs between windows** (ReaderWindowController "Windows", `AppDelegate.moveToNewWindow`). A tab moves as
 the same `ReaderTab` object (position, zoom, history, find query, contents state go along); only its `PDFView` is
@@ -196,8 +203,8 @@ point (the row itself moves along).
 
 **Table of contents** (ContentsPanel.swift). The PDF's outline in an `NSOutlineView` whose items are the
 `PDFOutline` objects themselves (PDFKit keeps them identical across calls). Each tab has a lazy `ContentsState`
-(outline root, expanded items, scroll offset, `ContentsIndex` of entries sorted by page/top for "which chapter is on
-screen"); the panel saves into it when switching tabs. While open, the panel observes the selected `PDFView`'s
+(outline root, expanded items, scroll offset, `ContentsIndex` of entries sorted by page, then how far down
+the page as shown (`PDFDestination.down(on:)`, turned pages included), for "which chapter is on screen"); the panel saves into it when switching tabs. While open, the panel observes the selected `PDFView`'s
 clip-view bounds and page changes; the reading position is a line 15% below the top of the view (the bottom edge
 once scrolled to the very end). A clicked entry stays highlighted until scrolling reaches a different entry. Closed,
 it observes nothing. Launch cost is kept off the first frame: a new window fills the list, and long outlines build
@@ -250,7 +257,9 @@ Esc, ⌘W (closes only the bar) and window close, and each tab remembers its que
 - **Highlights** only for matches on the pages in view (a selection lays out its page's text): rebuilt when the pages
   in view or the current match change (clip-view bounds observer), or when new matches land on screen.
   `PDFView.visiblePages` is empty right after a long `go(to:)` and its notice fires then, so the pages in view come
-  from `page(for:nearest:)` at the view's top and bottom edges.
+  from `page(for:nearest:)` at the view's top and bottom edges, each probed a quarter in from both sides too
+  (`pagesInView`: with two pages side by side the middle is the gap). On a turned page the match is aimed at in view
+  space and converted to the page's (its axes are turned).
 - A new search makes current the first match on the reading page or later. A match is scrolled to a third of the way
   down only if it isn't already clear of the bar.
 
@@ -315,7 +324,8 @@ area still works, so resting the pointer there shows it.
 - **Printed page numbers:** `PDFPage.label` (PDFKit returns "N" for files without labels). `PageNumbers.text` shows
   the label, plus "· file page / count" when they differ; `PageNumbers.page(for:)` takes a typed label first
   (case-insensitive, nearest to the current page if repeated), else a plain number as the file's page.
-- **Typing:** click the number or ⌥⌘G (`goToPageNumber:` → `beginPageEntry`); Return → `goToTypedPage` (a bad page
+- **Typing:** click the number (`PageNumberField` says when it takes the keys, so typing starts then, not at the first
+  key) or ⌥⌘G (`goToPageNumber:` → `beginPageEntry`); Return → `goToTypedPage` (a bad page
   beeps and stays open), wrapped in `recordingJump`, so ⌘[ undoes it; Esc / clicking away cancels. ⌘G stays Find Next.
   Typing ended because something else took the keys (`PageBoxView.onLeft`: a click elsewhere, the ⌘K or find bar)
   calls `finishPageEntry(refocus: false)`: taking them back mid-transfer bounced it (in a split, into this half);
@@ -355,7 +365,10 @@ their languages "wellknown" passed), or in US English when the main one is anoth
 owner's en_IN, like en_GB, lacks "magnetization"), stays before a capital or digit ("Navier-Stokes", "10-12"); a soft hyphen always
 goes. Lines of Chinese, Japanese, Thai and the like join with no space. Ligatures (U+FB00–FB06) become letters;
 paragraphs are separated by a blank line. Joining appends in place (a whole book's Select All + Copy: ~0.1 s; it was
-quadratic). Off, Copy is PDFKit's own. Edit ▸ Copy As Laid Out (⌥⌘C, `copyAsLaidOut`) copies `selection.string` as is.
+quadratic). Off, Copy is PDFKit's own. Edit ▸ Copy As Laid Out (⌥⌘C, `copyAsLaidOut`) copies `selection.string` as is
+(`CleanText.laidOutText`): a selection holding a line with null bounds (`isUnplaced`) crashes PDFKit's `string` and its
+own Copy, so such a selection is copied line by line without those lines; Copy with clean copying off, ⇧⌘H's text
+check (`CleanText.hasText`) and a highlight's text go the same way.
 
 **Page layout** (PageLayout.swift; View ▸ Page Layout). PDFKit's four display modes (Single Page, Single Page
 Continuous — the default —, Two Pages, Two Pages Continuous; the same as its right-click menu) and Cover Alone
@@ -366,6 +379,8 @@ and `go(to:applyingScale: true)` applies them first, so unloading, ⇧⌘T and s
 spot (`relayOut`) and refits a fitted page. Fit Page measures a row: Two Pages Continuous is two pages each with their
 gaps (PDFKit lays them 2 × (page + 8) wide); one page or spread at a time, the document view is exactly what's shown,
 so it fits that. No default shortcuts (commands `layoutSinglePage` … and `coverAlone`, assignable in Settings).
+One page or spread at a time, turning the page can leave the scroll position where it was, so `ReaderView.pageChanged`
+(`.PDFViewPageChanged`) counts a page change as movement (page box, link-jump recording) there.
 
 **Bookmarks** (Bookmarks.swift; Go menu, the contents panel, ⌘;). ⌘D (`addBookmark` → `addBookmarkHere`, the half
 you're in) marks the spot at the top of the window (`readingPosition`, zoom dropped) with an automatic name, never
@@ -450,7 +465,7 @@ up; `upright` converts for a flipped view); kept inside the page view, so a spli
 - **Watching:** `mouseMoved` starts it; a timer (`watchPointer`: 0.05 s while waiting out the delay or the leave
   grace, 0.25 s once it was tried — one try per hover, `LinkHover.tried`) re-checks the real pointer
   (`window.mouseLocationOutsideOfEventStream`, or `pointerLocation` in checks), that the page isn't covered there (hit
-  test: a peeking sidebar, the ⌘K bar, the page box), and key window + active app (`linkPreviewNeedsKeyWindow`, off in checks). Ends
+  test: a peeking sidebar, the ⌘K bar, the page box, a note box, the reading progress box: `isPointerOnPage`), and key window + active app (`linkPreviewNeedsKeyWindow`, off in checks). Ends
   on page scroll, zoom, resize, a click on the page, keyDown, tab switch, document change; hiding drops the image.
 - **Web links** (`linkTarget(at:)` → `.address`: a URL or a URL action) get a `LinkAddressView` instead: one line,
   `LinkPreviewLayout.address` (the real host from `URLComponents.encodedHost` — no "name@", lookalikes stay xn-- —,
@@ -533,7 +548,8 @@ swatches; HighlightList.swift: the panel's side; HighlightSettings.swift; the pl
   `Highlight.pencil` (nil: just after the last line; joining highlights resets it); the whole click stays away from
   PDFKit and marker mode.
 - **Marker mode** is per window (`ReaderWindowController.marker`): `ReaderView.mouseUp` → `markerMouseUp` highlights
-  the selection (note mode: with its box open; a plain click → free note). `MarkerPaletteView` is
+  the selection (note mode: with its box open; a plain click → free note, after `NSEvent.doubleClickInterval`
+  unless another press comes: a double-click selects a word; `placePendingFreeNote` for checks). `MarkerPaletteView` is
   `ReaderContentView.markerPalette`, placed like the find bar against the right edge, centred on the page (always its full
   height, kept inside the window); keys 1–8 and
   Esc (note mode, then marker mode) in `highlightKeyDown`.
@@ -589,9 +605,11 @@ the closing one, no blank line), so "costs $5 and $10" stays text (`MathText.seg
   saved files.
 - **TeX fallback** (`TeXFallback`, `Preferences.mathUsesTeX`, default on): a formula SwiftMath refuses goes to pdflatex
   (found in /Library/TeX/texbin, ~/Library/TinyTeX, Homebrew, or `Preferences.texPath`; apps don't see the shell's
-  PATH) on a background queue: `-no-shell-escape -interaction=nonstopmode -halt-on-error`, 10 s limit, a one-formula
+  PATH) on a background queue: `-no-shell-escape -interaction=nonstopmode -halt-on-error`, 10 s limit (its output goes to a
+  file, read once it's done: reading a pipe to its end waited for pdflatex however long it ran), a one-formula
   `article` page measured with `\setbox0` (`LOOKUPBOX:` in the log), plus `Preferences.texPackages`. The PDF and its
-  measurements are cached in Caches/<bundle id>/latex/<sha256>.pdf/.json (`.failed` marks a formula TeX couldn't do);
+  measurements are cached in Caches/<bundle id>/latex/<sha256>.pdf/.json (a formula TeX couldn't do is remembered only until
+  Lookup quits or the TeX settings change, `TeXFallback.failed`, so installing a missing package lets it through);
   it's drawn in the text colour (sourceIn fill). When one arrives, `MathText.didChange` is posted and the rows, the
   note box and the panel redraw. The owner's TinyTeX lacks some packages (cancel.sty).
 - **Settings ▸ Math** (`SettingsPage.math`, Help topic `math`): the switch, `MathShortcutsView` (a text view, lines it
@@ -649,11 +667,15 @@ its `SettingsPage`, label, control (checkbox, choice, slider, number, or a custo
 shortcut list), the UserDefaults keys Restore Defaults removes, and whether it's also shown in Help (`inHelp`).
 `SettingsForm` turns a list of them into labelled rows and keeps every control in step with the stored value
 (`Preferences.didChange`, `ShortcutStore.didChange`, `SettingsForm.didChange`), so the same setting can sit in Settings
-and in Help at once. A setting with an empty label goes under the one above, in the same row.
+and in Help at once. A setting with an empty label goes under the one above, in the same row. A number field stores
+what's typed however typing ends (`sendsActionOnEndEditing`: a field made in code sends its action only on Return
+otherwise), brought into range; its formatter has no limits, which would keep the cursor in the field. Help ends typing
+when it closes, as Settings does.
 - **The window:** a sidebar of pages (General, Tabs, Search, Split View, Highlights, Math, Shortcuts) and the chosen page. All pages are
   built with the window (checks find controls on hidden pages) and only the chosen one is visible; the window is
   sized once to the largest page, so switching never resizes it. Its title is the page's name. Each page ends with
-  Restore Defaults (a message says what was reset until something changes) and a ? button that opens the page's
+  Restore Defaults (it ends typing first, or a field still being typed in stores what it shows over the default; a
+  message says what was reset until something changes) and a ? button that opens the page's
   Help topic. `SettingsWindowController.shared.show(.tabs)` opens a page; ⌘, opens it at the last page.
 - **Made on demand, let go on close** (Settings and Help alike): `shared` makes the window when it's needed and
   `windowWillClose` drops it a turn later (unless reopened), remembering the page / topic. Kept open-or-not they
@@ -707,8 +729,12 @@ Forget Text… asks, then deletes the copy. Only on request; nothing reads at la
   rev 3, language correction, contents titles as custom words), appends each page to `<id>.journal` (stopping loses nothing;
   a half-written line is ignored), prints `progress n total`, writes `<id>.pdf` + compressed `<id>.words` at the end, exits.
   Stop = terminate; closing a book's last tab stops (next turn, after moves land); quitting stops all. One book at a time.
+  The exit is handled only after the output's end (the termination handler waits for the pipe's EOF), so `finished` is
+  never lost. A stopped reading carries on only if the file still has the same size and pages
+  (`OCRStaleness.sameFileForReading`); otherwise it's forgotten and read afresh.
 - **Store:** Application Support/<bundle id>/ocr.noindex/ (`OCRStore(folder:)`: checks pass their own folder; the shared one
   is read only once some book's text exists, i.e. `index.json` is there). Entries found like bookmarks (`BookmarkMatching`).
+  While an unreadable index is kept aside (`index-unreadable-*.json`), `removeUnusedFiles` removes nothing.
   Still current? size+date, else SHA-256 (same → use) or the pages' fingerprint (same pages → use, `fileChanged`), else not.
 - **Showing it (one rule):** the file is the original, the displayed document is the copy, structure comes from the original.
   `ReaderTab.source` (original) / `document` (displayed; `useDocument` unloads the view, the window re-shows it at the same
@@ -725,7 +751,8 @@ Forget Text… asks, then deletes the copy. Only on request; nothing reads at la
   shared store in a window-free check (no bundle id: it would be the owner's).
 
 **Save a Copy** (SaveCopy.swift; File ▸ Save a Copy…, ⇧⌘S, command `saveCopy`; the first piece of
-Plans/save-a-copy.md). Copies the file as it is (`SaveCopy.copy`: a hidden partial file next to the destination, then
+Plans/save-a-copy.md). Copies the file as it is (`SaveCopy.copy`: a hidden partial file next to the destination, `.lookup-partial-<UUID>.pdf` whatever the
+name's length, then
 moved into place, mode 0644 since browsers hand over read-only files; a file there is replaced, the sheet having
 asked) into the folder chosen in an `NSSavePanel` sheet, named without WebKit's "Ab12Cd-" prefix (`suggestedName`).
 The sheet (`SaveCopySheetDelegate`) and the copy refuse the PDF itself and any PDF open in Lookup (`problem`, by

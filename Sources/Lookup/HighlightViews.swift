@@ -101,6 +101,7 @@ final class NoteEditorView: NSView, NSTextViewDelegate {
         rule.wantsLayer = true
         rule.layer?.backgroundColor = Theme.panelBorder.cgColor
         preview.setAccessibilityLabel("Typeset note")
+        preview.isSelectable = false   // a click on it goes to the box (into the text), not to the label
         addSubview(rule)
         addSubview(preview)
         setAccessibilityElement(true)

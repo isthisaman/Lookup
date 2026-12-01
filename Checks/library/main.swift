@@ -237,6 +237,23 @@ final class LibraryHarness {
         Preferences.quickTapMilliseconds = 5000
         check("times are kept within 50…1000 ms", Preferences.quickTapMilliseconds == 1000 && field?.integerValue == 1000)
         Preferences.quickTapMilliseconds = 200
+        // A typed time is kept however typing ends (Tab, a click elsewhere, closing Settings), not only with Return;
+        // one out of range is brought into range instead of keeping the cursor in the field.
+        if let field, let window = field.window, window.makeFirstResponder(field), let editor = field.currentEditor() as? NSTextView {
+            editor.string = "300"
+            window.makeFirstResponder(nil)
+            check("a typed time is kept when typing ends without Return", Preferences.quickTapMilliseconds == 300,
+                  "\(Preferences.quickTapMilliseconds)")
+            if window.makeFirstResponder(field), let editor = field.currentEditor() as? NSTextView {
+                editor.string = "9999"
+                let left = window.makeFirstResponder(nil)
+                check("…one out of range is brought into range", left && Preferences.quickTapMilliseconds == 1000
+                      && field.integerValue == 1000, "\(Preferences.quickTapMilliseconds)")
+            }
+        } else {
+            check("(the time field takes typing)", false)
+        }
+        Preferences.quickTapMilliseconds = 200
     }
 
     // MARK: Search folders

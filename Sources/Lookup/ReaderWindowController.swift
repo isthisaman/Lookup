@@ -456,7 +456,8 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         return held.intersection([.command, .control, .option])
     }
 
-    private func stepRecentSwitch(by step: Int) {
+    /// ⌃⇥ (`step` 1) or ⌃⇧⇥ (-1). (Not private: checks call it, as the menu would.)
+    func stepRecentSwitch(by step: Int) {
         guard tabs.count > 1, let current = selectedTab else { return }
         let quickTapGoesBack = Preferences.quickTapGoesBack
         // Chosen from the menu, or a shortcut without a held modifier: at once (the previous tab, or the next
@@ -466,8 +467,8 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
             finishRecentSwitch()
             if quickTapGoesBack {
                 showPreviousTab()
-            } else if let index = tabs.firstIndex(where: { $0 === current }) {
-                show(((index + step) % tabs.count + tabs.count) % tabs.count)
+            } else if let index = tabIndex(steps: step, from: current) {
+                show(index)
             }
             if let tab = selectedTab { markRecent(tab) }
             return
@@ -501,16 +502,31 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
 
     /// Shows the tab `steps` places down the sidebar from where the walk started (wrapping around).
     private func showWalk() {
-        guard let walk = recentSwitch, let start = tabs.firstIndex(where: { $0 === walk.start }) else { return }
-        let count = tabs.count
-        show(((start + walk.steps) % count + count) % count)
+        guard let walk = recentSwitch, let index = tabIndex(steps: walk.steps, from: walk.start) else { return }
+        show(index)
     }
 
-    /// Shows the previously active tab (the most recent one that isn't on screen).
+    /// The tab `steps` places down the sidebar from `tab` (wrapping around). In a split, the other half's tab is
+    /// passed over: ⌃⇥ changes only the half you're in, never moves you to the other one (⌥⌘\ does that). Nil when
+    /// there's no other tab to go to.
+    func tabIndex(steps: Int, from tab: ReaderTab) -> Int? {
+        let walkable = tabs.filter { $0 !== splitPartner }
+        guard walkable.count > 1, let start = walkable.firstIndex(where: { $0 === tab }) else { return nil }
+        let target = walkable[((start + steps) % walkable.count + walkable.count) % walkable.count]
+        return tabs.firstIndex { $0 === target }
+    }
+
+    /// Shows the previously active tab: the most recent one that isn't on screen (in a split, not the other half's
+    /// tab either, so a quick ⌃⇥ stays in the half you're in). None used yet (tabs opened together and never shown):
+    /// the next one down the sidebar.
     private func showPreviousTab() {
-        guard let current = selectedTab, let previous = recentTabs.first(where: { $0 !== current }),
-              let index = tabs.firstIndex(where: { $0 === previous }) else { return }
-        show(index)
+        guard let current = selectedTab else { return }
+        if let previous = recentTabs.first(where: { $0 !== current && $0 !== splitPartner }),
+           let index = tabs.firstIndex(where: { $0 === previous }) {
+            show(index)
+        } else if let index = tabIndex(steps: 1, from: current) {
+            show(index)
+        }
     }
 
     private func watchForModifierRelease() {
@@ -681,8 +697,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
                                                    rotation: rotation)
             for item in items {
                 let page = document.page(at: item.page)
-                var position = item.position(rotation: rotation(item.page))
-                position.y += 24   // a little above, so what leads up to it shows too
+                let position = item.jumpPosition(rotation: rotation(item.page), box: page?.bounds(for: .cropBox) ?? .zero)
                 // Cut short: every candidate's title and folder are folded again on each keystroke.
                 let note = item.noteText.map { String(HighlightExport.oneLine($0).prefix(160)) }
                 switch item {
@@ -693,7 +708,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
                     candidates.append(TabSearchCandidate(title: note ?? "Empty note", folder: "", kind: .note, recency: 0, isCurrent: false,
                                                          detail: "Note", trailing: document.pageLabel(at: item.page)))
                 }
-                targets.append(SearchTarget(destination: page.map { PDFDestination(page: $0, at: NSPoint(x: 0, y: position.y)) }))
+                targets.append(SearchTarget(destination: page.map { PDFDestination(page: $0, at: NSPoint(x: position.x, y: position.y)) }))
             }
         }
         var entries: [(item: PDFOutline, chapter: String?)] = []

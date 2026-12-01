@@ -297,6 +297,8 @@ Split view shows two tabs of a window at once, side by side or one above the oth
   right-click menu, and in a tab's right-click menu, where it puts that tab beside the one you're reading.
 - Click into a half, or start scrolling it, to read there. {switchSplitHalf} switches halves from the keyboard. A
   blue line marks the half you're in, and the other half's tab is outlined in the list.
+- {recentTab} changes only the half you're in: it passes over the other half's tab, and a quick tap goes to the tab
+  you used before that isn't already on screen.
 - Find, back and forward, the table of contents and closing a tab all work on the half you're in.
 - Drag the divider to change the sizes. Rest the pointer on it to show a ⇄ button that swaps the two halves
   ({swapSplitHalves} does the same).

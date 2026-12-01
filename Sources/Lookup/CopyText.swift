@@ -50,6 +50,32 @@ enum CleanText {
         return paragraphs(lines, isWord: isWord, spacingFrom: spacing)
     }
 
+    /// Whether a line of a selection has no place on its page. Asking PDFKit for such a line's text, or for the text
+    /// of a whole selection holding one (PDFKit's own Copy does), crashes inside PDFKit (Schwartz p535).
+    @MainActor
+    static func isUnplaced(_ line: PDFSelection) -> Bool {
+        guard let page = line.pages.first else { return true }
+        return line.bounds(for: page).isNull
+    }
+
+    /// A selection's text as PDFKit lays it out (Copy As Laid Out), without the lines that would crash PDFKit: those
+    /// are left out and the rest joined line by line (nil: no text).
+    @MainActor
+    static func laidOutText(of selection: PDFSelection) -> String? {
+        let lines = selection.selectionsByLine()
+        guard lines.contains(where: isUnplaced) else { return selection.string }
+        let text = lines.filter { !isUnplaced($0) }.compactMap(\.string).joined(separator: "\n")
+        return text.isEmpty ? nil : text
+    }
+
+    /// Whether a selection has any text that isn't just spaces (asking only lines that have a place on their page).
+    @MainActor
+    static func hasText(_ selection: PDFSelection) -> Bool {
+        selection.selectionsByLine().contains { line in
+            !isUnplaced(line) && !(line.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+    }
+
     /// Where a line is on its page as shown (nil: nowhere, or no size). PDFKit gives its place before the page is
     /// turned; on a page stored sideways and turned upright, lines that run across the screen would run up the page.
     @MainActor

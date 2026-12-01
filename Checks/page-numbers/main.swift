@@ -22,6 +22,8 @@ check("front matter: roman numeral", roman.number == "xii" && roman.detail == "�
 // Which page a typed number means. A book: i–iv, then 1…56.
 let labels = ["i", "ii", "iii", "iv"] + (1...56).map(String.init)
 check("a printed number goes to that printed page", PageNumbers.page(for: "10", labels: labels, current: 0) == 13)
+check("…typed in full-width, Devanagari or Arabic-Indic digits too", ["１０", "१०", "١٠"].allSatisfy {
+    PageNumbers.page(for: $0, labels: labels, current: 0) == 13 })
 check("roman numerals, any case", PageNumbers.page(for: "iii", labels: labels, current: 30) == 2
       && PageNumbers.page(for: "III", labels: labels, current: 30) == 2)
 check("spaces around are ignored", PageNumbers.page(for: "  10 ", labels: labels, current: 0) == 13)

@@ -114,6 +114,18 @@ final class PageBoxHarness {
         view.finishPageEntry()   // Esc
         check("Esc: nothing happens, keys back to the page", page == 119 && box?.isEditing == false
               && reader.window?.firstResponder === view && number == "120")
+        // A click into the number (it takes the keys) starts typing there and then, not at the first key.
+        if let box, let window = reader.window {
+            window.makeFirstResponder(box.field)
+            check("a click into the number starts typing at once", box.isEditing)
+            view.finishPageEntry()   // Esc
+            check("…so Esc works before any key: keys back to the page", !box.isEditing && window.firstResponder === view)
+            // The view leaving its window while a page is typed (a tab switch): typing ends with it.
+            view.beginPageEntry()
+            view.viewWillMove(toWindow: nil)
+            check("a page view leaving its window ends the typing", !box.isEditing)
+            window.makeFirstResponder(view)
+        }
 
         // ⌘K (⌘;, ⌘L, ⇧⌘\ alike) while typing a page: the search field gets the keys, and the page box, ending, doesn't
         // pull them back.

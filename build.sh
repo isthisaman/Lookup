@@ -53,7 +53,12 @@ IDENTITY=$(security find-identity -p codesigning 2>/dev/null | awk -v name="\"$S
 FW="$APP/Contents/Frameworks/Sparkle.framework"
 for part in "$FW/Versions/B/XPCServices/Installer.xpc" "$FW/Versions/B/XPCServices/Downloader.xpc" \
             "$FW/Versions/B/Autoupdate" "$FW/Versions/B/Updater.app" "$FW"; do
-    codesign --force --sign "${IDENTITY:--}" --preserve-metadata=entitlements "$part" >/dev/null 2>&1
+    # Quiet when it works ("replacing existing signature"), but a failure says what and why.
+    if ! out=$(codesign --force --sign "${IDENTITY:--}" --preserve-metadata=entitlements "$part" 2>&1); then
+        echo "$out" >&2
+        echo "build.sh: couldn't sign ${part#"$APP"/}" >&2
+        exit 1
+    fi
 done
 codesign --force --sign "${IDENTITY:--}" "$APP" >/dev/null
 

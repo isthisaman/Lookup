@@ -50,9 +50,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         open(urls)
     }
 
-    /// Clicking the Dock icon with no windows open shows the Open panel.
+    /// Clicking the Dock icon with no windows open shows the Open panel; with only minimised ones, AppKit brings
+    /// one back instead.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag { openDocument(nil) }
+        if !flag, !NSApp.windows.contains(where: \.isMiniaturized) { openDocument(nil) }
         return true
     }
 
@@ -168,7 +169,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 return made
             }()
             if let first = target.tabs.first(where: { $0.url == tab.url.standardizedFileURL }) {
-                reopened[index] = target.duplicate(first, at: tab.position)
+                let copy = target.duplicate(first, at: tab.position)
+                // At the end, as it was saved (a copy goes right after the first one otherwise).
+                if let at = target.tabs.firstIndex(where: { $0 === copy }) { target.moveTab(from: at, to: target.tabs.count - 1) }
+                reopened[index] = copy
             } else if open(tab.url, in: target, position: tab.position) === target, let added = target.tabs.last {
                 reopened[index] = added
             }
@@ -272,6 +276,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             for tab in reader.tabs where tab.url.path == path {
                 key = key ?? tab.bookmarkKey
                 reader.switchDocument(of: tab.source, to: tab.source)
+                // A book that opened on its text copy never had its highlights put on the original's pages.
+                HighlightStore.shared.attach(tab.source, url: tab.url)
             }
         }
         if let key = key ?? PDFDocument(url: url).map({ BookmarkKey(document: $0, url: url) }),

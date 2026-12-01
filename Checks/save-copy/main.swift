@@ -67,6 +67,12 @@ check("the copy is the file, byte for byte", copied && same)
 let mode = (try? manager.attributesOfItem(atPath: kept.path)[.posixPermissions] as? Int) ?? 0
 check("…as a file you can change (the original was read-only)", mode == 0o644, String(mode, radix: 8))
 check("the original is as it was", (try? manager.attributesOfItem(atPath: original.path)[.posixPermissions] as? Int) == 0o400)
+// A name near the 255-byte limit (here 214 bytes, in Devanagari; the old temporary name added 45) is fine: the copy's temporary name doesn't grow with it.
+let longName = String(repeating: "पृष्ठ", count: 14) + ".pdf"
+let long = work.appendingPathComponent("Kept/\(longName)")
+var longCopied = true
+do { try SaveCopy.copy(original, to: long) } catch { longCopied = false; check("a long name", false, "\(error)") }
+check("a long file name copies (\(longName.utf8.count) bytes)", longCopied && manager.fileExists(atPath: long.path))
 // Replacing a file there.
 let other = work.appendingPathComponent("Kept/old.pdf")
 try! Data("not a pdf".utf8).write(to: other)

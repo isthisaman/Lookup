@@ -230,6 +230,9 @@ final class SettingsPageView: NSView {
     required init?(coder: NSCoder) { fatalError("not used") }
 
     @objc func restoreDefaults() {
+        // Typing ends first (a button click doesn't end it): a field still being typed in would otherwise store
+        // what it shows over the default afterwards (Math shortcuts, Extra packages).
+        window?.makeFirstResponder(nil)
         SettingsList.restoreDefaults(on: page)
         messageLabel.stringValue = page == .shortcuts ? "All shortcuts are back to their defaults."
             : "\(page.title) settings are back to their defaults."

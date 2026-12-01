@@ -911,13 +911,22 @@ final class ReaderView: PDFView {
     var noteDrag: NoteDrag?
     /// Where the last press was (window coordinates), and where the last right-click was (view coordinates).
     var pressPoint: NSPoint?
+    /// Note mode: where a plain click will put a free note, once it's clear the click isn't the first of a
+    /// double-click (which selects a word).
+    var pendingNotePoint: NSPoint?
     var menuPoint: NSPoint?
     /// The highlight colours these pages were last drawn in.
     var drawnPalette = HighlightColors.current
 
-    /// Leaving the window (tab closed, unloaded, moved or switched away from): a note box saves and closes first.
+    /// Leaving the window (tab closed, unloaded, moved or switched away from): a note box saves and closes first, a
+    /// page number being typed is dropped (no end-of-typing notice comes once the view is gone), and the pointer
+    /// counts as off the page box (no exit comes either).
     override func viewWillMove(toWindow newWindow: NSWindow?) {
-        if newWindow !== window { endNotesBeforeLeaving() }
+        if newWindow !== window {
+            endNotesBeforeLeaving()
+            finishPageEntry(refocus: false)
+            pageBoxHovered = false
+        }
         super.viewWillMove(toWindow: newWindow)
     }
 
@@ -1089,6 +1098,25 @@ final class ReaderView: PDFView {
         if now >= refitUntil { showPageBox(linger: Self.pageBoxLinger) }
     }
 
+    /// The page last seen by `pageChanged`.
+    private var lastNoticedPage: PDFPage?
+
+    /// In the layouts that show one page or spread at a time, turning the page can leave the scroll position where it
+    /// was, so the clip view says nothing (`pageScrolled`): the page changing counts as movement too. Not a view's
+    /// first page, nor while PDFKit is re-fitting the page.
+    @objc private func pageChanged(_ notification: Notification) {
+        let page = currentPage
+        defer { lastNoticedPage = page }
+        guard displayMode == .singlePage || displayMode == .twoUp, lastScrollOrigin != nil,
+              let last = lastNoticedPage, last !== page else { return }
+        reportLinkJumpIfMoved()
+        endLinkPreview()
+        endNoteHover()
+        placeNoteEditor()
+        refreshPageBox()
+        if CACurrentMediaTime() >= refitUntil { showPageBox(linger: Self.pageBoxLinger) }
+    }
+
     /// Puts the page now on screen in the box.
     func refreshPageBox() {
         guard let document, let page = currentPage else { return }
@@ -1180,18 +1208,24 @@ final class ReaderView: PDFView {
 
     /// ⌘C (and the page's right-click Copy): the selection as clean paragraphs, unless that's turned off.
     override func copy(_ sender: Any?) {
-        guard Preferences.copiesCleanText, let selection = currentSelection, let text = CleanText.text(of: selection),
-              !text.isEmpty else {
-            super.copy(sender)
+        guard let selection = currentSelection else { super.copy(sender); return }
+        if Preferences.copiesCleanText, let text = CleanText.text(of: selection), !text.isEmpty {
+            copyPasteboard.clearContents()
+            copyPasteboard.setString(text, forType: .string)
             return
         }
-        copyPasteboard.clearContents()
-        copyPasteboard.setString(text, forType: .string)
+        // PDFKit's own Copy crashes on a selection with a line that has no place on its page: such a selection is
+        // copied as laid out instead, without those lines.
+        guard selection.selectionsByLine().contains(where: CleanText.isUnplaced) else { super.copy(sender); return }
+        copyAsLaidOut(sender)
     }
 
     /// Edit ▸ Copy As Laid Out (⌥⌘C): the selection as PDFKit gives it, line breaks and all.
     @objc func copyAsLaidOut(_ sender: Any?) {
-        guard let text = currentSelection?.string, !text.isEmpty else { NSSound.beep(); return }
+        guard let selection = currentSelection, let text = CleanText.laidOutText(of: selection), !text.isEmpty else {
+            NSSound.beep()
+            return
+        }
         copyPasteboard.clearContents()
         copyPasteboard.setString(text, forType: .string)
     }
@@ -1320,6 +1354,7 @@ final class ReaderView: PDFView {
         setUpPageBox()
         NotificationCenter.default.addObserver(self, selector: #selector(documentChanged(_:)), name: .PDFViewDocumentChanged, object: self)
         NotificationCenter.default.addObserver(self, selector: #selector(scaleChanged(_:)), name: .PDFViewScaleChanged, object: self)
+        NotificationCenter.default.addObserver(self, selector: #selector(pageChanged(_:)), name: .PDFViewPageChanged, object: self)
         NotificationCenter.default.addObserver(self, selector: #selector(settingsChanged(_:)), name: Preferences.didChange, object: nil)
     }
 
@@ -1340,6 +1375,7 @@ final class ReaderView: PDFView {
     override func mouseDown(with event: NSEvent) {
         endLinkPreview()
         linkClick = nil
+        cancelPendingFreeNote()   // a second click: a double-click, not a note
         if highlightMouseDown(event) { return }   // a note icon or a pencil
         if let link = internalLink(at: convert(event.locationInWindow, from: nil)), let from = readingPosition,
            let document, let target = link.destination.page {

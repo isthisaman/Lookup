@@ -25,6 +25,9 @@ check("an unclosed $ is text", s("only $x here") == [.text("only $x here")])
 check("a space after the opening $ isn't math", s("a $ x$ b") == [.text("a $ x$ b")])
 check("nor before the closing one", s("a $x $ b") == [.text("a $x $ b")])
 check("a closing $ before a digit isn't one", s("$x$5") == [.text("$x$5")])
+check("prices before real math stay text, and the math is still found (pandoc: only the next $ can close)",
+      s("costs $5 and $10, and $x^2$") == [.text("costs $5 and $10, and "), .math("x^2", display: false)],
+      "\(s("costs $5 and $10, and $x^2$"))")
 check("no blank line inside", s("$a\n\nb$") == [.text("$a\n\nb$")])
 check("an escaped $ inside math stays in it", s("$a\\$b$") == [.math("a\\$b", display: false)])
 check("two formulas", s("$a$ and $b$") == [.math("a", display: false), .text(" and "), .math("b", display: false)])
@@ -65,6 +68,9 @@ case .success(let typeset):
 case .failure(let failure):
     check("SwiftMath typesets a formula", false, "\(failure)")
 }
+let endsInDisplay = MathText.attributed("see $$x^2 + y^2$$\n", font: .systemFont(ofSize: 13), color: .white).string
+check("a note ending in display math and a line break: no blank line after it", !endsInDisplay.hasSuffix("\n"),
+      endsInDisplay.debugDescription)
 let again = CFAbsoluteTimeGetCurrent()
 _ = LookupMath.render("\\sum_{n=1}^{\\infty} \\frac{1}{n^2} = \\frac{\\pi^2}{6}", fontSize: 14, color: CGColor(gray: 1, alpha: 1), display: true, scale: 2)
 print("INFO  a second formula: \(Int((CFAbsoluteTimeGetCurrent() - again) * 1000)) ms")
@@ -116,6 +122,11 @@ if let found = TeXFallback.find(chosen: nil, home: NSHomeDirectory(), exists: { 
                                       into: out, key: "missing")
     check("a package TeX doesn't have fails cleanly (the formula shows as typed)", !missing
           && !FileManager.default.fileExists(atPath: out.appendingPathComponent("missing.pdf").path))
+    let loopStart = CFAbsoluteTimeGetCurrent()
+    let looping = TeXFallback.typeset("\\def\\x{\\x}\\x", display: false, packages: [], with: URL(fileURLWithPath: found),
+                                      into: out, key: "loop")
+    let loopSeconds = CFAbsoluteTimeGetCurrent() - loopStart
+    check("a formula that never ends is stopped after 10 s", !looping && loopSeconds < 14, String(format: "%.1f s", loopSeconds))
     try? FileManager.default.removeItem(at: out)
     print("INFO  pdflatex for one formula: \(ms) ms")
 } else {

@@ -456,6 +456,11 @@ final class HighlightsHarness {
             let click = windowPoint(CGPoint(x: 450, y: 250), on: 4)
             pageView.pressPoint = click
             step { pageView.markerMouseUp(mouse(.leftMouseUp, at: click)) }
+            check("in note mode a click waits: it may be a double-click's first", notes.count == noteCount && pageView.pendingNotePoint != nil)
+            pageView.cancelPendingFreeNote()
+            check("…a second press ends the wait: no note (a double-click selects a word)", notes.count == noteCount
+                  && pageView.pendingNotePoint == nil)
+            step { pageView.markerMouseUp(mouse(.leftMouseUp, at: click)); pageView.placePendingFreeNote() }
             check("in note mode a plain click puts a free note there", notes.count == noteCount + 1 && pageView.noteEditor != nil)
             step { pageView.finishNoteEditor("", save: true) }
             pageView.keyDown(with: key(53, "\u{1b}"))

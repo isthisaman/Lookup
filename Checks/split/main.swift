@@ -196,6 +196,26 @@ final class SplitHarness {
               && focused == leftFrame && onScreen(titled("a")) && !onScreen(titled("f")))
         check("a tab change keeps the other half where it was", other == rightFrame)
 
+        // ⌃⇥ changes only the half you're in: it never goes to the other half's tab (that would switch halves).
+        if let current = tab, let right = partner {
+            let partnerIndex = reader.tabs.firstIndex { $0 === right }
+            check("a held ⌃⇥ walk passes over the other half's tab", (1...reader.tabs.count).allSatisfy {
+                reader.tabIndex(steps: $0, from: current) != partnerIndex && reader.tabIndex(steps: -$0, from: current) != partnerIndex })
+            reader.stepRecentSwitch(by: 1)   // a quick tap (from the menu: at once)
+            check("a quick ⌃⇥ goes to the tab used before that isn't on screen, in the same half",
+                  tab !== current && tab !== right && partner === right && reader.focusedFirst && focused == leftFrame,
+                  "\(tab?.title ?? "-") | \(partner?.title ?? "-")")
+            Preferences.quickTapGoesBack = false
+            let before = tab
+            let expected = before.flatMap { b in reader.tabs.filter { $0 !== right }.firstIndex { $0 === b } }.map { i in
+                reader.tabs.filter { $0 !== right }[(i + 1) % (reader.tabs.count - 1)] }
+            reader.stepRecentSwitch(by: 1)
+            check("with quick taps off, ⌃⇥ goes to the next tab down, past the other half's", tab === expected && partner === right
+                  && reader.focusedFirst, "\(tab?.title ?? "-") | \(partner?.title ?? "-")")
+            Preferences.quickTapGoesBack = true
+            select("a")
+        }
+
         // The find bar sits in the half you're in, and goes when you move to the other half.
         reader.openFind(focus: false)
         let bar = reader.find?.bar.frame ?? .zero

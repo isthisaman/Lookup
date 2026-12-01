@@ -18,6 +18,16 @@ REPO=$(cd "$C/.." && pwd)
 MODE=quiet
 if [ $# -gt 0 ] && { [ "$1" = quiet ] || [ "$1" = focus ]; }; then MODE=$1; shift; fi
 ONLY=("$@")   # names of the checks to run; empty = all
+# Every name asked for must be a check: a misspelt one would run nothing, and the run would pass. (The names are the
+# `wanted` lines below.)
+KNOWN=" $(grep -oE 'wanted [a-z0-9-]+' "$C/checks.sh" | awk '{print $2}' | sort -u | tr '\n' ' ')"
+for name in ${ONLY[@]+"${ONLY[@]}"}; do
+  if [[ "$KNOWN" != *" $name "* ]]; then
+    if [ "$name" = quiet ] || [ "$name" = focus ]; then echo "checks.sh: the mode ($name) goes first, before the names"
+    else echo "checks.sh: there's no check named \"$name\". The checks:$KNOWN"; fi
+    exit 2
+  fi
+done
 QUIET=1; [ "$MODE" = focus ] && QUIET=0
 wanted() {
   [ ${#ONLY[@]} -eq 0 ] && return 0
@@ -30,7 +40,23 @@ OUT=$C/out; BUILD=$OUT/build; P=$OUT/pdfs
 FAILED=0
 mkdir -p "$BUILD" "$P/toc"
 
-front() { [ -x "$BUILD/front" ] || swiftc -O "$C/tools/front.swift" -o "$BUILD/front" 2>/dev/null; "$BUILD/front"; }
+# Which app is in front (made before the test apps start, so the first one is watched too).
+front() { [ -x "$BUILD/front" ] && "$BUILD/front"; }
+
+# Whatever way the run ends (Ctrl-C included), nothing keeps running or stays registered: the front-app watcher, a
+# memory helper, a test app (started with `open`, so not this script's child).
+cleanup() {
+  [ -n "${WATCHER:-}" ] && kill "$WATCHER" 2>/dev/null
+  [ -n "${POLLER:-}" ] && kill "$POLLER" 2>/dev/null
+  if [ -n "${RUNNING_APP:-}" ]; then
+    pkill -f "$RUNNING_APP/Contents/MacOS/Test" 2>/dev/null
+    "$LSREGISTER" -u "$RUNNING_APP" >/dev/null 2>&1
+    defaults delete "local.lookup.test.${RUNNING_ID:-none}" >/dev/null 2>&1
+  fi
+  return 0
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
 
 # Test PDFs, made on first run: a–c (5 pages), d–h and "extra" (8 pages), test-500, and two with a table of contents.
 make_pdfs() {
@@ -71,18 +97,33 @@ done
 # again only when its sources change.
 SM=$BUILD/swiftmath
 mkdir -p "$SM"
-if [[ ! -f "$SM/libSwiftMath.a" ]] || [[ -n "$(find Sources/SwiftMath -name '*.swift' -newer "$SM/libSwiftMath.a" | head -1)" ]]; then
+# Also when the compiler changed (a Command Line Tools update): a module from another compiler can't be imported.
+SWIFTC_VERSION=$(swiftc --version 2>&1 | head -1)
+if [[ ! -f "$SM/libSwiftMath.a" ]] || [[ "$(cat "$SM/compiler.txt" 2>/dev/null)" != "$SWIFTC_VERSION" ]] \
+   || [[ -n "$(find Sources/SwiftMath -name '*.swift' -newer "$SM/libSwiftMath.a" | head -1)" ]]; then
   SMSRCS=(); while IFS= read -r f; do SMSRCS+=("$f"); done < <(find Sources/SwiftMath -name '*.swift' | sort)
   if ! swiftc -swift-version 5 -O -whole-module-optimization -module-name SwiftMath -parse-as-library \
        -emit-module -emit-module-path "$SM/SwiftMath.swiftmodule" -emit-library -static -o "$SM/libSwiftMath.a" \
        "${SMSRCS[@]}" 2> "$SM/build.log"; then
     echo "SwiftMath: COMPILE ERROR"; grep -E "error" "$SM/build.log" | head -5; rm -f "$SM/libSwiftMath.a"; FAILED=1
+  else
+    echo "$SWIFTC_VERSION" > "$SM/compiler.txt"
   fi
 fi
 LINK=(-I "$SM" -L "$SM" -lSwiftMath)
 
 echo "== build"
-if swift build -c release 2>&1 | grep -E "error|warning:" | grep -v "search path"; then FAILED=1; else echo "release build: clean"; fi
+# The build's own status counts, not only its output (a failed build also prints error lines, and with pipefail the
+# old one-line test read that as clean).
+swift build -c release > "$BUILD/release-build.log" 2>&1; BUILD_STATUS=$?
+BUILD_PROBLEMS=$(grep -E "error|warning:" "$BUILD/release-build.log" | grep -v "search path")
+if [ $BUILD_STATUS -ne 0 ] || [ -n "$BUILD_PROBLEMS" ]; then
+  [ -n "$BUILD_PROBLEMS" ] && echo "$BUILD_PROBLEMS"
+  [ $BUILD_STATUS -ne 0 ] && echo "release build: FAILED (status $BUILD_STATUS; see $BUILD/release-build.log)"
+  FAILED=1
+else
+  echo "release build: clean"
+fi
 make_pdfs
 
 # Window-free programs: the app's sources plus Checks/<name>/main.swift, run directly.
@@ -126,14 +167,15 @@ ui() {
   [ -n "${PREFS:-}" ] && defaults write "local.lookup.test.$id" $PREFS
   rm -f "${out:?}"/*.png "${out:?}/log.txt" "${out:?}"/mem-ready-* "${out:?}"/mem-result-*
   # Memory helper: a test app drops mem-ready-N (its pid); answer with its footprint.
-  ( shopt -s nullglob; for i in $(seq 1200); do for f in "$out"/mem-ready-*; do n=${f##*-}
+  # (Until the app quits: it's stopped right after.)
+  ( shopt -s nullglob; while true; do for f in "$out"/mem-ready-*; do n=${f##*-}
       footprint "$(cat "$f")" 2>/dev/null | grep -o 'Footprint: [0-9.]* [MK]B' | head -1 > "$out/mem-result-$n.tmp"
       mv "$out/mem-result-$n.tmp" "$out/mem-result-$n"; rm -f "${f:?}"; done; perl -e 'select(undef,undef,undef,0.1)'; done ) &
-  local poller=$!
+  POLLER=$!; RUNNING_APP=$app; RUNNING_ID=$id
   local background=(-g); [ $QUIET = 0 ] && background=()
   open ${background[@]+"${background[@]}"} -W -n --env HARNESS_OUT="$out" --env HARNESS_QUIET=$QUIET ${envs[@]+"${envs[@]}"} \
        --stdout "$out/log.txt" --stderr "$out/log.txt" -a "$app" ${files[@]+"${files[@]}"} --args -AppleShowScrollBars Always
-  kill $poller 2>/dev/null; wait $poller 2>/dev/null
+  kill $POLLER 2>/dev/null; wait $POLLER 2>/dev/null; POLLER=""; RUNNING_APP=""
   "$LSREGISTER" -u "$app" >/dev/null 2>&1   # off Finder's Open With list again
   # Leave no preferences behind in ~/Library/Preferences (the test app's own, never the owner's Lookup's).
   defaults delete "local.lookup.test.$id" >/dev/null 2>&1
@@ -173,6 +215,8 @@ wanted ocr-display && unit ocr-display "$OUT/ocr-display" "$P/scanned.pdf"
 wanted save-copy && unit save-copy "$OUT/save-copy" "$P/a.pdf"
 
 # Watch which app is in front while the test apps run: in quiet mode it must never be one of them.
+[ -x "$BUILD/front" ] || swiftc -O "$C/tools/front.swift" -o "$BUILD/front" 2>/dev/null \
+  || { echo "front: COMPILE ERROR (which app is in front can't be watched)"; FAILED=1; }
 FRONT_LOG=$OUT/front.log; : > "$FRONT_LOG"
 ( while true; do front >> "$FRONT_LOG"; perl -e 'select(undef,undef,undef,0.25)'; done ) &
 WATCHER=$!

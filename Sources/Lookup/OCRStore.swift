@@ -49,6 +49,13 @@ enum OCRStaleness {
         case different       // the pages differ: don't use it
     }
 
+    /// Whether a reading that stopped can be carried on for the file as it is now: the same size and the same pages
+    /// (count, boxes, rotation). Its date doesn't matter (a copied or touched file).
+    nonisolated static func sameFileForReading(_ entry: OCREntry, size: Int64?, pages: String, pageCount: Int) -> Bool {
+        guard entry.pageCount == pageCount, entry.pages == pages else { return false }
+        return entry.size == 0 || entry.size == size
+    }
+
     nonisolated static func compare(_ entry: OCREntry, sha256: String, pages: String) -> Outcome {
         if let recorded = entry.sha256, recorded == sha256 { return .same }
         return entry.pages == pages ? .samePages : .different
@@ -161,12 +168,20 @@ final class OCRStore {
     }
 
     /// The entry for a book about to be read: its own if reading had started (to carry on), else a new one.
+    /// A reading stopped before the file changed is not carried on: its pages may not be this file's (another
+    /// version, pages added or taken out), so it's forgotten and the book read afresh.
     func entryForReading(_ key: BookmarkKey, url: URL, document: PDFDocument) -> OCREntry {
-        if let existing = entry(for: key), !existing.complete { return existing }
         let stamp = OCRStaleness.stamp(of: url)
+        let pages = OCRStaleness.pagesFingerprint(OCRStaleness.geometry(of: document))
+        if let existing = entry(for: key), !existing.complete {
+            if OCRStaleness.sameFileForReading(existing, size: stamp?.size, pages: pages, pageCount: document.pageCount) {
+                return existing
+            }
+            forget(existing)
+        }
         let entry = OCREntry(id: UUID().uuidString, path: key.path, pdfID: key.pdfID, pageCount: key.pageCount,
                              fileID: key.fileID, size: stamp?.size ?? 0, modified: stamp?.modified ?? 0, sha256: nil,
-                             pages: OCRStaleness.pagesFingerprint(OCRStaleness.geometry(of: document)), complete: false,
+                             pages: pages, complete: false,
                              format: OCREngine.formatVersion, layout: OCREngine.layoutVersion, engine: OCREngine.engineDescription)
         update(entry)
         return entry
@@ -197,9 +212,11 @@ final class OCRStore {
     }
 
     /// Removes copies no entry refers to any more and that no open document uses (`inUse`: ids of copies open now).
+    /// Nothing is removed while an index that couldn't be read is kept aside: its books' copies are still its own.
     func removeUnusedFiles(inUse: Set<String>) {
         let known = Set(entries.map(\.id)).union(inUse)
-        guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return }
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path),
+              !names.contains(where: { $0.hasPrefix("index-unreadable-") }) else { return }
         for name in names where name.hasSuffix(".pdf") || name.hasSuffix(".words") || name.hasSuffix(".journal") {
             let id = (name as NSString).deletingPathExtension
             if !known.contains(id) { try? FileManager.default.removeItem(at: folder.appendingPathComponent(name)) }
@@ -369,12 +386,21 @@ final class OCRReader {
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
+        // Output and the exit arrive on two queues of their own: the exit waits for the end of the output, so the
+        // helper's last lines ("finished") reach the main thread before its exit does.
+        let outputEnded = DispatchSemaphore(value: 0)
         pipe.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
+            guard !data.isEmpty else {
+                handle.readabilityHandler = nil
+                outputEnded.signal()
+                return
+            }
             DispatchQueue.main.async { MainActor.assumeIsolated { OCRReader.shared.received(data) } }
         }
         process.terminationHandler = { finished in
             let status = finished.terminationStatus
+            _ = outputEnded.wait(timeout: .now() + 2)
             DispatchQueue.main.async { MainActor.assumeIsolated { OCRReader.shared.ended(status: status) } }
         }
         self.process = process

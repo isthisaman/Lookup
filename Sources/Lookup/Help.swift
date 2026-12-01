@@ -421,6 +421,7 @@ final class HelpWindowController: NSWindowController, NSWindowDelegate, NSTableV
     }
 
     func windowWillClose(_ notification: Notification) {
+        window?.makeFirstResponder(nil)   // ends typing in a Customize box's field, keeping it
         Self.lastTopic = topic?.id
         // Let go of the window once AppKit is done closing it, unless it was opened again meanwhile.
         DispatchQueue.main.async { [self] in
@@ -435,6 +436,8 @@ final class HelpWindowController: NSWindowController, NSWindowDelegate, NSTableV
         searchField.placeholderString = "Search Help"
         searchField.sendsSearchStringImmediately = true
         searchField.delegate = self
+        searchField.target = self
+        searchField.action = #selector(searchFieldAction(_:))
         searchField.setAccessibilityLabel("Search Help")
 
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("topic"))
@@ -621,6 +624,12 @@ final class HelpWindowController: NSWindowController, NSWindowDelegate, NSTableV
 
     func controlTextDidChange(_ notification: Notification) {
         applySearch()
+    }
+
+    /// The field's action: its × (or Esc) cleared it, which isn't typing, so `controlTextDidChange` doesn't come.
+    /// (It also comes with each typed letter, already handled above.)
+    @objc private func searchFieldAction(_ sender: NSSearchField) {
+        if sender.stringValue.isEmpty { applySearch() }
     }
 
     /// ↑ / ↓ in the search field choose the topic above / below.

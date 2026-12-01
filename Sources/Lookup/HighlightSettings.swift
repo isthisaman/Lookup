@@ -109,13 +109,16 @@ final class HighlightColorsView: NSView, NSTextFieldDelegate {
     }
 
     func controlTextDidEndEditing(_ notification: Notification) {
-        guard !rebuilding, let field = notification.object as? NSTextField else { return }
-        var colors = shown
-        guard colors.indices.contains(field.tag) else { return }
+        guard !rebuilding, let field = notification.object as? NSTextField, shown.indices.contains(field.tag) else { return }
+        // The name goes into the colours as they are now: one may have changed elsewhere while it was typed (the
+        // colour panel, the marker palette), which writing back `shown` would undo.
+        var colors = Preferences.highlightColors
+        guard let index = colors.firstIndex(where: { $0.id == shown[field.tag].id }) else { return }
         let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard (colors[field.tag].name ?? "") != name else { return }
-        colors[field.tag].name = name.isEmpty ? nil : name
-        save(colors)
+        guard (colors[index].name ?? "") != name else { return }
+        let changedElsewhere = colors != shown
+        colors[index].name = name.isEmpty ? nil : name
+        if changedElsewhere { Preferences.highlightColors = colors } else { save(colors) }   // (rows rebuilt / kept)
     }
 
     /// +: a new colour (one not in the list yet, from a few pleasant ones), unnamed.
@@ -157,11 +160,14 @@ enum HighlightColorEditing {
     static func removeColor(_ id: String, asking window: NSWindow?) {
         let colors = Preferences.highlightColors
         guard colors.count > 1, colors.contains(where: { $0.id == id }) else { return }
-        let remaining = colors.filter { $0.id != id }
         let used = HighlightStore.shared.count(usingColor: id)
         let finish: @MainActor () -> Void = {
-            HighlightStore.shared.replaceColor(id, with: remaining[0].id)
-            Preferences.highlightColors = remaining
+            // The colours as they are by now: they may have changed while the question was up.
+            let now = Preferences.highlightColors
+            let left = now.filter { $0.id != id }
+            guard !left.isEmpty, left.count < now.count else { return }
+            HighlightStore.shared.replaceColor(id, with: left[0].id)
+            Preferences.highlightColors = left
         }
         guard used > 0 else { finish(); return }
         let alert = NSAlert()
@@ -273,6 +279,9 @@ final class ColorMenuActions: NSObject {
     /// Opens the colour panel on a colour; what's picked there becomes that colour (saved a moment after each change,
     /// so dragging across the wheel doesn't redraw pages at every step).
     func beginChanging(_ id: String) {
+        // A colour picked a moment ago for the one before is saved to that one first.
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(savePicked), object: nil)
+        savePicked()
         guard let color = Preferences.highlightColors.first(where: { $0.id == id }) else { return }
         changing = id
         let panel = NSColorPanel.shared

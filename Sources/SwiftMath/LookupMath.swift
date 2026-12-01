@@ -72,7 +72,8 @@ public enum LookupMath {
         typeset.position = CGPoint(x: pad, y: descent)   // y goes up; the baseline sits `descent` above the bottom
         typeset.draw(context)
         guard let image = context.makeImage() else { return .failure(.cantDraw) }
-        return .success(Rendered(image: image, width: CGFloat(pixelsWide) / scale, ascent: ascent,
-                                 descent: CGFloat(pixelsHigh) / scale - ascent))
+        // The pixel rounding goes above: the baseline is exactly `descent` above the bottom, as drawn.
+        return .success(Rendered(image: image, width: CGFloat(pixelsWide) / scale, ascent: CGFloat(pixelsHigh) / scale - descent,
+                                 descent: descent))
     }
 }

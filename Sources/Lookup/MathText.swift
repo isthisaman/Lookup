@@ -63,17 +63,12 @@ enum MathText {
                 continue
             }
             if c == "$", let next, !next.isWhitespace {
-                var j = i + 1
+                // Only the next $ can close it, as in pandoc: if that one can't (a space before it, a digit after),
+                // this $ is just a dollar sign ("costs $5 and $10, and $x$" keeps $x$ as the math).
                 var closing: Int?
-                while let end = find(["$"], from: j) {
-                    let inner = String(chars[(i + 1)..<end])
-                    if inner.contains("\n\n") { break }
+                if let end = find(["$"], from: i + 1), !String(chars[(i + 1)..<end]).contains("\n\n") {
                     let before = chars[end - 1], after: Character? = end + 1 < chars.count ? chars[end + 1] : nil
-                    if end > i + 1, !before.isWhitespace, !(after?.isNumber ?? false), after != "$" {
-                        closing = end
-                        break
-                    }
-                    j = end + 1
+                    if end > i + 1, !before.isWhitespace, !(after?.isNumber ?? false), after != "$" { closing = end }
                 }
                 if let closing {
                     emit(String(chars[(i + 1)..<closing]), display: false)
@@ -365,7 +360,7 @@ extension MathText {
             switch segment {
             case .text(var text):
                 if afterDisplay, text.hasPrefix("\n") { text.removeFirst() }   // its own line break already ends it
-                afterDisplay = false
+                if !text.isEmpty { afterDisplay = false }   // (nothing left: the display's line break may end the note)
                 result.append(NSAttributedString(string: text, attributes: plain))
             case .math(let latex, let shownAsDisplay):
                 let display = shownAsDisplay && !oneLine

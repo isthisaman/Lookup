@@ -168,6 +168,8 @@ final class OCRHarness {
         check("Forget Text: the tab shows the scan again", !again.isRecognized && again.pdfView?.document === again.source)
         check("…the entry and the copy are gone", OCRStore.shared.entry(for: again.bookmarkKey) == nil
               && copyFile.map { !FileManager.default.fileExists(atPath: $0.path) } == true)
+        check("…and its highlights show on the scan (it had opened on its text)",
+              again.source.page(at: 0)?.marks?.highlights.isEmpty == false)
 
         // Stopping and carrying on.
         select("scanned")

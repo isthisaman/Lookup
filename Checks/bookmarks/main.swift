@@ -239,6 +239,10 @@ final class BookmarksHarness {
         check("Esc leaves the name as it was", names.first == "My note" && rows.first == "My note | 5", "\(rows)")
         await rename(0, to: "   ", with: #selector(NSResponder.insertNewline(_:)))
         check("a blank name keeps the old one", names.first == "My note" && rows.first == "My note | 5", "\(rows)")
+        await rename(0, to: "  My note  ", with: #selector(NSResponder.insertNewline(_:)))
+        check("spaces around the same name: the row shows it as saved", names.first == "My note" && rows.first == "My note | 5", "\(rows)")
+        await rename(0, to: "\n", with: #selector(NSResponder.insertNewline(_:)))
+        check("only a line break: the old name, shown as saved", names.first == "My note" && rows.first == "My note | 5", "\(rows)")
         panel.bookmarkTable.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
         panel.bookmarkTable.keyDown(with: key(36, "\r"))
         await pause(100)
@@ -298,6 +302,27 @@ final class BookmarksHarness {
             window.undoManager?.undo()
             await pause(200)
             check("…and Undo again the deleted one", names == ["My note", "Chapter 5 · p. 27", "Section C · p. 29"], "\(names)")
+        }
+
+        // The same with several deleted at once.
+        if let note = tab?.bookmarks.first {
+            panel.deleteBookmarks(IndexSet([0, 1]))
+            await pause(150)
+            reader.go(to: note)
+            await pause(250)
+            let marked = reader.addBookmarkHere()
+            await pause(150)
+            check("(the spot was marked again after deleting two)", marked && names.first == "Chapter 1 · p. 5", "\(names)")
+            window.undoManager?.undo()
+            await pause(200)
+            check("Undo of deleting two brings them back, in place of the new one",
+                  names == ["My note", "Chapter 5 · p. 27", "Section C · p. 29"], "\(names)")
+            window.undoManager?.redo()
+            await pause(200)
+            check("…Redo then brings back the one that gave way", names == ["Chapter 1 · p. 5", "Section C · p. 29"], "\(names)")
+            window.undoManager?.undo()
+            await pause(200)
+            check("…and Undo again the deleted two", names == ["My note", "Chapter 5 · p. 27", "Section C · p. 29"], "\(names)")
         }
 
         // A rename carries on while bookmarks change (here ⌘D somewhere else), keeping what's typed.

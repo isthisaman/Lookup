@@ -150,7 +150,13 @@ struct Highlight: Codable, Equatable, Sendable {
     func start(rotation: Int = 0) -> ReadingPosition {
         let first = firstPage
         let lines = rects.filter { $0.page == first }.map { line in
-            ReadingPosition(page: first, x: line.x, y: line.y + line.height, scale: nil)
+            // The line's corner that is top-left as shown: page space is turned by the rotation.
+            switch (rotation % 360 + 360) % 360 {
+            case 90: ReadingPosition(page: first, x: line.x, y: line.y, scale: nil)
+            case 180: ReadingPosition(page: first, x: line.x + line.width, y: line.y, scale: nil)
+            case 270: ReadingPosition(page: first, x: line.x + line.width, y: line.y + line.height, scale: nil)
+            default: ReadingPosition(page: first, x: line.x, y: line.y + line.height, scale: nil)
+            }
         }
         return lines.min { $0.comesBefore($1, rotation: rotation) } ?? ReadingPosition(page: first, x: 0, y: 0, scale: nil)
     }
@@ -287,6 +293,20 @@ enum HighlightItem: Equatable, Sendable {
         }
     }
 
+    /// Where going to it puts the view's top-left corner: a little above its start (so what leads up to it shows
+    /// too), at the page's left edge, both as the page is shown (`box`: its crop box; page space is turned).
+    func jumpPosition(rotation: Int, box: CGRect) -> ReadingPosition {
+        var position = position(rotation: rotation)
+        let lead = 24.0
+        switch (rotation % 360 + 360) % 360 {
+        case 90: position.x -= lead; position.y = Double(box.minY)
+        case 180: position.y -= lead; position.x = Double(box.maxX)
+        case 270: position.x += lead; position.y = Double(box.maxY)
+        default: position.y += lead; position.x = Double(box.minX)
+        }
+        return position
+    }
+
     var color: String {
         switch self {
         case .highlight(let highlight): highlight.color
@@ -341,7 +361,7 @@ enum HighlightLogic {
             let turn = rotation(a.page)
             let (x, y) = (a.position(rotation: turn), b.position(rotation: turn))
             if x.down(rotation: turn) != y.down(rotation: turn) { return x.down(rotation: turn) < y.down(rotation: turn) }
-            return x.x < y.x
+            return x.across(rotation: turn) < y.across(rotation: turn)
         }
     }
 

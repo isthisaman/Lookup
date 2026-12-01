@@ -227,9 +227,8 @@ final class HighlightListView: NSView, NSTableViewDataSource, NSTableViewDelegat
     func go(to row: Int) {
         guard items.indices.contains(row), let pdfView, let document else { return }
         let item = items[row]
-        var position = item.position(rotation: document.page(at: item.page)?.rotation ?? 0)
-        position.y += 24
-        position.x = 0
+        let page = document.page(at: item.page)
+        let position = item.jumpPosition(rotation: page?.rotation ?? 0, box: page?.bounds(for: .cropBox) ?? .zero)
         pdfView.recordingJump { pdfView.go(to: position, applyingScale: false) }
         lastPositionID = HighlightLogic.item(in: items, at: pdfView.readingLines) { document.page(at: $0)?.rotation ?? 0 }?.id
         currentID = item.id
@@ -248,7 +247,10 @@ final class HighlightListView: NSView, NSTableViewDataSource, NSTableViewDelegat
     /// Return / double-click: the note box, on the page beside it.
     func editNote(_ row: Int) {
         guard let target = target(row), let pdfView else { return }
-        if table.clickedRow != row { go(to: row) }
+        // A double-click's first click went there already; Return or Edit Note… may be about one that's off screen.
+        let doubleClicked = table.clickedRow == row
+            && NSApp.currentEvent.map { [.leftMouseDown, .leftMouseUp].contains($0.type) && $0.clickCount >= 2 } == true
+        if !doubleClicked { go(to: row) }
         pdfView.openNoteEditor(for: target)
     }
 
@@ -341,7 +343,9 @@ final class HighlightListView: NSView, NSTableViewDataSource, NSTableViewDelegat
 
     func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
         guard items.indices.contains(row) else { return 28 }
-        return HighlightCellView.height(of: items[row], width: max(60, bounds.width - 2 * ContentsOutlineView.sideMargin))
+        let item = items[row]
+        return HighlightCellView.height(of: item, pageLabel: document?.pageLabel(at: item.page) ?? "\(item.page + 1)",
+                                        width: max(60, bounds.width - 2 * ContentsOutlineView.sideMargin))
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
@@ -411,7 +415,13 @@ final class HighlightCellView: NSTableCellView, SelectableRowCell {
     var isSelected = false { didSet { refreshColors() } }
 
     private static let textFont = NSFont.systemFont(ofSize: 12)
-    private static let pageWidth: CGFloat = 34
+    private static let pageFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+
+    /// The page label's width: as wide as the label ("xxviii", "A-123"), at least 34 pt so rows line up, at most 90.
+    static func pageWidth(for label: String) -> CGFloat {
+        let width = ceil((label as NSString).size(withAttributes: [.font: pageFont]).width) + 4
+        return min(90, max(34, width))
+    }
     private static let insets = NSEdgeInsets(top: 5, left: 12, bottom: 5, right: 4)
 
     override init(frame: NSRect) {
@@ -424,7 +434,7 @@ final class HighlightCellView: NSTableCellView, SelectableRowCell {
             label.lineBreakMode = .byTruncatingTail
             label.cell?.truncatesLastVisibleLine = true
         }
-        page.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        page.font = Self.pageFont
         page.alignment = .right
         for view in [bar, text, note, page] { addSubview(view) }
         textField = text
@@ -473,9 +483,9 @@ final class HighlightCellView: NSTableCellView, SelectableRowCell {
         return (firstText, MathText.attributed(second, font: textFont, color: noteColor, failedColor: Theme.dimText, oneLine: true))
     }
 
-    /// The row's height for `item` in a list `width` wide.
-    static func height(of item: HighlightItem, width: CGFloat) -> CGFloat {
-        let textWidth = max(20, width - insets.left - insets.right - pageWidth - 6)
+    /// The row's height for `item` (its page shown as `pageLabel`) in a list `width` wide.
+    static func height(of item: HighlightItem, pageLabel: String, width: CGFloat) -> CGFloat {
+        let textWidth = max(20, width - insets.left - insets.right - pageWidth(for: pageLabel) - 6)
         let (first, second) = attributed(for: item, selected: false)
         let body = textHeight(first, width: textWidth) + (second.length == 0 ? 0 : 2 + textHeight(second, width: textWidth))
         return max(28, ceil(body + insets.top + insets.bottom))
@@ -499,7 +509,8 @@ final class HighlightCellView: NSTableCellView, SelectableRowCell {
         let insets = Self.insets
         bar.frame = NSRect(x: 4, y: insets.top, width: 3, height: max(0, bounds.height - insets.top - insets.bottom))
         let pageHeight = page.intrinsicContentSize.height
-        page.frame = NSRect(x: bounds.width - Self.pageWidth - insets.right, y: insets.top, width: Self.pageWidth, height: pageHeight)
+        let pageWidth = Self.pageWidth(for: page.stringValue)
+        page.frame = NSRect(x: bounds.width - pageWidth - insets.right, y: insets.top, width: pageWidth, height: pageHeight)
         let width = max(20, page.frame.minX - 6 - insets.left)
         let textHeight = Self.textHeight(text.attributedStringValue, width: width) + 1
         text.frame = NSRect(x: insets.left, y: insets.top, width: width, height: textHeight)

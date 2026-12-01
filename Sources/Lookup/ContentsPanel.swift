@@ -38,40 +38,50 @@ final class ContentsState {
 struct ContentsIndex {
     private struct Entry {
         let page: Int
-        let y: CGFloat       // top of the entry's destination, in page space (y grows upward)
+        let down: Double     // how far down its page the entry starts, as the page is shown (`ReadingPosition.down`)
         let item: PDFOutline
     }
 
     private let entries: [Entry]
+    /// The rotation of each page with entries: a reading line is measured on its page as shown, as the entries are.
+    private let rotations: [Int: Int]
     var count: Int { entries.count }
 
     init(root: PDFOutline?, document: PDFDocument) {
         var entries: [Entry] = []
+        var rotations: [Int: Int] = [:]
         func collect(_ parent: PDFOutline) {
             for i in 0..<parent.numberOfChildren {
                 guard let item = parent.child(at: i) else { continue }
                 if let destination = item.target, let page = destination.page {
                     let index = document.index(for: page)
                     if index != NSNotFound {
-                        entries.append(Entry(page: index, y: destination.top(on: page), item: item))
+                        entries.append(Entry(page: index, down: destination.down(on: page), item: item))
+                        rotations[index] = page.rotation
                     }
                 }
                 collect(item)
             }
         }
         if let root { collect(root) }
-        // By page, then top to bottom. Ties keep outline order, so the deepest of entries that
+        // By page, then top to bottom as shown. Ties keep outline order, so the deepest of entries that
         // start at the same spot (a part and its first chapter) comes last and wins.
         self.entries = entries.enumerated().sorted { a, b in
             if a.element.page != b.element.page { return a.element.page < b.element.page }
-            if a.element.y != b.element.y { return a.element.y > b.element.y }
+            if a.element.down != b.element.down { return a.element.down < b.element.down }
             return a.offset < b.offset
         }.map(\.element)
+        self.rotations = rotations
     }
 
-    /// The entry being read at `y` on `page`: the last one that starts at or above that point.
+    /// The entry being read at `y` on `page` (an upright page's height; `entry(at:)` for any page).
     func entry(page: Int, y: CGFloat) -> PDFOutline? {
-        lastIndex(page: page, y: y).map { entries[$0].item }
+        entry(at: ReadingPosition(page: page, x: 0, y: Double(y), scale: nil))
+    }
+
+    /// The entry being read at `position`: the last one that starts at or above it, as its page is shown.
+    func entry(at position: ReadingPosition) -> PDFOutline? {
+        lastIndex(position).map { entries[$0].item }
     }
 
     /// The entry being read on a row of pages (`PDFView.readingLines`: the line on each page it crosses, in page
@@ -80,17 +90,18 @@ struct ContentsIndex {
     func entry(lines: [ReadingPosition]) -> PDFOutline? {
         guard let first = lines.first else { return nil }
         for line in lines.dropFirst().reversed() {
-            if let index = lastIndex(page: line.page, y: CGFloat(line.y)), entries[index].page == line.page { return entries[index].item }
+            if let index = lastIndex(line), entries[index].page == line.page { return entries[index].item }
         }
-        return entry(page: first.page, y: CGFloat(first.y))
+        return entry(at: first)
     }
 
-    private func lastIndex(page: Int, y: CGFloat) -> Int? {
+    private func lastIndex(_ position: ReadingPosition) -> Int? {
+        let page = position.page, down = position.down(rotation: rotations[page] ?? 0)
         var low = 0, high = entries.count
         while low < high {
             let mid = (low + high) / 2
             let entry = entries[mid]
-            if entry.page < page || (entry.page == page && entry.y >= y) { low = mid + 1 } else { high = mid }
+            if entry.page < page || (entry.page == page && entry.down <= down) { low = mid + 1 } else { high = mid }
         }
         return low > 0 ? low - 1 : nil
     }
@@ -109,9 +120,17 @@ extension PDFOutline {
 }
 
 extension PDFDestination {
-    /// The destination's top edge in page space; "unspecified" means the top of the page.
-    func top(on page: PDFPage) -> CGFloat {
-        point.y >= kPDFDestinationUnspecifiedValue / 2 ? page.bounds(for: .cropBox).maxY : point.y
+    /// How far down `page` (as shown, turned by its rotation) the destination is (`ReadingPosition.down`); an
+    /// unspecified coordinate is the page's top as shown.
+    func down(on page: PDFPage) -> Double {
+        let box = page.bounds(for: .cropBox), unspecified = kPDFDestinationUnspecifiedValue / 2
+        let x = point.x >= unspecified ? nil : Double(point.x), y = point.y >= unspecified ? nil : Double(point.y)
+        switch (page.rotation % 360 + 360) % 360 {
+        case 90: return x ?? Double(box.minX)
+        case 180: return y ?? Double(box.minY)
+        case 270: return -(x ?? Double(box.maxX))
+        default: return -(y ?? Double(box.maxY))
+        }
     }
 }
 
@@ -533,7 +552,9 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
         if save, let key = bookmarkKey {
             BookmarkStore.shared.rename(editing.id, to: typed, for: key)
         }
-        if let name = bookmarks.first(where: { $0.id == editing.id })?.name, !save || typed.trimmingCharacters(in: .whitespaces).isEmpty {
+        // The row shows the name as saved (spaces and line breaks around it trimmed; the old one if nothing was left).
+        let saved = bookmarkKey.flatMap { key in BookmarkStore.shared.bookmarks(for: key).first { $0.id == editing.id }?.name }
+        if let name = saved ?? bookmarks.first(where: { $0.id == editing.id })?.name {
             editing.cell.configure(title: name, pageLabel: editing.cell.pageLabel, typesetsMath: true)
         }
         if refocus { window?.makeFirstResponder(bookmarkTable) }

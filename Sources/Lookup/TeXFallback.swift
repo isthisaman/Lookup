@@ -66,6 +66,11 @@ final class TeXFallback {
     private let queue = DispatchQueue(label: "local.lookup.tex", qos: .userInitiated)
     /// Formulas being typeset now (by key), so each is asked for once.
     private var pending: Set<String> = []
+    /// Formulas TeX couldn't do, this launch (by key): not tried again until Lookup is next opened or the TeX
+    /// settings change, so installing a missing package and reopening Lookup lets them through.
+    private var failed: Set<String> = []
+    /// Bumped by `forget`: a run started before it doesn't record its failure under the new settings.
+    private var generation = 0
     private let pictures: NSCache<NSString, MathRenderer.Picture> = {
         let cache = NSCache<NSString, MathRenderer.Picture>()
         cache.countLimit = 200
@@ -92,17 +97,17 @@ final class TeXFallback {
             pictures.setObject(picture, forKey: drawn)
             return picture
         }
-        if FileManager.default.fileExists(atPath: cacheDirectory.appendingPathComponent(key + ".failed").path) { return nil }
-        guard !pending.contains(key) else { return nil }
+        guard !failed.contains(key), !pending.contains(key) else { return nil }
         pending.insert(key)
         requestCount += 1
-        let directory = cacheDirectory
+        let directory = cacheDirectory, generation = generation
         queue.async {
             let ok = Self.typeset(latex, display: display, packages: packages, with: pdflatex, into: directory, key: key)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    TeXFallback.shared.pending.remove(key)
-                    if !ok { try? Data().write(to: directory.appendingPathComponent(key + ".failed")) }
+                    let fallback = TeXFallback.shared
+                    fallback.pending.remove(key)
+                    if !ok, fallback.generation == generation { fallback.failed.insert(key) }
                     NotificationCenter.default.post(name: MathText.didChange, object: nil)
                 }
             }
@@ -113,6 +118,8 @@ final class TeXFallback {
     /// Forgets the typeset formulas (Settings: the packages changed, or a different TeX).
     func forget() {
         pictures.removeAllObjects()
+        failed.removeAll()
+        generation += 1
         try? FileManager.default.removeItem(at: cacheDirectory)
     }
 
@@ -179,15 +186,24 @@ final class TeXFallback {
         process.executableURL = pdflatex
         process.arguments = ["-interaction=nonstopmode", "-halt-on-error", "-no-shell-escape", "formula.tex"]
         process.currentDirectoryURL = work
-        let output = Pipe()
+        // Its output goes to a file, read once it's done: reading a pipe to its end would wait for pdflatex however
+        // long it ran, and the time limit would never apply.
+        let outputURL = work.appendingPathComponent("output.txt")
+        guard fm.createFile(atPath: outputURL.path, contents: nil),
+              let output = try? FileHandle(forWritingTo: outputURL) else { return false }
+        defer { try? output.close() }
         process.standardOutput = output
         process.standardError = output
         process.standardInput = FileHandle.nullDevice
         let done = DispatchSemaphore(value: 0)
         process.terminationHandler = { _ in done.signal() }
         do { try process.run() } catch { return false }
-        let log = output.fileHandleForReading.readDataToEndOfFile()   // ends when pdflatex closes its output
-        if done.wait(timeout: .now() + 10) == .timedOut { process.terminate(); return false }
+        if done.wait(timeout: .now() + 10) == .timedOut {
+            process.terminate()
+            _ = done.wait(timeout: .now() + 2)
+            return false
+        }
+        let log = (try? Data(contentsOf: outputURL)) ?? Data()
         guard process.terminationStatus == 0, let measured = measured(fromLog: String(decoding: log, as: UTF8.self)),
               let json = try? JSONEncoder().encode(measured) else { return false }
         do {

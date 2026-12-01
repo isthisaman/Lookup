@@ -293,8 +293,15 @@ final class BookmarkStore {
     }
 
     /// Puts back bookmarks deleted all at once (Undo of Clear All); one made at the same spot meanwhile gives way.
-    func restoreAll(_ list: [Bookmark], for key: BookmarkKey) {
-        for bookmark in list { restore(bookmark, for: key) }
+    /// Returns those that gave way, so Redo can bring them back.
+    @discardableResult
+    func restoreAll(_ list: [Bookmark], for key: BookmarkKey) -> [Bookmark] {
+        let ids = Set(list.map(\.id))
+        var displaced: [Bookmark] = []
+        for bookmark in list {
+            displaced += restore(bookmark, for: key).filter { !ids.contains($0.id) && !displaced.contains($0) }
+        }
+        return displaced
     }
 
     private func changed() {
@@ -303,12 +310,14 @@ final class BookmarkStore {
 }
 
 /// Bookmarks removed at once (Clear All, or several selected in the panel), for Undo: the bookmarks, their PDF, what
-/// Edit ▸ Undo calls it, and the undo list it's on.
+/// Edit ▸ Undo calls it, and the undo list it's on. `displaced`: bookmarks made at their spots meanwhile, which gave
+/// way when Undo put them back (Redo brings those back).
 final class ClearedBookmarks: NSObject {
     let bookmarks: [Bookmark]
     let key: BookmarkKey
     let name: String
     weak var undoManager: UndoManager?
+    var displaced: [Bookmark] = []
 
     init(_ bookmarks: [Bookmark], key: BookmarkKey, name: String = "Clear All Bookmarks", undoManager: UndoManager?) {
         self.bookmarks = bookmarks
@@ -330,13 +339,15 @@ final class BookmarkClearUndo: NSObject {
     }
 
     @objc private func putBack(_ record: ClearedBookmarks) {
-        BookmarkStore.shared.restoreAll(record.bookmarks, for: record.key)
+        record.displaced = BookmarkStore.shared.restoreAll(record.bookmarks, for: record.key)
         record.undoManager?.registerUndo(withTarget: self, selector: #selector(removeAgain(_:)), object: record)
         record.undoManager?.setActionName(record.name)
     }
 
     @objc private func removeAgain(_ record: ClearedBookmarks) {
         for bookmark in record.bookmarks { BookmarkStore.shared.delete(bookmark.id, for: record.key) }
+        for bookmark in record.displaced { BookmarkStore.shared.add(bookmark, for: record.key) }
+        record.displaced = []
         registerPuttingBack(record)
     }
 }
@@ -373,7 +384,7 @@ extension ReaderTab {
     /// `position`.
     func bookmarkName(at position: ReadingPosition, lines: [ReadingPosition]) -> String {
         let entry = contents.root == nil ? nil
-            : lines.isEmpty ? contents.index.entry(page: position.page, y: CGFloat(position.y)) : contents.index.entry(lines: lines)
+            : lines.isEmpty ? contents.index.entry(at: position) : contents.index.entry(lines: lines)
         let chapter = entry?.displayLabel
         return BookmarkNaming.name(chapter: chapter, pageLabel: document.pageLabel(at: position.page) ?? "\(position.page + 1)")
     }

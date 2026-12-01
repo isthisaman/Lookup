@@ -118,12 +118,31 @@ MainActor.assumeIsolated {
     store.forget(store.entry(for: key)!)
     check("forgetting removes the entry and its files", store.entry(for: key) == nil && !FileManager.default.fileExists(atPath: files.copy.path))
 
+    // A reading stopped before the file changed isn't carried on: another file's pages would be mixed in.
+    let other = books.appendingPathComponent("other.pdf")
+    try! FileManager.default.copyItem(at: scannedSource, to: other)
+    let otherDocument = PDFDocument(url: other)!
+    let stopped = store.entryForReading(BookmarkKey(document: otherDocument, url: other), url: other, document: otherDocument)
+    let journal = store.files(for: stopped).journal
+    try! Data("{}\n".utf8).write(to: journal)
+    try! FileManager.default.removeItem(at: other)
+    try! FileManager.default.copyItem(at: plainSource, to: other)
+    let changed = PDFDocument(url: other)!
+    let fresh = store.entryForReading(BookmarkKey(document: changed, url: other), url: other, document: changed)
+    check("reading a changed file again starts afresh, its old journal gone", fresh.id != stopped.id && fresh.pageCount == changed.pageCount
+          && !FileManager.default.fileExists(atPath: journal.path))
+    store.forget(fresh)
+
     // An unreadable index is set aside, never written over.
     try! Data("not json".utf8).write(to: store.indexURL)
     store.reload()
     check("an unreadable index reads as empty", store.entry(for: key) == nil)
     let names = (try? FileManager.default.contentsOfDirectory(atPath: store.folder.path)) ?? []
     check("…and is kept aside", names.contains { $0.hasPrefix("index-unreadable-") }, names.joined(separator: ", "))
+    let keptCopy = store.folder.appendingPathComponent("kept.pdf")
+    try! Data("x".utf8).write(to: keptCopy)
+    store.removeUnusedFiles(inUse: [])
+    check("…and while it's aside, no book's copy is removed as unused", FileManager.default.fileExists(atPath: keptCopy.path))
 }
 
 print("RESULT \(failures == 0 ? "PASS" : "FAIL")")

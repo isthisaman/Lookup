@@ -552,9 +552,17 @@ final class FindController: NSObject, NSTextFieldDelegate {
         let shown = view.convert(box, from: page)
         let clear = view.bounds.insetBy(dx: 8, dy: FindLook.margin + FindLook.height + 8)
         guard !clear.contains(shown) else { return }
-        let above = view.bounds.height / 3 / max(view.scaleFactor, 0.01)
-        let x = shown.minX >= clear.minX && shown.maxX <= clear.maxX ? kPDFDestinationUnspecifiedValue : max(0, box.minX - 20)
-        view.go(to: PDFDestination(page: page, at: NSPoint(x: x, y: box.maxY + above)))
+        let clearSideways = shown.minX >= clear.minX && shown.maxX <= clear.maxX
+        guard page.rotation % 360 != 0 else {
+            let above = view.bounds.height / 3 / max(view.scaleFactor, 0.01)
+            let x = clearSideways ? kPDFDestinationUnspecifiedValue : max(0, box.minX - 20)
+            view.go(to: PDFDestination(page: page, at: NSPoint(x: x, y: box.maxY + above)))
+            return
+        }
+        // A turned page: where the view's top-left corner should go is worked out as shown, then taken to the page's
+        // own space, whose axes are turned (the match a third of the way down, the view moved sideways only if needed).
+        let left = clearSideways ? view.bounds.minX : shown.minX - 20
+        view.go(to: PDFDestination(page: page, at: view.convert(NSPoint(x: left, y: shown.maxY + view.bounds.height / 3), to: page)))
     }
 
     /// The pages from the view's top edge to its bottom edge.

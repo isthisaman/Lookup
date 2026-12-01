@@ -57,8 +57,8 @@ final class MarkerMode {
 enum HighlightMaker {
     /// Whether the selection has any text that isn't just spaces.
     static func hasText(_ selection: PDFSelection?) -> Bool {
-        guard let text = selection?.string else { return false }
-        return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        guard let selection else { return false }
+        return CleanText.hasText(selection)
     }
 
     /// A highlight of `selection`: its pieces of the pages' text, one rect per line, its cleaned text.
@@ -76,7 +76,7 @@ enum HighlightMaker {
         }
         let rects = lineRects(of: selection, in: document)
         guard !pieces.isEmpty, !rects.isEmpty else { return nil }
-        let text = CleanText.text(of: selection) ?? selection.string ?? ""
+        let text = CleanText.text(of: selection) ?? CleanText.laidOutText(of: selection) ?? ""
         return Highlight(color: color, pieces: HighlightLogic.union(pieces), rects: rects, text: text)
     }
 
@@ -343,7 +343,10 @@ extension ReaderView {
 
     func remove(_ target: NoteTarget) {
         let new = isEditingNew(target)
-        if noteEditor?.target == target { finishNoteEditor(noteEditor?.textView.string ?? "", save: false) }
+        if let editor = noteEditor, editor.target == target {
+            // From a right-click menu, the keys are still in the box: back to the page with them.
+            finishNoteEditor(editor.textView.string, save: false, refocus: window?.firstResponder === editor.textView)
+        }
         switch target {
         case .highlight(let id): applyHighlightChange(HighlightChange(removedHighlights: [id]), name: "Remove Highlight")
         case .note(let id): applyHighlightChange(HighlightChange(removedNotes: [id]), name: new ? nil : "Delete Note")
@@ -454,7 +457,8 @@ extension ReaderView {
         guard let editor = noteEditor, let page = document?.page(at: editor.anchor.page) else { return }
         let anchor = convert(editor.anchor.rect, from: page)
         if closingIfAway, !bounds.insetBy(dx: -40, dy: -40).intersects(anchor) {
-            finishNoteEditor(editor.textView.string, save: true)
+            // Scrolled away: the keys, still in the box, go back to the page.
+            finishNoteEditor(editor.textView.string, save: true, refocus: window?.firstResponder === editor.textView)
             return
         }
         let size = NSSize(width: NoteLook.editorWidth, height: editor.fittingHeight)
@@ -604,10 +608,27 @@ extension ReaderView {
     func markerMouseUp(_ event: NSEvent) {
         guard let marker, marker.isOn else { return }
         if highlightSelection(openingNote: marker.notesOn) { return }
-        guard marker.notesOn, let press = pressPoint,
+        guard marker.notesOn, let press = pressPoint, event.clickCount < 2,
               hypot(event.locationInWindow.x - press.x, event.locationInWindow.y - press.y) <= 3,
               !isLinkInsidePDF(at: event) else { return }
-        addFreeNote(atView: convert(event.locationInWindow, from: nil))
+        // Not at once: this may be the first click of a double-click, which selects a word instead.
+        pendingNotePoint = convert(event.locationInWindow, from: nil)
+        perform(#selector(placePendingFreeNote), with: nil, afterDelay: NSEvent.doubleClickInterval)
+    }
+
+    /// The free note a plain click in note mode asked for, now that no second click came (checks call it at once).
+    @objc func placePendingFreeNote() {
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(placePendingFreeNote), object: nil)
+        guard let point = pendingNotePoint else { return }
+        pendingNotePoint = nil
+        guard marker?.notesOn == true, window != nil else { return }
+        addFreeNote(atView: point)
+    }
+
+    func cancelPendingFreeNote() {
+        guard pendingNotePoint != nil else { return }
+        pendingNotePoint = nil
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(placePendingFreeNote), object: nil)
     }
 
     /// Marker mode's keys: 1–8 pick a colour, Esc ends note mode, then marker mode. True if the key was used.
@@ -706,8 +727,10 @@ extension ReaderWindowController {
     func addNoteHere(pointer: NSPoint? = nil) {
         guard let view = selectedTab?.pdfView, let window else { return }
         if view.highlightSelection(openingNote: true) { return }
-        let point = view.convert(pointer ?? view.pointerLocation?() ?? window.mouseLocationOutsideOfEventStream, from: nil)
-        if view.bounds.contains(point), view.page(for: point, nearest: false) != nil {
+        let windowPoint = pointer ?? view.pointerLocation?() ?? window.mouseLocationOutsideOfEventStream
+        let point = view.convert(windowPoint, from: nil)
+        // Only where the page shows (not under the colour palette, the page box or a peeking sidebar).
+        if view.bounds.contains(point), view.isPointerOnPage(windowPoint), view.page(for: point, nearest: false) != nil {
             if let id = view.highlightID(atView: point) {
                 view.openNoteEditor(for: .highlight(id))
             } else {
@@ -738,7 +761,7 @@ extension ReaderWindowController {
         let entries = items.map { item -> HighlightExport.Entry in
             let position = item.position(rotation: rotation(item.page))
             let chapter = tab.contents.root == nil ? nil
-                : tab.contents.index.entry(page: position.page, y: CGFloat(position.y))?.displayLabel
+                : tab.contents.index.entry(at: position)?.displayLabel
             let label = document.pageLabel(at: item.page) ?? "\(item.page + 1)"
             switch item {
             case .highlight(let highlight):

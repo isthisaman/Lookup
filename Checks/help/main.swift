@@ -290,6 +290,13 @@ final class HelpHarness {
         await pause(50)
         check("no match: empty list and a message", help.listed.isEmpty && help.topic == nil
               && help.page.string.hasPrefix("No help topics match"))
+        // The field's × (or Esc) clears it without typing: only its action comes.
+        help.searchField.stringValue = ""
+        _ = help.searchField.sendAction(help.searchField.action, to: help.searchField.target)
+        await pause(50)
+        check("clearing the search with its × lists every topic again", help.listed.count > 5, "\(help.listed.count)")
+        search(help, "zzqqxx")
+        await pause(50)
         search(help, "split")
         await pause(50)
         let before = help.topic?.id

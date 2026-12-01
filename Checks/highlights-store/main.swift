@@ -65,6 +65,19 @@ check("across pages: starts on the first page, ends on the last", acrossPages.fi
 // Lines in reading order (as PDFKit gives them): the last is the end, even when it's higher up (a second column).
 let twoColumns = highlight("cols", [piece(2, 0, 90)], [line(2, x: 72, y: 100, width: 220), line(2, x: 320, y: 700, width: 220)])
 check("in two columns the last line is the one in the second column", twoColumns.lastLine == line(2, x: 320, y: 700, width: 220))
+// On a turned page, a highlight starts at its line's corner that is top-left as shown, and going there puts the view a
+// little above it, at the page's left edge as shown (page space is turned: "up" runs along x at 90° and 270°).
+let turned = highlight("turned", [piece(1, 0, 10)], [line(1, x: 100, y: 500, width: 200)])
+let box = CGRect(x: 0, y: 0, width: 612, height: 792)
+let corners = [0, 90, 180, 270].map { turned.start(rotation: $0) }.map { "\(Int($0.x)),\(Int($0.y))" }
+check("a turned page: the start is the shown top-left corner", corners == ["100,512", "100,500", "300,500", "300,512"], "\(corners)")
+let jumps = [0, 90, 180, 270].map { HighlightItem.highlight(turned).jumpPosition(rotation: $0, box: box) }.map { "\(Int($0.x)),\(Int($0.y))" }
+check("…going to it: a little above, at the shown left edge", jumps == ["0,536", "76,0", "612,476", "324,792"], "\(jumps)")
+// Two on one line of a page turned 180°: the one on the left as shown (higher page x) first.
+let leftShown = highlight("left", [piece(1, 0, 5)], [line(1, x: 400, y: 300, width: 50)])
+let rightShown = highlight("right", [piece(1, 10, 5)], [line(1, x: 100, y: 300, width: 50)])
+let sameLine = HighlightLogic.inPageOrder([.highlight(rightShown), .highlight(leftShown)], rotation: { _ in 180 })
+check("a turned page: two on one line in order as shown", sameLine.map(\.id) == [HighlightItem.highlight(leftShown).id, HighlightItem.highlight(rightShown).id])
 // The pencil goes just after the line's end as the page is shown.
 let lineRect = CGRect(x: 100, y: 500, width: 200, height: 12)
 let s = PageMarks.pencilSize
@@ -126,6 +139,11 @@ check("saved and read back", loaded == [saved])
 check("matching finds a PDF's entry by path", BookmarkMatching.index(in: [saved], path: "/b.pdf", pdfID: nil, pageCount: 3, exists: { _ in true }) == 0)
 check("and a moved one by its file number", BookmarkMatching.index(in: [saved], path: "/c.pdf", pdfID: nil, pageCount: 3, fileID: "vol:9",
                                                                      exists: { $0 == "/c.pdf" }) == 0)
+
+// The Highlights list's page label is as wide as it needs ("xxxviii"), at least as wide as a short number's.
+check("Highlights rows: a short page number keeps the usual width, a long label gets more",
+      HighlightCellView.pageWidth(for: "12") == 34 && HighlightCellView.pageWidth(for: "xxxviii") > 34,
+      "\(HighlightCellView.pageWidth(for: "xxxviii"))")
 
 print("\(passes) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

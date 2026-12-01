@@ -31,6 +31,16 @@ struct ReadingPosition: Codable, Equatable, Sendable {
         }
     }
 
+    /// How far right on its page this point is as the page is shown (bigger is further right), like `down`.
+    func across(rotation: Int) -> Double {
+        switch (rotation % 360 + 360) % 360 {
+        case 90: y
+        case 180: -x
+        case 270: -y
+        default: x
+        }
+    }
+
     /// Whether this is earlier in the PDF than `other`: an earlier page, or higher up the same one (as shown, on a
     /// page with that `rotation`) by more than a couple of points.
     func comesBefore(_ other: ReadingPosition, rotation: Int = 0) -> Bool {
@@ -81,7 +91,9 @@ extension PDFView {
     /// and its change notice comes before it's right again.)
     var pagesInView: ClosedRange<Int>? {
         guard let document, document.pageCount > 0 else { return nil }
-        let edges = [NSPoint(x: bounds.midX, y: bounds.minY + 1), NSPoint(x: bounds.midX, y: bounds.maxY - 1)]
+        // A quarter in from each side too: with two pages side by side, the middle is the gap between them.
+        let xs = [bounds.minX + bounds.width / 4, bounds.midX, bounds.maxX - bounds.width / 4]
+        let edges = xs.flatMap { x in [NSPoint(x: x, y: bounds.minY + 1), NSPoint(x: x, y: bounds.maxY - 1)] }
             .compactMap { page(for: $0, nearest: true) }.map { document.index(for: $0) }
         guard let first = edges.min(), let last = edges.max() else { return nil }
         return first...last

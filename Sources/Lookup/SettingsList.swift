@@ -403,13 +403,14 @@ final class SettingsForm: NSView {
         case let .number(label, range, step, unit, get, set):
             let caption = NSTextField(labelWithString: label)
             let unitLabel = NSTextField(labelWithString: unit)
+            // No limits on the formatter: a number out of range would keep the cursor in the field. It's brought
+            // into range when stored, and stored when typing ends any way (Return, Tab, a click elsewhere, closing).
             let formatter = NumberFormatter()
             formatter.numberStyle = .none
-            formatter.minimum = NSNumber(value: range.lowerBound)
-            formatter.maximum = NSNumber(value: range.upperBound)
             formatter.allowsFloats = false
             let field = NSTextField()
             field.formatter = formatter
+            field.cell?.sendsActionOnEndEditing = true
             field.alignment = .right
             field.widthAnchor.constraint(equalToConstant: 52).isActive = true
             let stepper = NSStepper()
@@ -421,7 +422,7 @@ final class SettingsForm: NSView {
                 field.setAccessibilityLabel(label)
                 stepper.setAccessibilityLabel(label)
             }
-            connect(field) { set(field.integerValue) }
+            connect(field) { set(min(max(field.integerValue, range.lowerBound), range.upperBound)) }
             connect(stepper) { set(Int(stepper.doubleValue)) }
             updates.append {
                 let current = get(), enabled = setting.isEnabled()
@@ -648,7 +649,14 @@ final class ShortcutListView: NSView {
             list.widthAnchor.constraint(equalTo: stack.widthAnchor),
             messageLabel.widthAnchor.constraint(equalTo: stack.widthAnchor),
         ])
-        NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: ShortcutStore.didChange, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(storeChanged), name: ShortcutStore.didChange, object: nil)
+        refresh()
+    }
+
+    /// Shortcuts changed (here, Restore Defaults, another window): the last assignment's message is out of date. (An
+    /// assignment here writes its own message after this.)
+    @objc private func storeChanged() {
+        messageLabel.stringValue = ""
         refresh()
     }
 

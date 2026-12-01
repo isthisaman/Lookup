@@ -491,11 +491,13 @@ extension ReaderView {
         return preview.frame.insetBy(dx: -reach, dy: -reach).contains(point)
     }
 
-    /// Whether nothing (a panel, a peeking sidebar, the ⌘K bar, the page box) covers the page at `windowPoint`.
+    /// Whether nothing (a panel, a peeking sidebar, the ⌘K bar, the page box, a note box, the reading progress box)
+    /// covers the page at `windowPoint`. (The link preview counts as the page: the pointer may rest on it.)
     func isPointerOnPage(_ windowPoint: NSPoint) -> Bool {
         guard let content = window?.contentView,
               let hit = content.hitTest(content.superview?.convert(windowPoint, from: nil) ?? windowPoint) else { return false }
-        return hit.isDescendant(of: self) && !hit.isDescendant(of: pageBox)
+        let covers: [NSView?] = [pageBox, noteEditor, readingBox]
+        return hit.isDescendant(of: self) && !covers.contains { $0.map { hit.isDescendant(of: $0) } ?? false }
     }
 
     /// While the pointer is on a link or its preview: still there (and the window still in front)? Then show the

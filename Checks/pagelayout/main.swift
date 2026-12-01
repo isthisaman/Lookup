@@ -94,6 +94,8 @@ final class PageLayoutHarness {
         await pause(200)
         check("Fit Page with two pages: the whole spread in view", wholeRowInView(41, partner: 42),
               "page \(page + 1), scale \(view.scaleFactor)")
+        check("…both its pages count as in view (Find highlights both)", view.pagesInView.map { $0.contains(41) && $0.contains(42) } == true,
+              "\(String(describing: view.pagesInView))")
 
         // Unloaded (3 tabs at most keep a view) and shown again: the same layout, Cover Alone and fit.
         let before = view
@@ -125,6 +127,10 @@ final class PageLayoutHarness {
             a.go(to: doc.page(at: 3)!)
             await pause(200)
             check("…going to a page shows it", a.currentPage.map { doc.index(for: $0) } == 3)
+            a.go(to: doc.page(at: 4)!)
+            await pause(200)
+            check("…turning the page updates the page box (the scroll position may not move)",
+                  a.pageBox.field.stringValue == (doc.pageLabel(at: 4) ?? "5"), a.pageBox.field.stringValue)
             a.setPageLayout(.singlePageContinuous)
             await pause(200)
             check("back to Single Page Continuous: nothing saved for it", a.displayMode == .singlePageContinuous

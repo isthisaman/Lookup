@@ -66,9 +66,9 @@ enum SaveCopy {
         let manager = FileManager.default
         var isFolder: ObjCBool = false
         if manager.fileExists(atPath: destination.path, isDirectory: &isFolder), isFolder.boolValue { throw Failure.folderInTheWay }
-        // Copied next to where it goes under a hidden name first, so a half-made copy never takes the file's place.
-        let partial = destination.deletingLastPathComponent()
-            .appendingPathComponent(".\(destination.lastPathComponent).lookup-\(UUID().uuidString)")
+        // Copied next to where it goes under a hidden name first, so a half-made copy never takes the file's place. The
+        // name is short whatever the PDF's is: a long name plus a suffix could pass the 255-byte limit.
+        let partial = destination.deletingLastPathComponent().appendingPathComponent(".lookup-partial-\(UUID().uuidString).pdf")
         do {
             try manager.copyItem(at: source, to: partial)
             try manager.setAttributes([.posixPermissions: 0o644], ofItemAtPath: partial.path)
