@@ -4,7 +4,9 @@ import PDFKit
 /// A window holding several PDFs as tabs, with the tab bar on the side or on top.
 @MainActor
 final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
-    private(set) var tabs: [ReaderTab] = []
+    private(set) var tabs: [ReaderTab] = [] {
+        didSet { FileWatcher.shared.update() }   // the open files' watches follow the tabs
+    }
     private(set) var selectedIndex = -1
     var selectedTab: ReaderTab? { tabs.indices.contains(selectedIndex) ? tabs[selectedIndex] : nil }
     var onClose: (() -> Void)?
@@ -842,7 +844,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
     /// temporary folder), showing `document`, each at the same spot. An open find bar opens again with its query.
     func moveTabs(from oldURL: URL, to newURL: URL, document: PDFDocument) {
         let oldPath = oldURL.standardizedFileURL.path
-        let affected = tabs.filter { $0.url.standardizedFileURL.path == oldPath }
+        let affected = tabs.filter { FileRename.samePlace($0.url.standardizedFileURL.path, oldPath) }
         changing(affected, reloadingStripOffScreen: true) {
             let oldSources = affected.map(\.source)
             for tab in affected { tab.moveFile(to: newURL, document: document) }
@@ -1309,7 +1311,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         case #selector(mergeAllReaderWindows(_:)), #selector(mergeWindowList(_:)):
             return isKey && !otherReaders.isEmpty
         case #selector(searchTabs(_:)), #selector(searchWindows(_:)), #selector(findInPDF(_:)), #selector(findNextMatch(_:)),
-             #selector(findPreviousMatch(_:)), #selector(saveCopy(_:)):
+             #selector(findPreviousMatch(_:)), #selector(saveCopy(_:)), #selector(renameFile(_:)):
             return isKey && selectedTab != nil
         case #selector(findWithSelection(_:)):
             return isKey && selectionForFind != nil
@@ -1381,6 +1383,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
     func windowWillClose(_ notification: Notification) {
         window?.makeFirstResponder(nil)   // ends a rename in the bookmark list (or any typing), keeping what's typed
         isClosed = true
+        FileWatcher.shared.update()
         watchSplitGestures(false)
         closeTabSearch(restoreFocus: false)
         find?.close(restoreFocus: false)
@@ -1428,7 +1431,8 @@ extension ReaderWindowController: TabStripDelegate {
                                 ("Close Other Tabs", #selector(closeOtherTabs(_:))),
                                 (Commands.openInSplit.title, #selector(openTabInSplitFromMenu(_:))),
                                 (Commands.openInNewWindow.title, #selector(openTabInNewWindowFromMenu(_:))),
-                                ("Show in Finder", #selector(showInFinder(_:)))] {
+                                ("Show in Finder", #selector(showInFinder(_:))),
+                                (Commands.renameFile.title, #selector(renameTabFromMenu(_:)))] {
             if action == #selector(openTabInSplitFromMenu(_:)) { menu.addItem(.separator()) }
             menu.addItem(tabMenuItem(title, action, tab: index))
         }

@@ -75,8 +75,8 @@ imports Sparkle, so checks never link it and `Updates.checker` is nil there), li
 change into `Checks/out/build/swiftmath/libSwiftMath.a`, Swift 5 mode). Window-free ones (shortcuts,
 contents-index, search-matcher, search-titles, find-matcher, navigation, split-layout, page-numbers, folder-scan,
 help-content, link-layout, page-colors, copy-text, bookmarks-store, highlights-store, math-text, page-analysis, ocr-layout,
-ocr-writer, ocr-store, ocr-engine, ocr-display, save-copy) just run; one that ends with a non-zero status and no FAIL line (a crash takes its unwritten lines along) fails. Test apps (animation, bookmarks, contents, find, fitpage, help, highlights, history, library,
-linkclick, linkpreview, math, memory, ocr, pagebox, pagecolors, pagelayout, copytext, peek, savecopy, search, split, tabs, windows) get their
+ocr-writer, ocr-store, ocr-engine, ocr-display, save-copy, file-rename) just run; one that ends with a non-zero status and no FAIL line (a crash takes its unwritten lines along) fails. Test apps (animation, bookmarks, contents, find, fitpage, help, highlights, history, library,
+linkclick, linkpreview, math, memory, ocr, pagebox, pagecolors, pagelayout, copytext, peek, rename, savecopy, search, split, tabs, windows) get their
 own bundle id `local.lookup.test.<id>` (`build/Lookup.app` shares UserDefaults with the owner's real app), are built
 in `Checks/out/build/apps.noindex/` (Spotlight skips it) and taken off Launch Services' list (`lsregister -u`) as soon as
 they quit: they claim PDFs, so otherwise every one showed in Finder's Open With and in Spotlight. They report
@@ -781,6 +781,35 @@ The sheet (`SaveCopySheetDelegate`) and the copy refuse the PDF itself and any P
   stay; contents state is remade). The window's undo list is cleared (its steps name the old file). Recent PDFs get
   the kept copy; the session saves it.
 - Checks: save-copy (window-free) and the savecopy test app (quiet).
+
+**Renaming** (FileRename.swift, FileWatcher.swift, Rename.swift; File ▸ Rename… and a tab's Rename…, command
+`renameFile`, no default shortcut; the plan, measurements and 24 risks in Plans/rename.md).
+- **The sheet** (`beginRenaming`, an `NSAlert` with `RenameSheetChecker`): the name without its extension, Rename greyed
+  out with the reason under the field while `FileRename.problem` has one (empty, "/" or ":", a leading ".", over 255
+  bytes counted decomposed, another file's name; a change of case only is fine). A PDF in a temporary folder gets Save a
+  Copy's sheet instead (the owner's choice). `rename(_:to:)` (checks call it) checks again, renames with `renamex_np`
+  `RENAME_EXCL` (never over another file, even one made a moment ago; a case change works), then `fileMoved`.
+- **`AppDelegate.fileMoved(from:to:)`** is the one "this file is now there" step, for Lookup's rename, a rename or move
+  elsewhere, and Save a Copy's kept copy (`keepCopy` calls it): typing ends first, the stores' entries move, a reading
+  follows (`OCRReader.fileMoved`), ⇧⌘T's items are rewritten (`RecentlyClosed.fileMoved`), the PDF is **opened again**
+  from the new path (a `PDFDocument` keeps the path it came from: highlights are saved under it, and the Highlights
+  list keeps its key) and every window's tabs move (`moveTabs`, matched with `FileRename.samePlace`), then Open Recent
+  and the file's watch (`FileWatcher.moved`, at once: a second rename right after must still find it). Nothing if the
+  tabs are there already.
+- **`FileWatcher`** (Foundation only, for the Linux app's sake): one kqueue watch (`O_EVTONLY`, `.rename/.delete/.revoke`)
+  per open file, made to match the open tabs' paths after any change (`tabs` didSet, window close: a zero-delay timer,
+  `update`; `updateNow` for checks), never counted up and down. An event asks the file where it is (`F_GETPATH`) and
+  `onMove`s the tabs there, except into a Trash (`.Trash`, `.Trashes`: the tabs stay, so Put Back changes nothing).
+  A renamed folder sends nothing: `applicationDidBecomeActive` → `recheck`. A "deleted" event drops the watch only if
+  the file is really gone (`fstat` links 0: replaced on save, deleted; a case change also says "deleted"), then the
+  file now at that path is watched. Paths are compared with `samePlace` (folders with links followed and "/private"
+  dropped, the name exactly: `/var/folders` and `/private/var/folders` are one place, a case change isn't).
+- **Renamed while unwatched** (Lookup closed, the tab closed): each `SavedTab` keeps a file bookmark (`bookmarkData`,
+  ~1.1 KB, ~1.4 ms to make) and its page count; reopening (session, ⇧⌘T) calls `located()`, which only when the path
+  is gone resolves it (`.withoutUI`, `.withoutMounting`), not into a Trash, and only if the page count matches.
+- **The stores' guard:** `SavedEntries.index(for:)` moves an entry only to a path that exists, so a stale key (an Undo
+  step, a timer) never moves a renamed PDF's entry back.
+- Checks: file-rename (window-free) and the rename test app (quiet).
 
 **PDFKit's page analysis is off** (`ReaderView.turnOffPageAnalysis`: the private `documentAnalysisEnabled`, set in
 `init` before any PDF, only if PDFKit responds to it). On by default, it scans the pages in view with Vision on

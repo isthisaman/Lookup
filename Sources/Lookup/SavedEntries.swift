@@ -74,7 +74,8 @@ final class SavedEntries<Entry: SavedPDFEntry & Codable> {
     var hasRead: Bool { loaded != nil }
 
     /// The index of the entry for `key`'s PDF; a renamed or moved one's saved path (and file number) is brought up
-    /// to date and saved first, so read `all` after this.
+    /// to date and saved first, so read `all` after this. Only to a path that exists: something still holding a PDF's
+    /// old path after it was renamed (an Undo step, a timer) must not move its entry back there.
     func index(for key: BookmarkKey) -> Int? {
         var entries = all
         guard let index = BookmarkMatching.index(in: entries, path: key.path, pdfID: key.pdfID, pageCount: key.pageCount,
@@ -85,7 +86,8 @@ final class SavedEntries<Entry: SavedPDFEntry & Codable> {
         case .whenDifferent: newNumber = key.fileID != nil && entries[index].fileID != key.fileID
         case .whenMissing: newNumber = key.fileID != nil && entries[index].fileID == nil
         }
-        if entries[index].path != key.path || newNumber {
+        let moved = entries[index].path != key.path && FileManager.default.fileExists(atPath: key.path)
+        if moved || (newNumber && entries[index].path == key.path) {
             entries[index].path = key.path
             entries[index].fileID = key.fileID ?? entries[index].fileID
             all = entries

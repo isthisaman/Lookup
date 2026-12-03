@@ -132,8 +132,8 @@ final class WindowsHarness {
         }
         if let strip = root(main)?.tabStrip {
             let menu = main.tabStrip(strip, menuForTabAt: 0)
-            check("a tab's right-click menu has Open in Split View and Open in New Window", menu?.items.map(\.title)
-                  == ["Close Tab", "Close Other Tabs", "", "Open in Split View", "Open in New Window", "Show in Finder"],
+            check("a tab's right-click menu has Open in Split View, Open in New Window and Rename…", menu?.items.map(\.title)
+                  == ["Close Tab", "Close Other Tabs", "", "Open in Split View", "Open in New Window", "Show in Finder", "Rename…"],
                   "\(menu?.items.map(\.title) ?? [])")
         }
 

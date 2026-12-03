@@ -43,12 +43,7 @@ enum SaveCopy {
 
     /// Whether `a` and `b` are the same file: the same path (links followed; /private/var is /var), or, both
     /// existing, the same file on the disk (another spelling of its name on a disk that ignores case, a hard link).
-    nonisolated static func isSameFile(_ a: URL, _ b: URL) -> Bool {
-        if plainPath(a) == plainPath(b) { return true }
-        guard let one = try? a.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier,
-              let other = try? b.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier else { return false }
-        return one.isEqual(other)
-    }
+    nonisolated static func isSameFile(_ a: URL, _ b: URL) -> Bool { FileRename.isSameFile(a, b) }
 
     /// Why `source` can't be saved as `destination`, if it can't: it's the PDF itself, or a PDF open in Lookup.
     @MainActor
@@ -86,10 +81,7 @@ enum SaveCopy {
     }
 
     /// The path with links followed and without the "/private" that /var and /tmp really live in.
-    private nonisolated static func plainPath(_ url: URL) -> String {
-        let path = url.standardizedFileURL.resolvingSymlinksInPath().path
-        return path.hasPrefix("/private/") ? String(path.dropFirst("/private".count)) : path
-    }
+    private nonisolated static func plainPath(_ url: URL) -> String { FileRename.plainPath(url.path) }
 }
 
 /// The save sheet's checks: the copy never goes onto the PDF itself, nor replaces another PDF open in Lookup (its tab
@@ -106,7 +98,13 @@ final class SaveCopySheetDelegate: NSObject, NSOpenSavePanelDelegate {
 extension ReaderWindowController {
     /// File ▸ Save a Copy…: the save sheet for the PDF in the half you're in, then the copy.
     @objc func saveCopy(_ sender: Any?) {
-        guard isKey, let tab = selectedTab, let window else { return }
+        guard isKey, let tab = selectedTab else { return }
+        beginSaveCopy(of: tab)
+    }
+
+    /// The save sheet for `tab`'s PDF, then the copy (File ▸ Save a Copy…; Rename… of a PDF in a temporary folder).
+    func beginSaveCopy(of tab: ReaderTab) {
+        guard let window else { return }
         let source = tab.url
         let panel = NSSavePanel()
         let delegate = SaveCopySheetDelegate(source: source)
@@ -143,22 +141,9 @@ extension ReaderWindowController {
 }
 
 extension AppDelegate {
-    /// `oldURL` (a PDF in a temporary folder) was saved as `newURL`: its bookmarks, highlights, notes and read text go
-    /// with it, and every tab reading it reads the kept copy instead, each at the same spot. Text still being read
-    /// carries on and lands on the kept copy.
+    /// `oldURL` (a PDF in a temporary folder) was saved as `newURL`: it's read from there from now on, its bookmarks,
+    /// highlights, notes and read text with it (`fileMoved`, as for a renamed file).
     func keepCopy(of oldURL: URL, at newURL: URL) {
-        let oldURL = oldURL.standardizedFileURL, newURL = newURL.standardizedFileURL
-        guard let tab = readerControllers.flatMap(\.tabs).first(where: { $0.url.standardizedFileURL.path == oldURL.path })
-        else { return }
-        // Typing in progress (a note box, a bookmark's new name) is saved first, under the file it was typed for.
-        for reader in readerControllers { reader.window?.makeFirstResponder(nil) }
-        let key = BookmarkKey(document: tab.source, url: oldURL)
-        BookmarkStore.shared.move(key, to: newURL.path)
-        HighlightStore.shared.move(key, to: newURL.path)
-        if FileManager.default.fileExists(atPath: OCRStore.shared.indexURL.path) { OCRStore.shared.move(key, to: newURL.path) }
-        OCRReader.shared.fileMoved(from: oldURL, to: newURL)
-        guard let document = loadDocument(newURL) else { return }
-        for reader in readerControllers { reader.moveTabs(from: oldURL, to: newURL, document: document) }
-        NSDocumentController.shared.noteNewRecentDocumentURL(newURL)
+        fileMoved(from: oldURL, to: newURL)
     }
 }

@@ -53,6 +53,16 @@ Lookup shows each PDF as a tab in a window. There are several ways to open one.
   empties by itself after a while. Save a copy to keep it: the tab then reads the copy you kept, at the same page,
   and its bookmarks, highlights, notes and read text go with it.
 
+## Renaming a PDF
+
+- {renameFile} (File ▸ Rename…, or Rename… when you right-click a tab) renames the PDF's file. Type the new name
+  without ".pdf", which stays. Every tab of it, in every window, takes the new name at the same page, and its
+  bookmarks, highlights, notes and read text go with it. A PDF from your browser gets Save a Copy instead, since
+  macOS empties its folder later.
+- Renamed or moved in Finder while it's open, a PDF is followed at once (a folder holding it, when you next come back
+  to Lookup). Moved to the Trash, its tab stays as it was, so Put Back changes nothing. Renamed while Lookup was closed,
+  it's found again when you reopen your windows or a closed tab.
+
 ## When Lookup asks for a PDF
 
 Starting Lookup without a PDF (from the Dock, the Applications folder or Spotlight), or clicking its icon in the

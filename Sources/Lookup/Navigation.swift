@@ -200,8 +200,28 @@ struct NavigationHistory: Equatable, Sendable {
 struct SavedTab: Codable, Equatable, Sendable {
     var path: String
     var position: ReadingPosition?
+    /// A macOS file bookmark, which follows the file through renames and moves made while Lookup wasn't watching
+    /// it (closed, or the tab closed), and the PDF's page count, to tell it leads to the same PDF. Optional, so older
+    /// sessions still load.
+    var bookmark: Data? = nil
+    var pageCount: Int? = nil
 
     var url: URL { URL(fileURLWithPath: path) }
+
+    /// The tab with its file where it is now: its path, else (gone from there) where its bookmark leads, if that's
+    /// the same PDF (its page count) and not in a Trash. Asked only when the path is gone, never showing macOS's own
+    /// prompts or mounting a disk.
+    func located() -> SavedTab {
+        guard !FileManager.default.fileExists(atPath: path), let bookmark else { return self }
+        var stale = false
+        guard let url = try? URL(resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting], relativeTo: nil,
+                                 bookmarkDataIsStale: &stale),
+              FileManager.default.fileExists(atPath: url.path), !FileRename.isInTrash(url.path) else { return self }
+        if let pageCount, CGPDFDocument(url as CFURL)?.numberOfPages != pageCount { return self }
+        var found = self
+        found.path = FileRename.shownPath(url.standardizedFileURL.path)
+        return found
+    }
 }
 
 /// A reader window as it's saved: its tabs in order, the selected one, its frame, and its split if any.
@@ -238,6 +258,24 @@ final class RecentlyClosed {
     }
 
     func popLast() -> ClosedItem? { items.popLast() }
+
+    /// A file was renamed or moved: closed tabs of it reopen it at `new`.
+    func fileMoved(from old: String, to new: String) {
+        func moved(_ tab: SavedTab) -> SavedTab {
+            var tab = tab
+            if FileRename.samePlace(tab.path, old) { tab.path = new }
+            return tab
+        }
+        items = items.map { item -> ClosedItem in
+            switch item {
+            case .tab(let tab):
+                return .tab(moved(tab))
+            case .window(var window):
+                window.tabs = window.tabs.map(moved)
+                return .window(window)
+            }
+        }
+    }
 }
 
 /// The windows and tabs open when Lookup last quit, for ⌃⇧T. Kept in UserDefaults.

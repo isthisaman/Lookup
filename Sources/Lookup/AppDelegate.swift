@@ -18,7 +18,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         NSApp.registerUserInterfaceItemSearchHandler(HelpMenuSearch.shared)
     }
 
+    /// A folder holding an open PDF renamed or moved sends nothing: each open file is asked where it is now.
+    func applicationDidBecomeActive(_ notification: Notification) {
+        FileWatcher.shared.recheck()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Open PDFs renamed or moved elsewhere (Finder…): their tabs follow (FileWatcher.swift).
+        FileWatcher.shared.openPaths = { [unowned self] in readerControllers.flatMap(\.tabs).map { $0.url.standardizedFileURL.path } }
+        FileWatcher.shared.onMove = { [unowned self] old, new in fileMoved(from: old, to: new) }
         NSApp.activate()
         NotificationCenter.default.addObserver(self, selector: #selector(ocrReadingFinished(_:)), name: OCRReader.finished, object: nil)
         // LOOKUP_RESTORE_SESSION=1 (`open --env`): reopen the last session, as File ▸ Restore Last Session would, so a
@@ -133,7 +141,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         guard let item = RecentlyClosed.shared.popLast() else { NSSound.beep(); return }
         switch item {
         case .tab(let tab):
-            open(tab.url, in: nil, position: tab.position)
+            open(tab.located().url, in: nil, position: tab.position)
         case .window(let window):
             reopen(window)
         }
@@ -149,6 +157,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// Opens a saved window's tabs in a new window with its frame, and selects the tab that was selected.
     private func reopen(_ saved: SavedWindow) {
+        var saved = saved
+        saved.tabs = saved.tabs.map { $0.located() }   // renamed or moved while Lookup was closed
         // Files open in other windows stay there; a PDF that was in the window twice (both halves of a
         // split) comes back twice.
         let openElsewhere = Set(readerControllers.flatMap { $0.tabs.map(\.url) })

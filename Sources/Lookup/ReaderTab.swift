@@ -72,7 +72,9 @@ final class ReaderTab {
     var position: ReadingPosition? { pdfView?.readingPosition ?? savedPosition }
 
     /// The tab as it's saved with a session or a closed window.
-    var saved: SavedTab { SavedTab(path: url.path, position: position) }
+    var saved: SavedTab {
+        SavedTab(path: url.path, position: position, bookmark: try? url.bookmarkData(), pageCount: source.pageCount)
+    }
 
     /// The tab's page view, created if it was unloaded.
     func loadView() -> ReaderView {

@@ -26,6 +26,7 @@ enum MainMenu {
         add(Commands.restoreSession, to: file)
         file.addItem(.separator())
         add(Commands.saveCopy, to: file)
+        add(Commands.renameFile, to: file)
         // Read Text here too (the owner's choice), a plain copy of the Edit ▸ Find item: same action, so the same
         // enabling and title; ShortcutStore keeps one item per command, so a shortcut shows on the Edit ▸ Find one.
         file.addItem(withTitle: Commands.readText.title, action: Commands.readText.action, keyEquivalent: "")
