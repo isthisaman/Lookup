@@ -167,6 +167,8 @@ ui() {
   sed -e 's/<string>Lookup<\/string>/<string>Test<\/string>/g' -e "s/local.lookup.reader/local.lookup.test.$id/" \
       -e "s#</dict>#<key>LSUIElement</key><$([ $QUIET = 1 ] && echo true || echo false)/>\n</dict>#" \
       Resources/Info.plist > "$app/Contents/Info.plist"
+  # Not a handler of lookup: links, or a link clicked while one is registered could open it instead of Lookup.
+  plutil -remove CFBundleURLTypes "$app/Contents/Info.plist" >/dev/null 2>&1
   codesign --force --sign - "$app" >/dev/null 2>&1
   defaults delete "local.lookup.test.$id" >/dev/null 2>&1
   [ -n "${PREFS:-}" ] && defaults write "local.lookup.test.$id" $PREFS
@@ -219,6 +221,7 @@ wanted ocr-engine && unit ocr-engine "$OUT/ocr-engine" "$P/scanned.pdf"   # real
 wanted ocr-display && unit ocr-display "$OUT/ocr-display" "$P/scanned.pdf"
 wanted save-copy && unit save-copy "$OUT/save-copy" "$P/a.pdf"
 wanted file-rename && unit file-rename "$OUT/file-rename" "$P/a.pdf"
+wanted lookup-link && unit lookup-link "$OUT/lookup-link" "$P/a.pdf"
 
 # Watch which app is in front while the test apps run: in quiet mode it must never be one of them.
 [ -x "$BUILD/front" ] || swiftc -O "$C/tools/front.swift" -o "$BUILD/front" 2>/dev/null \
@@ -247,6 +250,7 @@ wanted linkpreview && ui linkpreview linkpreview "$P/test-500.pdf" "$P/a.pdf"
 wanted pagecolors && ui pagecolors pagecolors "$P/test-500.pdf" "$P/a.pdf"
 wanted ocr && ui ocr ocr "$P/scanned.pdf" "$P/a.pdf"
 wanted rename && ui rename rename "TOC_PDF=$P/toc/toc.pdf" "$P/a.pdf"
+wanted lookuplink && ui lookuplink lookuplink "BOOK_PDF=$P/test-500.pdf" "PDFS=$P" "$P/a.pdf"
 wanted savecopy && ui savecopy savecopy "TOC_PDF=$P/toc/toc.pdf" "SCANNED_PDF=$P/scanned.pdf" "$P/a.pdf"
 wanted history && ui history history "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/d.pdf"
 # LINKCLICK_PDF / LINKCLICK_TEXT: click a link in another PDF (the first whose text contains LINKCLICK_TEXT).

@@ -63,6 +63,14 @@ Lookup shows each PDF as a tab in a window. There are several ways to open one.
   to Lookup). Moved to the Trash, its tab stays as it was, so Put Back changes nothing. Renamed while Lookup was closed,
   it's found again when you reopen your windows or a closed tab.
 
+## Links to a page
+
+A link starting with `lookup:` opens a PDF at a page, from your notes or any app that opens links: for example
+`lookup:///Users/you/Books/Tong.pdf#page=54`. Write the PDF's whole path after the three slashes, with each space as
+`%20`. The page number counts the file's pages from the first, as "#page=" does in other PDF apps, not the numbers
+printed on them. If the PDF is open already, its tab moves to that page, and {goBack} takes you back to where you were.
+A page past the end goes to the last page; a link without one just opens the PDF.
+
 ## When Lookup asks for a PDF
 
 Starting Lookup without a PDF (from the Dock, the Applications folder or Spotlight), or clicking its icon in the
@@ -75,8 +83,8 @@ Dock while no window is open, shows the Open window straight away.
 - **Which window.** PDFs open in the front Lookup window, or in the one you dropped them on or searched in. A new
   window opens only when none is open. To give a tab a window of its own afterwards, use {openInNewWindow}.
 - **Where the tab goes.** At the end of the tab list, and it becomes the current tab.
-- **Which page.** A PDF you open starts at page 1. Reopening a closed tab or restoring the last session returns to
-  the page you were on.
+- **Which page.** A PDF you open starts at page 1, or at the page a `lookup:` link names. Reopening a closed tab or
+  restoring the last session returns to the page you were on.
 - **The recent list.** Every PDF you open joins it, so the search bar and the Dock menu can find it later.
 - **Problems.** A file that isn't a readable PDF, or that has been moved or deleted, gets a message saying so.
 - **Your notes come along.** Highlights, notes and bookmarks are kept apart from the PDF, so they're back whenever

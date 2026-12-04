@@ -75,8 +75,8 @@ imports Sparkle, so checks never link it and `Updates.checker` is nil there), li
 change into `Checks/out/build/swiftmath/libSwiftMath.a`, Swift 5 mode). Window-free ones (shortcuts,
 contents-index, search-matcher, search-titles, find-matcher, navigation, split-layout, page-numbers, folder-scan,
 help-content, link-layout, page-colors, copy-text, bookmarks-store, highlights-store, math-text, page-analysis, ocr-layout,
-ocr-writer, ocr-store, ocr-engine, ocr-display, save-copy, file-rename) just run; one that ends with a non-zero status and no FAIL line (a crash takes its unwritten lines along) fails. Test apps (animation, bookmarks, contents, find, fitpage, help, highlights, history, library,
-linkclick, linkpreview, math, memory, ocr, pagebox, pagecolors, pagelayout, copytext, peek, rename, savecopy, search, split, tabs, windows) get their
+ocr-writer, ocr-store, ocr-engine, ocr-display, save-copy, file-rename, lookup-link) just run; one that ends with a non-zero status and no FAIL line (a crash takes its unwritten lines along) fails. Test apps (animation, bookmarks, contents, find, fitpage, help, highlights, history, library,
+linkclick, linkpreview, lookuplink, math, memory, ocr, pagebox, pagecolors, pagelayout, copytext, peek, rename, savecopy, search, split, tabs, windows) get their
 own bundle id `local.lookup.test.<id>` (`build/Lookup.app` shares UserDefaults with the owner's real app), are built
 in `Checks/out/build/apps.noindex/` (Spotlight skips it) and taken off Launch Services' list (`lsregister -u`) as soon as
 they quit: they claim PDFs, so otherwise every one showed in Finder's Open With and in Spotlight. They report
@@ -810,6 +810,23 @@ The sheet (`SaveCopySheetDelegate`) and the copy refuse the PDF itself and any P
 - **The stores' guard:** `SavedEntries.index(for:)` moves an entry only to a path that exists, so a stale key (an Undo
   step, a timer) never moves a renamed PDF's entry back.
 - Checks: file-rename (window-free) and the rename test app (quiet).
+
+**Links to a page** (LookupLink.swift, `AppDelegate.open(_ link:)`; Help ▸ Opening PDFs). `lookup:///abs/path.pdf#page=54`
+opens a PDF at a page (the file's own page from 1, as `#page=` means elsewhere; printed labels aren't used), for notes
+kept in other apps. Lookup has its own link type (`CFBundleURLTypes`) because macOS hands a *file* link to an app
+without its `#page=` (measured with a probe app: NSWorkspace and `open -a` both drop it). The link arrives in
+`application(_:open:)` like a file, at launch before `applicationDidFinishLaunching` (measured), so the "no file came:
+Open panel" check sees its tab. `LookupLink` (pure, Foundation only) refuses `lookup://Users/…` (the host would be
+lost from the path), takes `page=` from the fragment or the query, and counts page < 1 as none.
+- **The path as the disk spells it** (`FileRename.realPath`, `F_GETPATH`, then `shownPath`): a link written with other
+  capitals or through a folder link would otherwise open a second tab, miss the PDF's saved bookmarks, highlights and
+  read text (matched by exact path, and the file exists, so no fallback), and look renamed to `FileWatcher`.
+- `open(url, in: nil)` puts the tab on screen synchronously (an unloaded tab is restored first), so `go(to: page)`
+  right after it sticks; past the end goes to the last page. Only a PDF that was open already records a jump (⌘[).
+- Test apps must not claim the scheme: `checks.sh` removes `CFBundleURLTypes` from their Info.plist with
+  `plutil -remove` (a `sed` range would stop at the inner `</array>`). Launch Services won't bind a scheme for an app
+  in a temporary folder ("launch-disabled in-temp-dir"), so link probes go in `Checks/out/*.noindex`.
+- Checks: lookup-link (window-free) and the lookuplink test app (quiet).
 
 **PDFKit's page analysis is off** (`ReaderView.turnOffPageAnalysis`: the private `documentAnalysisEnabled`, set in
 `init` before any PDF, only if PDFKit responds to it). On by default, it scans the pages in view with Vision on

@@ -49,5 +49,17 @@
 			</array>
 		</dict>
 	</array>
+	<!-- lookup:///path/to/file.pdf#page=54 opens a PDF at a page (LookupLink.swift). Test apps drop this (checks.sh). -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>Lookup page link</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>lookup</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

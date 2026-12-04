@@ -15,6 +15,7 @@ A fast, minimal PDF reader for macOS, written in Swift with Apple's own PDFKit.
 - **Page colours**: sepia, dark, or your own.
 - **Clean copying**: copied text comes out as paragraphs, without the line breaks and split words of the page.
 - **Scanned books**: Lookup can read their text, so you can find and copy it.
+- **Links to a page** for your notes: `lookup:///path/to/book.pdf#page=54` opens the PDF at that page.
 - Every shortcut can be changed in Settings, and Help (`⌘?`) explains everything.
 
 ## Requirements

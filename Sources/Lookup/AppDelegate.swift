@@ -53,9 +53,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
 
-    /// Finder double-click, "Open With", drop on Dock icon, `open -a Lookup file.pdf`.
+    /// Finder double-click, "Open With", drop on Dock icon, `open -a Lookup file.pdf`, and lookup: links (at launch they
+    /// arrive before `applicationDidFinishLaunching`, like files, so no Open panel shows).
     func application(_ application: NSApplication, open urls: [URL]) {
-        open(urls)
+        for url in urls {
+            if url.isFileURL { open(url, in: nil) } else if let link = LookupLink(url) { open(link) }
+        }
+    }
+
+    /// Opens a lookup: link's PDF, or shows it if it's open, and goes to its page (past the end: the last page). Only a
+    /// PDF that was open already records the move as a jump, so ⌘[ goes back to where the reader was.
+    @discardableResult
+    func open(_ link: LookupLink) -> ReaderWindowController? {
+        // Spelled as the disk does (capitals, links followed), so a tab of this PDF is found, and its bookmarks and
+        // highlights with it. A file that isn't there gets open's usual message.
+        let url = URL(fileURLWithPath: FileRename.realPath(link.path) ?? link.path).standardizedFileURL
+        let wasOpen = readerControllers.contains { $0.indexOfTab(for: url) != nil }
+        // The tab is on screen when open returns, its view sized and at its own place (a tab that had been unloaded
+        // too), so moving now isn't undone.
+        guard let reader = open(url, in: nil) else { return nil }
+        guard let index = link.page, let view = reader.selectedTab?.pdfView, let document = view.document,
+              document.pageCount > 0, let page = document.page(at: min(index, document.pageCount - 1)) else { return reader }
+        if wasOpen { view.recordingJump { view.go(to: page) } } else { view.go(to: page) }
+        return reader
     }
 
     /// Clicking the Dock icon with no windows open shows the Open panel; with only minimised ones, AppKit brings

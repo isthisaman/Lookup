@@ -50,6 +50,18 @@ enum FileRename {
         return path
     }
 
+    /// The path of the file at `path` as the disk spells it: links followed, its own capitals ("/users/ME/a.PDF" on a
+    /// disk that ignores case), in the form `shownPath` gives. The file is asked (`F_GETPATH`), as `FileWatcher` asks
+    /// it where it is, so a tab opened at this path never looks renamed to the watcher. Nil if it can't be opened.
+    nonisolated static func realPath(_ path: String) -> String? {
+        let descriptor = open(path, O_RDONLY | O_EVTONLY)
+        guard descriptor >= 0 else { return nil }
+        defer { close(descriptor) }
+        var buffer = [UInt8](repeating: 0, count: Int(MAXPATHLEN))
+        guard fcntl(descriptor, F_GETPATH, &buffer) == 0 else { return nil }
+        return shownPath(String(decoding: buffer.prefix { $0 != 0 }, as: UTF8.self))
+    }
+
     /// Whether two paths name the same place: the same folder (links followed, "/private" dropped) and exactly the
     /// same name, so a change of case only is another place (the file was renamed). Following links in the name itself
     /// would spell it as the disk does, case and all.
