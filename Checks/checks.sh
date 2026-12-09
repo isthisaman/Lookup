@@ -77,6 +77,13 @@ make_pdfs() {
 # Added later than the others, so made on its own when missing: a book-like PDF with printed page numbers.
 [[ -f "$P/labels.pdf" && ! "$C/tools/make_toc_pdf.py" -nt "$P/labels.pdf" ]] \
   || python3 "$C/tools/make_toc_pdf.py" "$P/labels.pdf" 60 labels >/dev/null || { echo "labels.pdf: FAILED"; FAILED=1; }
+# A small book for Lookup's own links (equations, a section, a figure, citations, a link of its own), remade when its
+# tool changes.
+[[ -f "$P/links.pdf" && ! "$C/tools/make_links_pdf.py" -nt "$P/links.pdf" ]] \
+  || python3 "$C/tools/make_links_pdf.py" "$P/links.pdf" >/dev/null || { echo "links.pdf: FAILED"; FAILED=1; }
+# Links whose spot PDFKit loses (FitH, FitR places), remade when its tool changes.
+[[ -f "$P/spots.pdf" && ! "$C/tools/make_spots_pdf.py" -nt "$P/spots.pdf" ]] \
+  || python3 "$C/tools/make_spots_pdf.py" "$P/spots.pdf" >/dev/null || { echo "spots.pdf: FAILED"; FAILED=1; }
 # A "scanned" test book (pictures of known text, two columns, a turned page, a crop box, a mixed page…), remade when its
 # tool changes.
 if [[ ! -f "$P/scanned.pdf" || "$C/tools/make_scanned_pdf.swift" -nt "$P/scanned.pdf" ]]; then
@@ -208,6 +215,8 @@ wanted page-numbers && unit page-numbers
 wanted folder-scan && { mkdir -p "$OUT/folder-scan"; unit folder-scan "$OUT/folder-scan"; }
 wanted help-content && unit help-content
 wanted link-layout && unit link-layout
+wanted reference-links && unit reference-links
+wanted link-spots && unit link-spots "$P/spots.pdf"
 wanted page-colors && { mkdir -p "$OUT/page-colors"; unit page-colors "$OUT/page-colors"; }
 wanted copy-text && unit copy-text
 wanted bookmarks-store && unit bookmarks-store
@@ -250,6 +259,7 @@ wanted linkpreview && ui linkpreview linkpreview "$P/test-500.pdf" "$P/a.pdf"
 wanted pagecolors && ui pagecolors pagecolors "$P/test-500.pdf" "$P/a.pdf"
 wanted ocr && ui ocr ocr "$P/scanned.pdf" "$P/a.pdf"
 wanted rename && ui rename rename "TOC_PDF=$P/toc/toc.pdf" "$P/a.pdf"
+wanted links && ui links links "LINKS_PDF=$P/links.pdf" "SCANNED_PDF=$P/scanned.pdf" "SPOTS_PDF=$P/spots.pdf" "$P/a.pdf"
 wanted lookuplink && ui lookuplink lookuplink "BOOK_PDF=$P/test-500.pdf" "PDFS=$P" "$P/a.pdf"
 wanted savecopy && ui savecopy savecopy "TOC_PDF=$P/toc/toc.pdf" "SCANNED_PDF=$P/scanned.pdf" "$P/a.pdf"
 wanted history && ui history history "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/d.pdf"

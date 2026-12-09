@@ -201,6 +201,13 @@ enum Commands {
     static let toggleTabsHidden = Command(
         id: "toggleTabsHidden", title: "Hide Sidebar", settingsTitle: "Show or Hide Sidebar",
         action: #selector(AppDelegate.toggleTabsHidden(_:)), shortcut: Shortcut("s", [.command, .control]))
+    /// Lookup's own links in a book: references to its equations, figures, sections and citations (ReferenceLinks.swift).
+    static let makeLinks = Command(
+        id: "makeLinks", title: "Make Links", settingsTitle: "Make Links to Equations, Figures, Sections and Citations",
+        action: #selector(ReaderWindowController.makeLinks(_:)), shortcut: nil)
+    static let removeLinks = Command(
+        id: "removeLinks", title: "Remove Links", settingsTitle: "Remove the Links Lookup Made",
+        action: #selector(ReaderWindowController.removeLinks(_:)), shortcut: nil)
     static let toggleContents = Command(
         id: "toggleContents", title: "Show Table of Contents", settingsTitle: "Show or Hide Table of Contents",
         action: #selector(AppDelegate.toggleContents(_:)), shortcut: Shortcut("c", [.command, .control]))
@@ -247,6 +254,7 @@ enum Commands {
         ("Windows", [searchWindows, openInNewWindow, nameWindow, mergeAllWindows]),
         ("View", [toggleTabPosition, toggleTabsHidden, toggleContents, fitPage] + pageLayouts
             + [coverAlone, cyclePageColors, newPageTheme, editPageThemes]),
+        ("Contents and Links", [makeLinks, removeLinks]),
         ("Split View", [toggleSplit, splitWithChosen, openInSplit, switchSplitHalf, swapSplitHalves, toggleSplitStacked]),
         ("Help", [showHelp, showShortcutsHelp]),
     ]

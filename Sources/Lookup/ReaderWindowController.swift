@@ -1289,6 +1289,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard let action = item.action else { return true }
         if let state = validateTextItem(item) { return state }
+        if let state = validateLinksItem(item) { return state }
         switch action {
         case #selector(closeTab(_:)):
             return isKey ? selectedTab != nil : NSApp.keyWindow != nil

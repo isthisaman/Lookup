@@ -66,7 +66,7 @@ SwiftMath's library is rebuilt when the compiler changes too (`compiler.txt`). A
 abort and window teardown is delayed, so rerun them rather than trusting those results.
 
 After a change, run the window-free checks and the test apps for what it touched (`Checks/checks.sh` with their
-names; the build always runs). The full quiet suite (~10 min: every check compiles the whole app) is for changes to
+names; the build always runs). The full quiet suite (~45 min on 2026-12-09: every check compiles the whole app, ~40 s each) is for changes to
 code many features share: `ReaderView`, how `ReaderWindowController` shows, switches and unloads tabs,
 `ReaderContentView` layout, `ReadingPosition` and sessions, `Preferences`, `Commands`/`ShortcutStore`. Extend the
 checks when adding features. Each `Checks/<name>/main.swift` is compiled with
@@ -74,8 +74,8 @@ checks when adding features. Each `Checks/<name>/main.swift` is compiled with
 imports Sparkle, so checks never link it and `Updates.checker` is nil there), linked with SwiftMath (built once per
 change into `Checks/out/build/swiftmath/libSwiftMath.a`, Swift 5 mode). Window-free ones (shortcuts,
 contents-index, search-matcher, search-titles, find-matcher, navigation, split-layout, page-numbers, folder-scan,
-help-content, link-layout, page-colors, copy-text, bookmarks-store, highlights-store, math-text, page-analysis, ocr-layout,
-ocr-writer, ocr-store, ocr-engine, ocr-display, save-copy, file-rename, lookup-link) just run; one that ends with a non-zero status and no FAIL line (a crash takes its unwritten lines along) fails. Test apps (animation, bookmarks, contents, find, fitpage, help, highlights, history, library,
+help-content, link-layout, reference-links, link-spots, page-colors, copy-text, bookmarks-store, highlights-store, math-text, page-analysis, ocr-layout,
+ocr-writer, ocr-store, ocr-engine, ocr-display, save-copy, file-rename, lookup-link) just run; one that ends with a non-zero status and no FAIL line (a crash takes its unwritten lines along) fails. Test apps (animation, bookmarks, contents, find, fitpage, help, highlights, history, library, links,
 linkclick, linkpreview, lookuplink, math, memory, ocr, pagebox, pagecolors, pagelayout, copytext, peek, rename, savecopy, search, split, tabs, windows) get their
 own bundle id `local.lookup.test.<id>` (`build/Lookup.app` shares UserDefaults with the owner's real app), are built
 in `Checks/out/build/apps.noindex/` (Spotlight skips it) and taken off Launch Services' list (`lsregister -u`) as soon as
@@ -827,6 +827,50 @@ lost from the path), takes `page=` from the fragment or the query, and counts pa
   `plutil -remove` (a `sed` range would stop at the inner `</array>`). Launch Services won't bind a scheme for an app
   in a temporary folder ("launch-disabled in-temp-dir"), so link probes go in `Checks/out/*.noindex`.
 - Checks: lookup-link (window-free) and the lookuplink test app (quiet).
+
+**Lookup's own links** (ReferenceFinder/ReferenceReading/ReferenceLinks.swift; View ▸ Contents and Links ▸ Make Links /
+Remove Links, commands `makeLinks`, `removeLinks`, no default shortcuts; stage 3 of Plans/contents-and-equation-links.md,
+which also has how Sioyek does it and the measurements). Only on request: a book's references to its equations,
+figures/tables/theorems, sections and bracketed citations become links, kept per book, never in the PDF.
+- **Rules** (`ReferenceFinder`, pure, Foundation only; every pattern and number in `ReferenceRules`): an equation's own
+  number is "(2.3)" more than 5 "(" widths right of the character before it (Sioyek's rule) or alone on its line right of
+  60% of the page; a plain "(12)" links only after "Eq."/"equation" and resolves inside its run of numbers (1, 2, 3…
+  until they start again; numbered once through the book, strays out of sequence are dropped first); a dotted one
+  found twice: the one in the longest rising sequence, then the nearest at or before. In a two-column book (a fifth of
+  its numbers end in the page's left half) the left column is read first. A PDF whose text lost the numbers'
+  parentheses (under 10 "(n)" found; Cooper–Halperin–Ruzin 1997) takes bare numbers ending a line right after the
+  equation's end (", 5"; not after a word or "Eqs.") whose right edges line up with 3+ others (a column's flush-right
+  numbers), outside the top 5% (the running head). "Eqs. 5 and 6", "Eqs. 3, 4, and 7" link each number. A caption is a line starting with its word and number followed by ":", ".", a dash, "(", a capital or
+  nothing, not under a line running on ("…shown in"), not on a Contents/List page (half its lines end in page
+  numbers); a figure's with a picture ("\u{FFFC}" in `page.string`) or a gap above wins. Sections go to the PDF's own
+  table of contents entry whose title starts with the number ("Section 20.A" isn't 20). A bibliography entry starts its
+  line with "[key]" followed by a letter, on a page with 3+ entries (or next to one); a bracket links only if every key
+  is an entry and nothing mathematical touches it ("x ∈ [1, 2]", "f[1]"). None where the PDF has its own link (the
+  second step will replace the PDF's wrong ones, with a setting).
+- **Reading** (`ReferenceReading`): a background pass from a throwaway `PDFDocument` reopened every 20 pages, text from
+  `page.string`, places from selection bounds; 1–6 s for the owner's 300–860-page books.
+- **Store** (`LinksStore`): Application Support/<bundle id>/links.noindex/index.json + `<id>.json` per book (100–300 KB
+  for 1,800–2,900 links), entries found like bookmarks, moved by `fileMoved`; nothing read until the index exists.
+  `ReferenceLinks.attach` (from `AppDelegate.attachHighlights`, after the first draw) puts a book's links back, or
+  makes them again in the background when the file's size or date changed.
+- **On screen: real link annotations** (no border), so PDFKit's own link handling and Lookup's (preview, ⌘[ back,
+  drag-to-select, split focus) apply unchanged. An annotation on a page costs ~12 KB (2,500: +30 MB), so only the pages
+  in view in any view of the document, ±1 (`pagesAround`), carry them: `ReaderView` calls `viewMoved` on every clip
+  move, page change, document change and window move, and `refresh` puts them on / takes them off (a page's few links:
+  well under a ms).
+- Checks: reference-links (window-free) and the links test app (quiet, `Checks/out/pdfs/links.pdf` from
+  `tools/make_links_pdf.py`). `Checks/tools/links-report/main.swift` (built by hand, see its header) runs the rules over
+  any PDFs and compares them with each PDF's own links (2026-12-09: 96–100% same page where they exist).
+
+**Spots PDFKit loses** (LinkSpots.swift). A PDF link going to a "FitH"/"FitBH" or "FitR" place (often through a named
+place in the /Names tree: all of David Tong's notes but Fluid Mechanics) comes out of PDFKit with only its page, so a
+click and the preview land at the page's top. `LinkSpots.fill(pagesIn:)`, called from `ReferenceLinks.viewMoved` (so on
+every move of any page view, for every PDF), looks once at each page in view ±1: links whose destination has no y get
+the left/top their place gives in the file (read with CGPDF: the page's /Annots matched by /Rect, /Dest or /A /D, named
+places from the catalog's /Dests and /Names /Dests tree, read once per document), set on the annotation in memory.
+PDFKit writes the change into its copy of the page (`pageRef` then shows it), never into the file. "XYZ" places PDFKit
+reads itself; a name only the catalog's /Dests knows gets no page from PDFKit and is left alone. Checks: link-spots
+(window-free) and the links test app, on `Checks/out/pdfs/spots.pdf` (`tools/make_spots_pdf.py`).
 
 **PDFKit's page analysis is off** (`ReaderView.turnOffPageAnalysis`: the private `documentAnalysisEnabled`, set in
 `init` before any PDF, only if PDFKit responds to it). On by default, it scans the pages in view with Vision on

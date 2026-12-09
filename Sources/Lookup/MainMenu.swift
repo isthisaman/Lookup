@@ -67,6 +67,9 @@ enum MainMenu {
         add(Commands.toggleTabsHidden, to: view)    // title switches between "Hide Sidebar" / "Show Sidebar"
         view.addItem(.separator())
         add(Commands.toggleContents, to: view)      // "Show / Hide Table of Contents"
+        let links = submenu("Contents and Links", in: view)
+        add(Commands.makeLinks, to: links)          // "Making Links…" while it works
+        add(Commands.removeLinks, to: links)
         view.addItem(.separator())
         add(Commands.fitPage, to: view)             // checked while the page is kept fitted
         let layouts = submenu("Page Layout", in: view)   // the tab's layout checked

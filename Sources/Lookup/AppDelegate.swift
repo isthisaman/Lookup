@@ -151,7 +151,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc private func attachHighlights(_ document: PDFDocument) {
-        if let url = document.structure.documentURL { HighlightStore.shared.attach(document, url: url) }
+        guard let url = document.structure.documentURL else { return }
+        HighlightStore.shared.attach(document, url: url)
+        ReferenceLinks.shared.attach(document, url: url)   // Lookup's own links, if the book has them
     }
 
     // MARK: Reopening (⇧⌘T, ⌃⇧T)

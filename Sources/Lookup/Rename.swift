@@ -21,6 +21,7 @@ extension AppDelegate {
         let key = BookmarkKey(document: tab.source, url: oldURL)
         BookmarkStore.shared.move(key, to: newURL.path)
         HighlightStore.shared.move(key, to: newURL.path)
+        LinksStore.shared.move(key, to: newURL.path)
         if FileManager.default.fileExists(atPath: OCRStore.shared.indexURL.path) { OCRStore.shared.move(key, to: newURL.path) }
         OCRReader.shared.fileMoved(from: oldURL, to: newURL)
         RecentlyClosed.shared.fileMoved(from: oldURL.path, to: newURL.path)

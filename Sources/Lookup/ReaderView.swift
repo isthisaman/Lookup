@@ -177,6 +177,7 @@ final class ReaderView: PDFView {
         lastScale = nil
         watchScrolling()
         refreshPageBox()
+        ReferenceLinks.shared.viewMoved(self)   // Lookup's own links on the pages in view
     }
 
     override func viewDidMoveToWindow() {
@@ -184,6 +185,7 @@ final class ReaderView: PDFView {
         endLinkPreview()
         watchScrolling()
         refreshPageBox()
+        ReferenceLinks.shared.viewMoved(self)
     }
 
     /// PDFKit adds its own views; keep the box, and the link preview over it, on top of them.
@@ -243,6 +245,7 @@ final class ReaderView: PDFView {
     /// sub-point nudges PDFKit makes when a view goes back on screen.
     @objc private func pageScrolled(_ notification: Notification) {
         guard let clip = watchedClip else { return }
+        ReferenceLinks.shared.viewMoved(self)   // Lookup's own links follow the pages in view (any move counts)
         let origin = clip.bounds.origin, size = clip.frame.size, scale = scaleFactor
         let now = CACurrentMediaTime()
         if let lastClipSize, let lastScale, lastClipSize != size || lastScale != scale { refitUntil = now + 0.3 }
@@ -266,6 +269,7 @@ final class ReaderView: PDFView {
     /// was, so the clip view says nothing (`pageScrolled`): the page changing counts as movement too. Not a view's
     /// first page, nor while PDFKit is re-fitting the page.
     @objc private func pageChanged(_ notification: Notification) {
+        ReferenceLinks.shared.viewMoved(self)
         let page = currentPage
         defer { lastNoticedPage = page }
         guard displayMode == .singlePage || displayMode == .twoUp, lastScrollOrigin != nil,

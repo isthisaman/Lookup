@@ -204,6 +204,17 @@ there; {goBack} brings you back to where you were.
 - Drag the panel's edge to make it wider or narrower.
 - A PDF without a table of contents says so.
 
+## Lookup's own links
+
+{makeLinks} finds the references in a book's text to its equations, figures, tables, sections and citations, such as
+"(2.3)", "Fig. 3.2", "Section 4.1" or "[12]", and makes each one a link: rest the pointer on it to see where it goes,
+click to go there, and {goBack} brings you back. Lookup keeps them for that book, never inside the PDF, so they're
+there again when you open it; {removeLinks} takes them away.
+
+- Links the PDF already has are left as they are.
+- Section references need a table of contents whose entries start with their numbers.
+- A scanned book without text can't have links.
+
 ## Bookmarks
 
 {addBookmark} marks the spot at the top of the window. The bookmark is named after the chapter you're reading and the
