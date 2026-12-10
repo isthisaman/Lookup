@@ -84,6 +84,12 @@ make_pdfs() {
 # Links whose spot PDFKit loses (FitH, FitR places), remade when its tool changes.
 [[ -f "$P/spots.pdf" && ! "$C/tools/make_spots_pdf.py" -nt "$P/spots.pdf" ]] \
   || python3 "$C/tools/make_spots_pdf.py" "$P/spots.pdf" >/dev/null || { echo "spots.pdf: FAILED"; FAILED=1; }
+# A book with a printed Contents (the same with its own partial, partly wrong table of contents, and without page
+# labels, its titles' words run together).
+[[ -f "$P/contents-plain.pdf" && ! "$C/tools/make_contents_pdf.py" -nt "$P/contents-plain.pdf" ]] \
+  || { python3 "$C/tools/make_contents_pdf.py" "$P/contents.pdf" >/dev/null \
+       && python3 "$C/tools/make_contents_pdf.py" "$P/contents-own.pdf" own >/dev/null \
+       && python3 "$C/tools/make_contents_pdf.py" "$P/contents-plain.pdf" plain >/dev/null; } || { echo "contents.pdf: FAILED"; FAILED=1; }
 # A "scanned" test book (pictures of known text, two columns, a turned page, a crop box, a mixed page…), remade when its
 # tool changes.
 if [[ ! -f "$P/scanned.pdf" || "$C/tools/make_scanned_pdf.swift" -nt "$P/scanned.pdf" ]]; then
@@ -217,6 +223,7 @@ wanted help-content && unit help-content
 wanted link-layout && unit link-layout
 wanted reference-links && unit reference-links
 wanted link-spots && unit link-spots "$P/spots.pdf"
+wanted contents-builder && unit contents-builder
 wanted page-colors && { mkdir -p "$OUT/page-colors"; unit page-colors "$OUT/page-colors"; }
 wanted copy-text && unit copy-text
 wanted bookmarks-store && unit bookmarks-store
@@ -259,6 +266,7 @@ wanted linkpreview && ui linkpreview linkpreview "$P/test-500.pdf" "$P/a.pdf"
 wanted pagecolors && ui pagecolors pagecolors "$P/test-500.pdf" "$P/a.pdf"
 wanted ocr && ui ocr ocr "$P/scanned.pdf" "$P/a.pdf"
 wanted rename && ui rename rename "TOC_PDF=$P/toc/toc.pdf" "$P/a.pdf"
+wanted madecontents && ui madecontents madecontents "CONTENTS_PDF=$P/contents.pdf" "CONTENTS_OWN_PDF=$P/contents-own.pdf" "CONTENTS_PLAIN_PDF=$P/contents-plain.pdf" "SCANNED_PDF=$P/scanned.pdf" "$P/a.pdf"
 wanted links && ui links links "LINKS_PDF=$P/links.pdf" "SCANNED_PDF=$P/scanned.pdf" "SPOTS_PDF=$P/spots.pdf" "$P/a.pdf"
 wanted lookuplink && ui lookuplink lookuplink "BOOK_PDF=$P/test-500.pdf" "PDFS=$P" "$P/a.pdf"
 wanted savecopy && ui savecopy savecopy "TOC_PDF=$P/toc/toc.pdf" "SCANNED_PDF=$P/scanned.pdf" "$P/a.pdf"

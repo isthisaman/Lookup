@@ -19,10 +19,12 @@ enum ReferenceReading {
 
     /// Finds the links of the PDF at `url`. `keepOwnLinks`: none where the PDF has its own (off only for the developer
     /// tool, which compares the two). `stop` is asked between pages. Nil if the file can't be read or `stop` said so.
-    nonisolated static func read(_ url: URL, keepOwnLinks: Bool = true, stop: () -> Bool = { false }) -> Result? {
+    /// `outline`: the table of contents sections go to (Lookup's, when it made one); nil: the PDF's own.
+    nonisolated static func read(_ url: URL, keepOwnLinks: Bool = true, outline given: [ReferenceOutlineEntry]? = nil,
+                                 stop: () -> Bool = { false }) -> Result? {
         let start = Date()
         guard var document = PDFDocument(url: url) else { return nil }
-        let finder = ReferenceFinder(outline: outline(of: document))
+        let finder = ReferenceFinder(outline: given ?? outline(of: document))
         for index in 0..<document.pageCount {
             if stop() { return nil }
             if index > 0, index % reopenEvery == 0, let again = autoreleasepool(invoking: { PDFDocument(url: url) }) {

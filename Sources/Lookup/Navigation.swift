@@ -60,6 +60,22 @@ extension PDFView {
     /// `PDFDocument.bookmark(in:at:)` pick from them). The contents panel highlights the entry there and ⌘; picks it.
     var readingLines: [ReadingPosition] { lines(followingEnd: true) }
 
+    /// Goes to a table of contents entry's place without moving sideways while its spot is already in view across, as
+    /// Find does: PDFKit puts the spot (a heading's left edge) at the view's left edge, which shifted a page narrower
+    /// than the view (the document is as wide as its widest page) partly under the contents panel. A spot off to the
+    /// side (zoomed in) is still scrolled to; a turned page, or another document's page (a scan's text copy), goes as is.
+    func goKeepingSideways(to destination: PDFDestination) {
+        let unspecified = kPDFDestinationUnspecifiedValue
+        let point = destination.point
+        guard let page = destination.page, page.document === document, page.rotation % 360 == 0,
+              point.x != unspecified, point.x.isFinite else { go(to: destination); return }
+        let shown = convert(point, from: page)
+        guard shown.x >= bounds.minX, shown.x <= bounds.maxX - 40 else { go(to: destination); return }
+        let kept = PDFDestination(page: page, at: CGPoint(x: unspecified, y: point.y))
+        kept.zoom = destination.zoom
+        go(to: kept)
+    }
+
     /// The same line a little below the top, even at the very end: a new bookmark is named after the entry there, as
     /// it marks the top of the window (the bottom edge can be a screen further on, even another page).
     var readingLinesBelowTop: [ReadingPosition] { lines(followingEnd: false) }

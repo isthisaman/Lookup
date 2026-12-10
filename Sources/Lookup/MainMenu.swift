@@ -68,8 +68,12 @@ enum MainMenu {
         view.addItem(.separator())
         add(Commands.toggleContents, to: view)      // "Show / Hide Table of Contents"
         let links = submenu("Contents and Links", in: view)
-        add(Commands.makeLinks, to: links)          // "Making Links…" while it works
+        add(Commands.makeLinks, to: links)          // a sheet: links, a table of contents, or both
         add(Commands.removeLinks, to: links)
+        links.addItem(.separator())
+        add(Commands.makeContents, to: links)
+        add(Commands.useOwnContents, to: links)     // "…Lookup's Table of Contents" while the PDF's own shows
+        add(Commands.removeContents, to: links)
         view.addItem(.separator())
         add(Commands.fitPage, to: view)             // checked while the page is kept fitted
         let layouts = submenu("Page Layout", in: view)   // the tab's layout checked

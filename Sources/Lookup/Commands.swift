@@ -203,8 +203,20 @@ enum Commands {
         action: #selector(AppDelegate.toggleTabsHidden(_:)), shortcut: Shortcut("s", [.command, .control]))
     /// Lookup's own links in a book: references to its equations, figures, sections and citations (ReferenceLinks.swift).
     static let makeLinks = Command(
-        id: "makeLinks", title: "Make Links", settingsTitle: "Make Links to Equations, Figures, Sections and Citations",
+        id: "makeLinks", title: "Make Links and Contents…",
+        settingsTitle: "Make Links and a Table of Contents (Choose Which)",
         action: #selector(ReaderWindowController.makeLinks(_:)), shortcut: nil)
+    /// A table of contents from the printed Contents page (MadeContents.swift), switched, removed.
+    static let makeContents = Command(
+        id: "makeContents", title: "Make Table of Contents", settingsTitle: "Make a Table of Contents From the Printed Contents",
+        action: #selector(ReaderWindowController.makeContents(_:)), shortcut: nil)
+    static let useOwnContents = Command(
+        id: "useOwnContents", title: "Use the PDF’s Own Table of Contents",
+        settingsTitle: "Switch Between the PDF’s Own and Lookup’s Table of Contents",
+        action: #selector(ReaderWindowController.toggleOwnContents(_:)), shortcut: nil)
+    static let removeContents = Command(
+        id: "removeContents", title: "Remove Table of Contents", settingsTitle: "Remove the Table of Contents Lookup Made",
+        action: #selector(ReaderWindowController.removeContents(_:)), shortcut: nil)
     static let removeLinks = Command(
         id: "removeLinks", title: "Remove Links", settingsTitle: "Remove the Links Lookup Made",
         action: #selector(ReaderWindowController.removeLinks(_:)), shortcut: nil)
@@ -254,7 +266,7 @@ enum Commands {
         ("Windows", [searchWindows, openInNewWindow, nameWindow, mergeAllWindows]),
         ("View", [toggleTabPosition, toggleTabsHidden, toggleContents, fitPage] + pageLayouts
             + [coverAlone, cyclePageColors, newPageTheme, editPageThemes]),
-        ("Contents and Links", [makeLinks, removeLinks]),
+        ("Contents and Links", [makeLinks, removeLinks, makeContents, useOwnContents, removeContents]),
         ("Split View", [toggleSplit, splitWithChosen, openInSplit, switchSplitHalf, swapSplitHalves, toggleSplitStacked]),
         ("Help", [showHelp, showShortcutsHelp]),
     ]

@@ -74,8 +74,8 @@ checks when adding features. Each `Checks/<name>/main.swift` is compiled with
 imports Sparkle, so checks never link it and `Updates.checker` is nil there), linked with SwiftMath (built once per
 change into `Checks/out/build/swiftmath/libSwiftMath.a`, Swift 5 mode). Window-free ones (shortcuts,
 contents-index, search-matcher, search-titles, find-matcher, navigation, split-layout, page-numbers, folder-scan,
-help-content, link-layout, reference-links, link-spots, page-colors, copy-text, bookmarks-store, highlights-store, math-text, page-analysis, ocr-layout,
-ocr-writer, ocr-store, ocr-engine, ocr-display, save-copy, file-rename, lookup-link) just run; one that ends with a non-zero status and no FAIL line (a crash takes its unwritten lines along) fails. Test apps (animation, bookmarks, contents, find, fitpage, help, highlights, history, library, links,
+help-content, link-layout, reference-links, link-spots, contents-builder, page-colors, copy-text, bookmarks-store, highlights-store, math-text, page-analysis, ocr-layout,
+ocr-writer, ocr-store, ocr-engine, ocr-display, save-copy, file-rename, lookup-link) just run; one that ends with a non-zero status and no FAIL line (a crash takes its unwritten lines along) fails. Test apps (animation, bookmarks, contents, find, fitpage, help, highlights, history, library, links, madecontents,
 linkclick, linkpreview, lookuplink, math, memory, ocr, pagebox, pagecolors, pagelayout, copytext, peek, rename, savecopy, search, split, tabs, windows) get their
 own bundle id `local.lookup.test.<id>` (`build/Lookup.app` shares UserDefaults with the owner's real app), are built
 in `Checks/out/build/apps.noindex/` (Spotlight skips it) and taken off Launch Services' list (`lsregister -u`) as soon as
@@ -219,7 +219,12 @@ once scrolled to the very end). A clicked entry stays highlighted until scrollin
 it observes nothing. Launch cost is kept off the first frame: a new window fills the list, and long outlines build
 their index, from a zero-delay timer, which fires after the window has drawn (`DispatchQueue.main.async` would run
 before it). Making ~26 rows costs ~10 ms, which is why. Rows mimic the tab list (`frameOfCell` / `frameOfOutlineCell`
-inset by 10pt, rounded selection). The list refuses first responder so keys keep scrolling the page.
+inset by 10pt, rounded selection). The list refuses first responder so keys keep scrolling the page. A click (and
+⌘;'s chapters) goes through `PDFView.goKeepingSideways` (Navigation.swift): while the entry's spot is in view across,
+its x becomes "unspecified", which PDFKit honours by not scrolling sideways; PDFKit otherwise puts the spot (a
+heading's left edge) at the view's left edge, which in a document wider than most pages (a wide plate somewhere:
+Shankar QFT) slid the page under the panel (the owner's screen recording, 2026-12-10). Zoomed in with the spot off to
+the side, it's still scrolled to. Checked in the madecontents test app (a wide last page in `contents-plain.pdf`).
 
 **Search bar** (⌘K, TabSearch.swift). Finds open tabs in every reader window plus recent PDFs
 (`NSDocumentController.recentDocumentURLs`, which `AppDelegate.open` feeds). `TabSearchMatcher` is pure and
@@ -853,7 +858,8 @@ figures/tables/theorems, sections and bracketed citations become links, kept per
   for 1,800–2,900 links), entries found like bookmarks, moved by `fileMoved`; nothing read until the index exists.
   `ReferenceLinks.attach` (from `AppDelegate.attachHighlights`, after the first draw) puts a book's links back, or
   makes them again in the background when the file's size or date changed.
-- **On screen: real link annotations** (no border), so PDFKit's own link handling and Lookup's (preview, ⌘[ back,
+- **On screen: real link annotations** (no border; their destination's x is "unspecified", so following one scrolls up
+  or down only, never sideways), so PDFKit's own link handling and Lookup's (preview, ⌘[ back,
   drag-to-select, split focus) apply unchanged. An annotation on a page costs ~12 KB (2,500: +30 MB), so only the pages
   in view in any view of the document, ±1 (`pagesAround`), carry them: `ReaderView` calls `viewMoved` on every clip
   move, page change, document change and window move, and `refresh` puts them on / takes them off (a page's few links:
@@ -861,6 +867,92 @@ figures/tables/theorems, sections and bracketed citations become links, kept per
 - Checks: reference-links (window-free) and the links test app (quiet, `Checks/out/pdfs/links.pdf` from
   `tools/make_links_pdf.py`). `Checks/tools/links-report/main.swift` (built by hand, see its header) runs the rules over
   any PDFs and compares them with each PDF's own links (2026-12-09: 96–100% same page where they exist).
+
+**Tables of contents from the printed Contents** (ContentsBuilder/ContentsReading/ContentsHelper/MadeContents.swift; View ▸ Contents and
+Links ▸ Make Table of Contents, Use the PDF's Own Table of Contents (toggle), Remove Table of Contents; Make Links and
+Contents… is a sheet with two checkboxes; the contents panel's "Make Table of Contents" button; stage 1 of
+Plans/contents-and-equation-links.md). Only on request.
+- **Reading** (`ContentsReading`, background, throwaway document reopened every 20 pages looked at): the first 45 pages'
+  rows (`selectionsByLine` pieces joined per baseline: PDFKit often gives a title and its page number as two pieces;
+  text through the lines' ranges, a negative-length range skipped); the Contents run (a heading, then while a running
+  head or a fifth of rows are entry-like; not past "List of Figures"/"Preface"…; the longer of brief/detailed); rows
+  parsed (dot leaders, roman pages, OCR "L.2", "1 .3", split "5 0", wrapped titles, summary lines dropped, a bare
+  number isn't a row); pages only rising (longest rising sequence); levels from numbers, unnumbered rows by indent.
+  Printed → file page: labels or the offset that finds most titles in the pages' folded text. Each heading: on the
+  mapped page ±3 (then ±20 by its title in the text, after the Contents), a row matching the title (folded: NFKC,
+  letters and digits only — a vector's arrow, subscripts, ligatures) that starts with its number, or is in taller type,
+  or is short; never one wholly in the top 6% (running heads); never on a Contents page. Since 2026-12-10 (Arfken):
+  - pages left out of a PDF make the offset drift (Arfken: printed + 13 at the start, + 2 at the end), so the pages
+    around where the last heading found puts the next are tried first, then around the mapping;
+  - a page's own heading with its page number ("1130 Chapter 23 Probability and Statistics", "23.1 … 1129") — a row in
+    the top 15% starting or ending with a number within 40 of the entry's printed page, not its own number — is never
+    a heading (`isPageHead`; Arfken's reach 6.7% down the page);
+  - a big heading on two lines ("TENSORS AND" / "DIFFERENTIAL FORMS") is tried as one row; a title may be a letter off
+    the Contents' (typos there: "TENSOR AND", "GREEN’ FUNCTIONS"), but a row whose number goes on past the entry's
+    ("14.1 Bessel…" for 14) only matches exactly;
+  - near its page a numbered entry's strong heading (`isStrong`: short, starting with its number, below the page's top
+    15%) wins over a weaker match on another page ("4.6 The Parafermions" over "• The parafermions feature…", tall
+    from formulas); farther, and for unnumbered entries ("References", "Problems"), the first match;
+  - the search by title in the text never goes before the last heading found nor far past the next entry's page
+    ("Problems" found the next chapter's).
+  A Contents without page numbers
+  (e-books: Griffiths QM, Morin) is searched in order through the book. A Part row goes where its first chapter goes.
+  Roman pages the PDF's labels don't know (Preface xv) are looked for between the Contents and chapter 1; an entry
+  with a printed page that can't be placed, or with nothing after it (Weinberg's Volume II chapters), is left out.
+  "Preface page xv" loses the "page".
+- **Words run together:** a PDF holds no spaces, only gaps, and PDFKit misses a condensed font's narrow ones
+  (Freedman–Van Proeyen's chapter and part titles, Myriad Pro Bold Condensed, 1.7pt gaps; Times gets 2.5pt; Poppler
+  finds them; PDFKit's per-letter selection bounds run up to the next letter, so the gap can't be measured). A row with
+  a 15+-letter run or a capital after two small letters ("TheDiracfield", "PartI"; not "AdS", "McDonald") is split by
+  the book's own words (`BookWords`: up to 300 pages' text; lines that ran together and short lines with a 14+-letter
+  run — running heads — left out; a word broken at a line's end counted whole, never "tion"; words that are two at
+  least as common ones ran together dropped; a word counts when seen twice): a run that is a word, or a word with an
+  ending or beginning ("transformations", "orthogonalization", "antiferromagnet"), stays; else it's cut before such
+  capitals and each 7+-letter piece takes its likeliest split into words of 3+ letters or short common ones ("of",
+  "a"). In such rows a space also goes after ":" and ")" before a letter, before "(" after a 5+-letter or common word
+  (not "so(N)"), and between a number and a word ("2Lorentz", "8O(N)"). Ligatures become plain letters. Measured over
+  the 61 books (2026-12-10): 31 changed, none for the worse (Freedman 385/385 found, Schutz's and the CFT notes'
+  titles spaced, front matter on its pages in 9 books). The heading rules above, the same day: Arfken 192 → 198 of
+  200 found (chapter 23 p1127, chapter 4 p216, 88 sections moved onto their real headings from the page heads after
+  them), the CFT notes', Peskin's and Shankar QFT's sections likewise; Kleppner's solutions book, whose chapters have
+  only page heads, now has none found (pages about where they were).
+- **Memory:** page text read for the mapping and the words counts toward reopening the throwaway document every 20
+  pages: without it a book's reading peaked at 270–480 MB (Freedman, Girvin–Yang, Arfken; PDFKit keeps each page's
+  text layout), with it ~60 MB, for ~1 s more per book.
+- **In a helper process** (ContentsHelper.swift): PDFKit stops the program that asks where text sits on some pages
+  (Shankar's QFT and Condensed Matter p310: CoreGraphics traps in `Selection::cacheRectsAndTransforms` for any selection
+  there, after ".notdef: no mapping"; its text alone is fine; 428 of its pages carry the same odd NotoSans font, so no
+  page tells beforehand). So `MadeContents.make` runs `ContentsHelper.read`: Lookup's own executable with
+  `--contents-helper <job JSON>` (`ContentsHelper.runIfRequested()` right after OCR's in main.swift, and in the
+  madecontents test app) prints `page <n>` before asking PDFKit about each page and `result <JSON>` (or `none`) at the
+  end; if it dies, it's started again with that page skipped (`ContentsReading.read(skipping:looking:)`), up to 5
+  times, 180 s each; a helper that can't start or keeps stopping → "Couldn't read". ~0.5 s more per book; the reading's
+  memory stays out of Lookup. Over the 61 books it gives exactly what reading in-process did, and Shankar's book
+  (which stopped the in-process reading) gets its 166 entries with p310 left out. Selecting text on such a page by
+  hand is PDFKit's own problem and isn't covered. Make Links reads in-process still (it read Shankar's book fine).
+- **The printed Contents' rows become links** (the owner's request, 2026-12-10) to their entries' places: each entry
+  keeps its row's rect (`PrintedEntry.rect`, both lines of a wrapped title), `ContentsReading` turns the placed ones into
+  `ReferenceLink`s (kind `.section`) unless the row meets a link the PDF has on that page (hyperref books keep theirs:
+  Bruus, Zwiebach, Peskin, Tong's notes but a few rows), saved as `SavedContents.rowLinks`. `ReferenceLinks` puts them on
+  the pages with the book's links (`linksToPut`: links + rows; reloaded on `MadeContents.didChange`), so Remove Links
+  leaves them and Remove Table of Contents takes them. None when the PDF's own table of contents already matches.
+- **Merge** (the owner's choice) with the PDF's own: entries matched by title (numbers aside) nearest by page, or a junk
+  title on the same page; an own entry whose page holds its title is right and kept; else (or a junk title) fixed; a
+  made entry without a match is added after its previous sibling, else under its parent; the PDF's extras stay. A PDF
+  whose own is correct and complete is left unchanged ("already matches").
+- **Stored** in the book's links.noindex file (`LinksFile.contents`, `LinksEntry.contents` = its count; links and
+  contents are updated without touching each other, the entry goes when both are empty). `ContentsState` swaps its
+  `root` (in-memory `PDFOutline` tree from `MadeContents.tree`; the PDF's own `ownRoot` untouched) and posts
+  `ContentsState.changed`; `loadMade()` reads the store only when the panel has loaded (after the first draw), ⌘;,
+  bookmark names or Copy Highlights ask. Section links use Lookup's entries (`MadeContents.outline`), remade when it
+  changes. A changed file gets its contents (then links) remade on open.
+- Measured 2026-12-10 over the owner's 61 text books: where a good own table of contents exists, ~99% of matched entries
+  on the same page (Bruus 227/227, Zwiebach 189/189, Girvin–Yang 323/323); the 10 books without one get one (Tong's GR
+  118/118 headings found, Freedman–Proeyen 373/385, Arfken 192/200, Weinberg QFT I 126/149); 1–12 s per book (Arfken).
+- Checks: contents-builder (window-free; also the helper's output read back) and the madecontents test app (quiet;
+  `Checks/out/pdfs/contents.pdf`, `contents-own.pdf` and `contents-plain.pdf` — no page labels, words run together —
+  from `tools/make_contents_pdf.py`; a helper made to stop on a page, `ContentsHelper.stopsAtForChecks`, and one that
+  can't start); the developer tool `Checks/tools/contents-report`.
 
 **Spots PDFKit loses** (LinkSpots.swift). A PDF link going to a "FitH"/"FitBH" or "FitR" place (often through a named
 place in the /Names tree: all of David Tong's notes but Fluid Mechanics) comes out of PDFKit with only its page, so a

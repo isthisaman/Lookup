@@ -349,6 +349,7 @@ extension ReaderTab {
     /// the window itself lands a hair above a chapter's start after jumping there) and the printed page of
     /// `position`.
     func bookmarkName(at position: ReadingPosition, lines: [ReadingPosition]) -> String {
+        contents.loadMade()   // Lookup's table of contents, if it made one
         let entry = contents.root == nil ? nil
             : lines.isEmpty ? contents.index.entry(at: position) : contents.index.entry(lines: lines)
         let chapter = entry?.displayLabel

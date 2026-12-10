@@ -625,6 +625,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
                 collect(item, chapter: chapter ?? item.displayLabel)
             }
         }
+        tab.contents.loadMade()   // Lookup's table of contents, if it made one
         if let root = tab.contents.root { collect(root, chapter: nil) }
         var current: Int?
         let lines = tab.pdfView?.readingLines ?? []   // the entry the contents panel highlights
@@ -727,7 +728,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         case .contents:
             guard let view = selectedTab?.pdfView else { return }
             view.recordingJump {
-                if let destination = target.destination { view.go(to: destination) } else if let action = target.action { view.perform(action) }
+                if let destination = target.destination { view.goKeepingSideways(to: destination) } else if let action = target.action { view.perform(action) }
             }
         case .windows:
             // The window may have closed meanwhile; then there's nothing to do.
@@ -1290,6 +1291,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         guard let action = item.action else { return true }
         if let state = validateTextItem(item) { return state }
         if let state = validateLinksItem(item) { return state }
+        if let state = validateContentsItem(item) { return state }
         switch action {
         case #selector(closeTab(_:)):
             return isKey ? selectedTab != nil : NSApp.keyWindow != nil

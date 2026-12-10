@@ -23,15 +23,19 @@ struct LinksEntry: Codable, Equatable, Sendable, SavedPDFEntry {
     var count: Int
     /// `LinksStore.format` when they were made.
     var format: Int
+    /// How many entries the table of contents Lookup made has (MadeContents.swift); nil: none made.
+    var contents: Int?
 
     /// Two entries for the same book in one place: the one moved there wins.
     nonisolated static func join(_ entry: inout LinksEntry, _ other: LinksEntry) { entry = other }
 }
 
-/// One book's file: its links.
+/// One book's file: its links, and the table of contents Lookup made from its printed Contents (optional: older files
+/// have none).
 struct LinksFile: Codable, Sendable {
     var format: Int
     var links: [ReferenceLink]
+    var contents: SavedContents?
 }
 
 /// Every book's links: Application Support/<bundle id>/links.noindex/ (Spotlight skips it), with `index.json` and a
@@ -69,38 +73,57 @@ final class LinksStore {
         return saved.all[index]
     }
 
-    /// A book's links, nil if its file can't be read or is from other rules.
+    /// A book's file, nil if it can't be read.
+    func file(of entry: LinksEntry) -> LinksFile? {
+        guard let data = try? Data(contentsOf: fileURL(for: entry)) else { return nil }
+        return try? JSONDecoder().decode(LinksFile.self, from: data)
+    }
+
+    /// A book's links, nil if its file can't be read or they're from other rules.
     func links(of entry: LinksEntry) -> [ReferenceLink]? {
-        guard entry.format == Self.format, let data = try? Data(contentsOf: fileURL(for: entry)),
-              let file = try? JSONDecoder().decode(LinksFile.self, from: data), file.format == Self.format else { return nil }
+        guard entry.format == Self.format, let file = file(of: entry), file.format == Self.format else { return nil }
         return file.links
     }
 
-    /// Saves a book's links (replacing what it had), with the file's size and date now.
+    /// Changes a book's file (made if needed) and saves it with the file's size and date now; an entry left with
+    /// neither links nor a table of contents goes, with its file.
     @discardableResult
-    func save(_ links: [ReferenceLink], for key: BookmarkKey, url: URL) -> LinksEntry {
+    func update(for key: BookmarkKey, url: URL, _ change: (inout LinksFile) -> Void) -> LinksEntry? {
         let stamp = OCRStaleness.stamp(of: url)
         let old = exists ? saved.index(for: key) : nil   // may bring the index up to date: read it after
         var entries = exists ? saved.all : []
-        let entry = LinksEntry(id: old.map { entries[$0].id } ?? UUID().uuidString, path: key.path, pdfID: key.pdfID,
-                               pageCount: key.pageCount, fileID: key.fileID, size: stamp?.size ?? 0,
-                               modified: stamp?.modified ?? 0, count: links.count, format: Self.format)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        if let data = try? JSONEncoder().encode(LinksFile(format: Self.format, links: links)) {
-            try? data.write(to: fileURL(for: entry), options: .atomic)
+        let id = old.map { entries[$0].id } ?? UUID().uuidString
+        var file = old.flatMap { self.file(of: entries[$0]) } ?? LinksFile(format: Self.format, links: [], contents: nil)
+        if file.format != Self.format { file.links = []; file.format = Self.format }   // links from other rules
+        change(&file)
+        let entry = LinksEntry(id: id, path: key.path, pdfID: key.pdfID, pageCount: key.pageCount, fileID: key.fileID,
+                               size: stamp?.size ?? 0, modified: stamp?.modified ?? 0, count: file.links.count,
+                               format: Self.format, contents: file.contents.map { $0.entries.count })
+        if file.links.isEmpty && file.contents == nil {
+            if let old {
+                entries.remove(at: old)
+                try? FileManager.default.removeItem(at: fileURL(for: entry))
+                saved.all = entries
+            }
+            return nil
         }
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        if let data = try? JSONEncoder().encode(file) { try? data.write(to: fileURL(for: entry), options: .atomic) }
         if let old { entries[old] = entry } else { entries.append(entry) }
         saved.all = entries
         return entry
     }
 
-    /// Forgets a book's links: its entry and its file.
+    /// Saves a book's links (replacing what it had; its table of contents stays).
+    @discardableResult
+    func save(_ links: [ReferenceLink], for key: BookmarkKey, url: URL) -> LinksEntry? {
+        update(for: key, url: url) { $0.links = links }
+    }
+
+    /// Forgets a book's links (its table of contents stays).
     func remove(_ key: BookmarkKey) {
-        guard let index = exists ? saved.index(for: key) : nil else { return }
-        var entries = saved.all
-        let entry = entries.remove(at: index)
-        try? FileManager.default.removeItem(at: fileURL(for: entry))
-        saved.all = entries
+        guard exists, let entry = entry(for: key) else { return }
+        update(for: key, url: URL(fileURLWithPath: entry.path)) { $0.links = [] }
     }
 
     /// The book `key` names is now at `path` (renamed, moved, or kept by Save a Copy): its links go along.
@@ -142,6 +165,34 @@ final class ReferenceLinks {
     private var attached: [Attached] = []
     private var making: Set<String> = []
 
+    private init() {
+        // A table of contents made, remade or removed: its Contents rows' links come and go with it.
+        NotificationCenter.default.addObserver(forName: MadeContents.didChange, object: nil, queue: .main) { note in
+            guard let path = note.object as? String else { return }
+            MainActor.assumeIsolated { ReferenceLinks.shared.contentsChanged(path) }
+        }
+    }
+
+    private func contentsChanged(_ path: String) {
+        attached.removeAll { $0.document == nil }
+        for record in attached where FileRename.samePlace(record.url.path, path) { reload(record) }
+    }
+
+    /// Puts what the store has for the record's book on its pages again: its links and its Contents rows' links.
+    private func reload(_ record: Attached) {
+        guard let document = record.document else { return }
+        let key = BookmarkKey(document: document.structure, url: record.url)
+        guard store.exists, let entry = store.entry(for: key) else { takeOff(record); return }
+        put(linksToPut(entry), on: record)
+    }
+
+    /// A book's links (if they're from the current rules) and its table of contents' Contents rows.
+    private func linksToPut(_ entry: LinksEntry) -> [ReferenceLink] {
+        guard let file = store.file(of: entry) else { return [] }
+        let links = entry.format == LinksStore.format && file.format == LinksStore.format ? file.links : []
+        return links + (file.contents?.rowLinks ?? [])
+    }
+
     /// A PDF that just opened (called after the window's first draw): its links, if it has any. A file that changed
     /// since they were made (another version) gets them made again in the background: they were asked for once.
     func attach(_ document: PDFDocument, url: URL) {
@@ -151,11 +202,17 @@ final class ReferenceLinks {
         let record = Attached(document, url: url)
         attached.append(record)
         guard store.exists, let entry = store.entry(for: BookmarkKey(document: document.structure, url: url)) else { return }
-        if let stamp = OCRStaleness.stamp(of: url), entry.size == stamp.size, abs(entry.modified - stamp.modified) < 0.001,
-           let links = store.links(of: entry) {
-            put(links, on: record)
-            NotificationCenter.default.post(name: Self.didChange, object: url.path)
-        } else {
+        let current = OCRStaleness.stamp(of: url).map { entry.size == $0.size && abs(entry.modified - $0.modified) < 0.001 } ?? false
+        if current, store.links(of: entry) != nil {
+            let links = linksToPut(entry)
+            if !links.isEmpty {
+                put(links, on: record)
+                NotificationCenter.default.post(name: Self.didChange, object: url.path)
+            }
+        } else if entry.contents != nil && !current {
+            // Another version of the file: its table of contents first (section links use it), then its links.
+            MadeContents.shared.make(url: url, source: document.structure, remakeLinks: entry.count > 0)
+        } else if entry.count > 0 || entry.format != LinksStore.format {
             make(url: url, source: document.structure)
         }
     }
@@ -164,7 +221,8 @@ final class ReferenceLinks {
 
     /// Whether the book has links of Lookup's.
     func hasLinks(_ url: URL, source: PDFDocument) -> Bool {
-        store.exists && store.entry(for: BookmarkKey(document: source, url: url.standardizedFileURL)) != nil
+        guard store.exists, let entry = store.entry(for: BookmarkKey(document: source, url: url.standardizedFileURL)) else { return false }
+        return entry.count > 0
     }
 
     /// How many links of Lookup's `document` has (on its pages or waiting for them to come into view).
@@ -185,8 +243,10 @@ final class ReferenceLinks {
         making.insert(url.path)
         let key = BookmarkKey(document: source, url: url)
         let callback = Callback(call: done)
+        // Section references go to Lookup's table of contents when it made one (and it's in use).
+        let outline = MadeContents.shared.outline(for: url, document: source)
         DispatchQueue.global(qos: .userInitiated).async {
-            let result = ReferenceReading.read(url)
+            let result = ReferenceReading.read(url, outline: outline)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     ReferenceLinks.shared.finish(url: url, key: key, result: result)
@@ -206,16 +266,17 @@ final class ReferenceLinks {
         guard let result else { return }
         store.save(result.links, for: key, url: url)
         attached.removeAll { $0.document == nil }
-        for record in attached where FileRename.samePlace(record.url.path, url.path) { put(result.links, on: record) }
+        for record in attached where FileRename.samePlace(record.url.path, url.path) { reload(record) }
         NotificationCenter.default.post(name: Self.didChange, object: url.path)
     }
 
-    /// Takes Lookup's links off the book's pages and forgets them.
+    /// Takes Lookup's links off the book's pages and forgets them (its Contents rows' links stay with its table of
+    /// contents).
     func remove(url: URL, source: PDFDocument) {
         let url = url.standardizedFileURL
         store.remove(BookmarkKey(document: source, url: url))
         attached.removeAll { $0.document == nil }
-        for record in attached where FileRename.samePlace(record.url.path, url.path) { takeOff(record) }
+        for record in attached where FileRename.samePlace(record.url.path, url.path) { reload(record) }   // Contents rows stay
         NotificationCenter.default.post(name: Self.didChange, object: url.path)
     }
 
@@ -267,7 +328,8 @@ final class ReferenceLinks {
             record.placed[index] = links.compactMap { link in
                 guard let target = document.page(at: link.targetPage) else { return nil }
                 let annotation = PDFAnnotation(bounds: link.rect, forType: .link, withProperties: nil)
-                annotation.destination = PDFDestination(page: target, at: link.targetPoint)
+                // Up or down to the target, never sideways: a page narrower than the view stays where it is.
+                annotation.destination = PDFDestination(page: target, at: CGPoint(x: kPDFDestinationUnspecifiedValue, y: link.targetPoint.y))
                 annotation.border = border
                 page.addAnnotation(annotation)
                 return annotation
@@ -282,12 +344,6 @@ final class ReferenceLinks {
 // MARK: - The commands
 
 extension ReaderWindowController {
-    /// View ▸ Contents and Links ▸ Make Links: for the PDF in the half you're in.
-    @objc func makeLinks(_ sender: Any?) {
-        guard isKey, let tab = selectedTab else { return }
-        makeLinks(for: tab)
-    }
-
     /// Makes `tab`'s links (checks call this: a quiet window is never key). A scan without text can't have any.
     func makeLinks(for tab: ReaderTab, done: ((ReferenceReading.Result?) -> Void)? = nil) {
         let links = ReferenceLinks.shared
@@ -314,11 +370,12 @@ extension ReaderWindowController {
         readerView.flashTitle("Removed Lookup’s links from “\(tab.title)”")
     }
 
-    /// A scanned book: a sheet says why there are no links (the owner's choice: such PDFs aren't compatible).
-    private func sayNoLinks(for tab: ReaderTab) {
+    /// A scanned book: a sheet says why there are no links or table of contents (the owner's choice: such PDFs aren't
+    /// compatible).
+    func sayNoLinks(for tab: ReaderTab) {
         guard let window, window.attachedSheet == nil else { NSSound.beep(); return }
         let alert = NSAlert()
-        alert.messageText = "“\(tab.title)” is a scan without text, so Lookup can’t make links in it."
+        alert.messageText = "“\(tab.title)” is a scan without text, so Lookup can’t make links or a table of contents for it."
         alert.addButton(withTitle: "OK")
         alert.beginSheetModal(for: window)
     }
@@ -328,8 +385,8 @@ extension ReaderWindowController {
         switch item.action {
         case #selector(makeLinks(_:)):
             guard isKey, let tab = selectedTab else { return false }
-            let busy = ReferenceLinks.shared.isMaking(tab.url)
-            item.title = busy ? "Making Links…" : Commands.makeLinks.title
+            let busy = ReferenceLinks.shared.isMaking(tab.url) || MadeContents.shared.isMaking(tab.url)
+            item.title = busy ? "Making Links and Contents…" : Commands.makeLinks.title
             return !busy
         case #selector(removeLinks(_:)):
             guard isKey, let tab = selectedTab else { return false }

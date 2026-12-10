@@ -1,17 +1,27 @@
 import AppKit
 import PDFKit
 
-/// What the contents panel keeps for one tab: the PDF's outline (its table of contents), which
-/// entries are expanded and where the list was scrolled. Made the first time the panel shows the tab.
+/// What the contents panel keeps for one tab: its table of contents (the PDF's outline, or the one Lookup made from
+/// the printed Contents: MadeContents.swift), which entries are expanded and where the list was scrolled. Made the
+/// first time the panel shows the tab.
 @MainActor
 final class ContentsState {
     let document: PDFDocument
-    /// The outline's root, or nil when the PDF has no table of contents.
-    let root: PDFOutline?
+    /// The table of contents shown: the PDF's own, or Lookup's. Nil when there's neither.
+    private(set) var root: PDFOutline?
+    /// The PDF's own outline's root (nil when it has none).
+    let ownRoot: PDFOutline?
+    /// What Lookup made for this PDF, once looked up (`loadMade`), and whether it's what's shown.
+    private(set) var made: SavedContents?
+    var showsMade: Bool { made != nil && root !== ownRoot }
+    /// A scan without text: Lookup can't make it a table of contents (the panel offers no button).
+    private(set) lazy var isScan = ScannedPDF.isMostlyScanned(document)
     /// Expanded entries, top to bottom. Nil until the panel first shows this tab, which then
     /// follows the PDF's own "initially open" flags.
     var expanded: [PDFOutline]?
     var scrollOffset: CGFloat = 0
+    /// Posted (object: the state) when what it shows changed (Lookup made, removed or switched its table of contents).
+    static let changed = Notification.Name("LookupContentsStateChanged")
 
     /// Entries in reading order, for finding the chapter on screen. Built when first needed.
     var index: ContentsIndex {
@@ -25,12 +35,45 @@ final class ContentsState {
 
     /// The PDF's file (to find its bookmarks); nil in checks that only need the outline.
     let url: URL?
+    private var madeLoaded = false
 
     init(document: PDFDocument, url: URL? = nil) {
         self.document = document
         self.url = url
         let root = document.outlineRoot
-        self.root = (root?.numberOfChildren ?? 0) > 0 ? root : nil
+        ownRoot = (root?.numberOfChildren ?? 0) > 0 ? root : nil
+        self.root = ownRoot
+        NotificationCenter.default.addObserver(self, selector: #selector(madeChanged(_:)), name: MadeContents.didChange, object: nil)
+    }
+
+    /// Looks up what Lookup made for this PDF (the first time; never during a window's first draw: the panel calls it
+    /// once the window has drawn, ⌘; and bookmark names when they're used).
+    func loadMade() {
+        guard !madeLoaded, let url else { return }
+        madeLoaded = true
+        apply(MadeContents.shared.saved(for: url, document: document))
+    }
+
+    @objc private func madeChanged(_ notification: Notification) {
+        guard madeLoaded, let url, let path = notification.object as? String, FileRename.samePlace(path, url.path) else { return }
+        apply(MadeContents.shared.saved(for: url, document: document))
+    }
+
+    /// Shows `saved` (Lookup's, unless it says to use the PDF's own) or the PDF's own.
+    private func apply(_ saved: SavedContents?) {
+        made = saved
+        let newRoot: PDFOutline?
+        if let saved, saved.usesOwn != true, !saved.entries.isEmpty {
+            newRoot = MadeContents.tree(saved.entries, in: document)
+        } else {
+            newRoot = ownRoot
+        }
+        guard newRoot !== root || saved != nil else { return }
+        root = newRoot
+        builtIndex = nil
+        expanded = nil
+        scrollOffset = 0
+        NotificationCenter.default.post(name: Self.changed, object: self)
     }
 }
 
@@ -165,6 +208,17 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
     private let scrollView = NSScrollView()
     private let outlineView = ContentsOutlineView()
     private let emptyLabel = NSTextField(labelWithString: "No table of contents")
+    /// Under "No table of contents": makes one from the printed Contents page (MadeContents.swift).
+    private(set) lazy var makeButton: NSButton = {
+        let button = NSButton(title: "Make Table of Contents", target: self, action: #selector(makeContentsClicked(_:)))
+        button.bezelStyle = .rounded
+        button.controlSize = .small
+        button.isHidden = true
+        return button
+    }()
+    /// Under the list, when Lookup made or changed the table of contents: what it did.
+    let madeNote = NSTextField(wrappingLabelWithString: "")
+    private static let noteHeight: CGFloat = 40
 
     /// Contents | Bookmarks | Highlights.
     let sideSwitch = NSSegmentedControl(labels: ContentsPanelView.sideNames, trackingMode: .selectOne, target: nil, action: nil)
@@ -255,6 +309,17 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
         emptyLabel.alignment = .center
         emptyLabel.isHidden = true
         addSubview(emptyLabel)
+        addSubview(makeButton)
+        madeNote.font = .systemFont(ofSize: 11)
+        madeNote.textColor = Theme.dimText
+        madeNote.maximumNumberOfLines = 2
+        madeNote.isHidden = true
+        addSubview(madeNote)
+        let menu = NSMenu()   // right-click: make it again, switch to the PDF's own or Lookup's (titles follow validation)
+        menu.addItem(withTitle: "Make Table of Contents", action: #selector(ReaderWindowController.makeContents(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: Commands.useOwnContents.title, action: #selector(ReaderWindowController.toggleOwnContents(_:)), keyEquivalent: "")
+        outlineView.menu = menu
+        NotificationCenter.default.addObserver(self, selector: #selector(contentsStateChanged(_:)), name: ContentsState.changed, object: nil)
 
         sideSwitch.segmentStyle = .rounded
         sideSwitch.controlSize = .small
@@ -335,7 +400,10 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
                                   width: max(0, bounds.width - 20), height: switchHeight)
         let top = topInset + Self.headerHeight
         let list = NSRect(x: 0, y: top, width: bounds.width, height: max(0, bounds.height - top))
-        scrollView.frame = list
+        let noted = !madeNote.isHidden
+        scrollView.frame = NSRect(x: list.minX, y: list.minY, width: list.width, height: max(0, list.height - (noted ? Self.noteHeight : 0)))
+        madeNote.preferredMaxLayoutWidth = max(0, list.width - 28)
+        madeNote.frame = NSRect(x: 14, y: list.maxY - Self.noteHeight + 6, width: max(0, list.width - 28), height: Self.noteHeight - 10)
         bookmarkScroll.frame = NSRect(x: list.minX, y: list.minY, width: list.width, height: max(0, list.height - clearAllFooterHeight))
         let buttonSize = bookmarkClearButton.intrinsicContentSize
         bookmarkClearButton.frame = NSRect(x: 14, y: list.maxY - clearAllFooterHeight + (clearAllFooterHeight - buttonSize.height) / 2,
@@ -354,6 +422,9 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
         }
         let labelHeight = emptyLabel.intrinsicContentSize.height
         emptyLabel.frame = NSRect(x: 8, y: list.minY + 32, width: max(0, list.width - 16), height: labelHeight)
+        let makeSize = makeButton.intrinsicContentSize
+        makeButton.frame = NSRect(x: ((list.width - makeSize.width) / 2).rounded(), y: emptyLabel.frame.maxY + 10,
+                                  width: makeSize.width, height: makeSize.height)
         bookmarkEmpty.preferredMaxLayoutWidth = max(0, list.width - 32)
         let emptyHeight = bookmarkEmpty.intrinsicContentSize.height
         bookmarkEmpty.frame = NSRect(x: 16, y: list.minY + 32, width: max(0, list.width - 32), height: emptyHeight)
@@ -402,6 +473,14 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
         let otherSide = showsBookmarks || showsHighlights
         scrollView.isHidden = otherSide || !isLoaded || !hasContents
         emptyLabel.isHidden = otherSide || !isLoaded || state == nil || hasContents
+        makeButton.isHidden = emptyLabel.isHidden || state?.isScan != false
+        let note = (state?.made).map(\.note) ?? ""
+        let noteHidden = otherSide || !isLoaded || !hasContents || note.isEmpty
+        if madeNote.stringValue != note { madeNote.stringValue = note }
+        if madeNote.isHidden != noteHidden {
+            madeNote.isHidden = noteHidden
+            layoutParts()
+        }
         highlightList.isHidden = !showsHighlights || !isLoaded || state == nil
         highlightList.setActive(showsHighlights && isTracking && isLoaded && state != nil)
         let listsBookmarks = showsBookmarks && isLoaded && state != nil && !bookmarksStale
@@ -689,12 +768,28 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
 
     /// Fills the list with `state`'s entries, as the panel last left them.
     @objc private func loadState() {
+        state?.loadMade()   // Lookup's table of contents, if it made one (never before the window's first draw)
         outlineView.reloadData()
         restoreState()
         isLoaded = true
         if showsBookmarks { reloadBookmarks() }   // the bookmarks file is read only for the Bookmarks side
         updateVisibility()   // (the Highlights side reads its PDF's highlights when it becomes active)
         updateCurrentItem()
+    }
+
+    /// The tab's table of contents changed (Lookup made, removed or switched one): show it.
+    @objc private func contentsStateChanged(_ notification: Notification) {
+        guard let state, notification.object as AnyObject? === state, isLoaded else { return }
+        currentItem = nil
+        lastPositionItem = nil
+        outlineView.reloadData()
+        restoreState()
+        updateVisibility()
+        updateCurrentItem()
+    }
+
+    @objc private func makeContentsClicked(_ sender: Any?) {
+        NSApp.sendAction(#selector(ReaderWindowController.makeContents(_:)), to: nil, from: self)
     }
 
     /// A tab left the window (closed, or moved to another window) while the panel was closed and still showing its
@@ -845,7 +940,7 @@ final class ContentsPanelView: NSView, NSOutlineViewDataSource, NSOutlineViewDel
         guard row >= 0, let item = outlineView.item(atRow: row) as? PDFOutline, let pdfView else { return }
         let jump = {
             if let destination = item.target {
-                pdfView.go(to: destination)
+                pdfView.goKeepingSideways(to: destination)
             } else if let action = item.action {
                 pdfView.perform(action)
             }

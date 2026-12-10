@@ -202,11 +202,25 @@ there; {goBack} brings you back to where you were.
 - As you scroll, the chapter you're reading is highlighted.
 - Click the arrows to open or close a section. Each tab remembers which sections are open and where the list was.
 - Drag the panel's edge to make it wider or narrower.
-- A PDF without a table of contents says so.
+- A PDF without a table of contents says so, and offers to make one.
+
+## A table of contents from the printed Contents
+
+{makeContents} reads the book's printed Contents page and makes a table of contents from it, each entry going to its
+heading's line. A PDF with a table of contents of its own keeps the entries that are right; Lookup fixes the ones that
+go to the wrong place or have a junk title, and adds the missing ones (sections under chapters, for instance). A line
+under the list says what Lookup did. Lookup keeps it for that book, never inside the PDF; everything that uses the table
+of contents uses it, from the chapter highlight to bookmark names and section links.
+
+- If Lookup can't find the Contents page, go to it and choose {makeContents} again.
+- {useOwnContents} switches back to the PDF's own (and to Lookup's again); {removeContents} forgets Lookup's.
+- A Contents page without page numbers works too: the headings are found in order through the book.
+- The printed Contents page's lines become links to their entries, except lines the PDF already links itself.
 
 ## Lookup's own links
 
-{makeLinks} finds the references in a book's text to its equations, figures, tables, sections and citations, such as
+{makeLinks} asks whether to make links, a table of contents from the printed Contents page (below), or both. Links: Lookup
+finds the references in a book's text to its equations, figures, tables, sections and citations, such as
 "(2.3)", "Fig. 3.2", "Section 4.1" or "[12]", and makes each one a link: rest the pointer on it to see where it goes,
 click to go there, and {goBack} brings you back. Lookup keeps them for that book, never inside the PDF, so they're
 there again when you open it; {removeLinks} takes them away.

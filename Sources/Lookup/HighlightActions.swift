@@ -757,6 +757,7 @@ extension ReaderWindowController {
         let document = tab.document
         let items = file.items(inPageOrderOf: document)
         func rotation(_ page: Int) -> Int { document.rotation(ofPage: page) }
+        tab.contents.loadMade()   // Lookup's table of contents, if it made one
         let entries = items.map { item -> HighlightExport.Entry in
             let position = item.position(rotation: rotation(item.page))
             let chapter = tab.contents.root == nil ? nil

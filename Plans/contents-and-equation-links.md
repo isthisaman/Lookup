@@ -121,28 +121,153 @@ blocks, so its own results may differ a little; checked against each PDF's own i
 
 ## What the owner will be able to do
 
-### Stage 1: a table of contents from the printed Contents page (Lookup alone)
+### Stage 1: a table of contents from the printed Contents page (Lookup alone) — detailed plan, 2026-12-10
 
-- **View ▸ Contents and Links ▸ Make Table of Contents** *(my pick: a submenu, since the stages add several items)*,
-  no default shortcut (can be set in Settings ▸ Shortcuts). The contents panel's empty state ("No table of contents")
-  gets a button that does the same. Right-clicking the contents list gives Make Table of Contents again (to rebuild
-  it) and **Use the PDF's Own Table of Contents**.
-- **A scanned PDF** (no text of its own): every Contents and Links command answers with a sheet: "“Goldstein” is a
-  scan without text, so Lookup can't make a table of contents or link equations for it." *(my pick: a sheet with OK,
-  since a banner goes by too fast to read)*. The panel's empty state shows no button for it.
-- **Where it reads from:** the page in view if it looks like a Contents page; otherwise the first 45 pages. So when
-  Lookup can't find the Contents page itself, go to it and choose the command again.
-- **While it works** (1–2 s, up to ~8 s): the panel opens and says "Reading the Contents pages…" with a spinner. You
-  can keep reading. Closing the tab stops it.
-- **The result:** the entries nested as in the book (numbering gives the levels: 3, 3.4, 3.4.1; entries such as
-  Problems take their level from how far they're indented), each going to the heading itself, not the page top. The
-  title banner says "Made a table of contents: 81 entries, 74 found on their pages". Everything that uses the table of
-  contents uses it: the current-chapter highlight, ⌘;, automatic bookmark names, Copy Highlights and Notes.
-- A line under the list says "Made from the printed Contents (pp. v–vii)" (or "…with Claude") *(my pick)*.
-- **A PDF that has its own table of contents:** Lookup's replaces it, in Lookup only *(my pick)*; Use the PDF's Own
-  Table of Contents goes back (⌘Z brings Lookup's back).
-- **When it can't:** "Couldn't find a printed Contents page. Go to it and choose Make Table of Contents again." An
-  entry whose heading isn't found goes to the top of the page the Contents page gives, shifted by the book's offset.
+**Built 2026-12-10** (branch `contents-stage1`). Results over the owner's 61 text books: where the PDF's own table of
+contents is good, ~99% of matched entries land on the same page; the 10 books without one get one (Tong's notes all
+headings found; Freedman–Proeyen 373/385; Arfken 192/200; Weinberg QFT I 126/149; Ramond 33/52, OCR'd); the merge adds
+what chapters-only tables lack (Vanderbilt +28, Griffiths Particle Physics +125 with 9 fixed). Found while building:
+e-book Contents pages without page numbers (Griffiths QM, Morin: headings searched in order), big chapter titles
+reaching into the running-head band, maths marks in titles (folded away), and that a PDF entry whose page holds its
+title must be kept even where Lookup found the heading elsewhere. Not found: Pathria, Coleman, Le Bellac, Landau
+Fluids (no printed Contents page in the PDF).
+
+**Fixed 2026-12-10, after the owner tried it** (Weinberg QFT I set aside by the owner: "already trash pdf"):
+Freedman–Van Proeyen's chapter and part titles came out run together ("Scalarfieldtheoryanditssymmetries"), because
+PDFKit misses the narrow word gaps of the condensed font they're set in, so "PartI" wasn't a Part and Part I hid under
+Introduction; "Preface page xv" kept "page"; Preface and Acknowledgements (roman pages, no page labels) went to
+Introduction's page. Now: run-together words split by the book's own words; roman pages looked for between the
+Contents and chapter 1; entries that can't be placed are left out.
+Then Arfken (the owner: chapter 23 and others wrong): the PDF lacks some printed pages, so the offset drifts (13 → 2);
+its page heads reach below the band left alone and were taken for headings; chapter 4's heading is on two lines with a
+typo in the Contents. Fixed (drift, page heads, two-line headings, a letter's slack, strong headings near the page):
+Arfken 198/200. A stricter search read more pages and hit one that stops any program asking PDFKit where its text sits
+(Shankar's QFT and Condensed Matter p310), so the reading moved to a helper process (the owner: "yes build the
+helper"), started again without the page it stopped on.
+
+**Which of the owner's books it's for** (survey 2026-12-10, 76 PDFs over 1 MB in Books and Tongs_notes):
+- **No table of contents, a printed Contents page found (10):** Arfken (p. 5), Freedman–Proeyen (6), Kleppner (3),
+  Ramond (18), Shankar QFT & CM (8), Weinberg QFT I (6), Statistical Physics of Fields solutions (2), Tong's Quantum
+  Hall (3), Gauge Theory (2) and General Relativity (3).
+- **A table of contents without section numbers or with chapters only** (Lookup's would add the sections; section
+  links need the numbers): Pathria (236 entries, 8 numbered), Tong's Fluid Mechanics (105, 3), Le Bellac (16, 0),
+  Weinberg II (15, 0), Gromov's thesis (147, 0), Willsher (66, 0), Mustafa (101, 2); chapters only: Munkres (16),
+  Vanderbilt (20), Griffiths Particle Physics (24, and one page early), Shankar QM (31).
+- **No printed Contents page found:** Landau Fluids, Coleman's lecture notes, short papers. Not this stage (headings
+  by their type size and numbers would be a later one; see "Later").
+- **Scans** (Carroll, Griffiths E&M, Di Francesco, Weinberg GR, Moessner–Moore, Rana–Joag…): not compatible.
+
+**What the owner will see**
+- **View ▸ Contents and Links ▸ Make Links and Contents…** (today's Make Links, renamed) opens a sheet *(the owner's
+  idea, 2026-12-09)*:
+  - ☑ **Links** (equations, figures, sections, citations)
+  - ☑ **Table of contents from the printed Contents page**: ticked when the PDF has none; when it has one, unticked
+    and labelled "…(replaces the PDF's own in Lookup)".
+  - Make / Cancel. The sheet remembers the choice per book (the next time it opens with what was made).
+- **The contents panel**, for a PDF without one: "No table of contents" gets a button **Make Table of Contents**
+  (no sheet; just that). Not for a scan.
+- **While it works** (the prototype: 1.5 s per book on average, 7.8 s at most): the title banner says "Reading the
+  Contents pages…". You can keep reading. Then "Made a table of contents: 81 entries, 74 found on their pages", and
+  the panel shows it if it's open.
+- **The result:** entries nested as in the book (3 → 3.4 → 3.4.1; Parts above chapters; unnumbered rows such as
+  "Problems" or "Preface" by their indent), each going to its heading's line, not the page top. A line under the list
+  says "Made by Lookup from the printed Contents, pp. v–vii" *(my pick)*.
+- **It's used everywhere the PDF's own would be:** the "chapter you're in" highlight, ⌘;, automatic bookmark names,
+  Copy Highlights and Notes, and section links ("Section 3.6"; made again when the table of contents is made, bug 25).
+- **A PDF with its own:** merged (the owner's answer 2 below): its correct entries stay, wrong ones are fixed, missing
+  ones added. View ▸ Contents and Links ▸ **Use the PDF's Own Table of Contents** switches back (and **Use Lookup's**
+  again); right-clicking the list offers the same and **Make Table of Contents Again**. **Remove Table of Contents**
+  forgets Lookup's.
+- **When it can't:** no Contents page in the first 45 pages: "Couldn't find a printed Contents page in “…”. Go to it
+  and choose Make Table of Contents again" (the page in view is then read first). Under half the entries found on
+  their pages: it's kept but the banner says so ("…, only 30 of 81 found on their pages"); an entry not found goes to
+  the top of the page the Contents page gives (shifted by the book's offset).
+- Scans: the "not compatible" sheet, as for links.
+- Nothing is made unasked; nothing is ever written into the PDF.
+
+**How it works**
+1. **Finding the Contents pages:** in the first 45 pages (or the page in view first, if asked from there), a page with
+   a "Contents" / "Table of Contents" heading (also spaced out "C O N T E N T S", "Contents in Brief") and rows ending
+   in page numbers; then the following pages while most of their rows still end in page numbers. Stop at "List of
+   Figures/Tables", "Preface", "Foreword", "Acknowledgments" or a page without such rows. A book with a brief and a
+   detailed Contents: the one with more rows.
+2. **Rows:** lines from `selectionsByLine()` grouped by height (an OCR'd line comes in pieces), text through
+   `range(at:on:)` into `page.string` (never `PDFSelection.string`), positions from selection bounds. A row: number,
+   title, printed page. Dot leaders; roman page numbers; "Chapter 3", "Part II", "A.1", OCR's "4. 1"; a number on its
+   own line before its title; a title wrapped onto the next row (no page number: joins the next); a row without a page
+   number that isn't wrapped (a Part heading: goes to the next entry's place). Running heads ("Contents vii") and
+   summary lines dropped. Two-column Contents pages read left column first.
+3. **Levels:** from the dotted numbers; otherwise the level of the numbered row nearest in indent.
+4. **Printed page → file page:** the PDF's page labels or a single offset, whichever puts more titles on their pages
+   (Arfken's labels misled the prototype); a book whose offset changes part-way (inserted plates) gets one offset per
+   stretch. Printed pages only go up through a Contents list: that repairs split numbers ("4 9" → 49).
+5. **Finding the heading:** the title compared with spaces, case, accents and ligatures folded (Schutz's headings have
+   no spaces), at the start of a line or after its number or "Chapter N", on the page the mapping gives or up to 3
+   either side; of several, the tallest type, not in the page's top 5% (a running head repeats the title). Repeated
+   titles ("Problems", "Summary") are searched only near their own page. The entry goes to the heading's line.
+6. **Checks of its own:** the share of entries found on their pages, and printed pages going up; both in the banner.
+
+**How it's built**
+- **`ContentsBuilder`** (new file ContentsBuilder.swift): steps 1–6 pure (Foundation only, for the Linux app), on
+  rows given as text + rects, so a window-free check `contents-builder` can try every rule on made-up rows; the
+  reading part (a background queue, a throwaway `PDFDocument` reopened every 20 pages) next to `ReferenceReading`.
+- **Stored with the links:** each book's file in links.noindex gains optional `contents` (entries: title, level, page,
+  point, found or not) and `contentsPages`, and `useOwnContents`; `LinksEntry` gains optional fields, so older files
+  load. One store for "what Lookup made for this book" *(my pick: the per-book file is already there, found the same
+  way, moved on rename)*.
+- **`ContentsState`:** its `root` becomes swappable between the PDF's outline and Lookup's tree of in-memory
+  `PDFOutline`s (checked 2026-11-29: a detached tree works, its objects stay identical between calls, the PDF's own is
+  untouched). A swap drops `builtIndex` and `expanded` and reloads the panel if it shows that tab; every tab of the
+  file (split halves, other windows) follows a `didChange`. The store is read after the first draw (as links are), so
+  ms to first window doesn't change.
+- **Section links** (`ReferenceReading.outline`) take Lookup's entries when it has a table of contents; making one
+  remakes a book's links if it has any.
+- **Commands:** `makeLinks` becomes "Make Links and Contents…" (the sheet); new `makeContents` (the panel's button and
+  right-click), `useOwnContents` (toggle; title follows), `removeContents`. View ▸ Contents and Links.
+- **Help.md**, CLAUDE.md, and the developer tool `Checks/tools/contents-report` (the prototype grown up): over the
+  owner's books, compares with each good table of contents (same page, same line) and prints what it makes for the 10
+  books without one.
+
+**Possible bugs, and where they're handled**
+1. Contents page not found (an image heading, "CONTENTS" spaced out, or past page 45) → the page-in-view fallback and
+   the message.
+2. Brief + detailed Contents → the longer one.
+3. A List of Figures / Tables page taken as more Contents → the stop words; rows must look alike.
+4. Wrapped titles, numbers on their own line, OCR-split page numbers → step 2 and the rising-pages rule.
+5. Running heads, summary lines ("Contents vii", "Index 535") → dropped by the rising rule and their position.
+6. Front matter in roman numerals; offsets that change part-way; misleading labels (Arfken) → step 4.
+7. Title in the Contents differs from the heading (shortened, small caps, split over lines, no spaces) → folding and
+   prefix matching; not found → the page top, counted in the banner.
+8. Repeated titles ("Problems") → searched only near their own page.
+9. The title also in running heads → tallest type, not the top 5%, nearest the mapped page.
+10. Two-column Contents pages → left column first.
+11. Long Contents (Frankel 458, Arfken 201) → background, throwaway document; time and memory measured.
+12. Scans and OCR'd books (Weinberg QFT I: split numbers, junk lines) → the compatibility test; the rising rule.
+13. Switching between Lookup's and the PDF's own while the panel shows it, in both halves of a split → one
+    `didChange`, each `ContentsState` swaps, `expanded` reset.
+14. ⌘;, bookmark names, Copy Highlights, section links all follow (one `ContentsState` per tab; section links remade).
+15. A changed or renamed file → as links (remade, or moved).
+16. Launch → read after the first draw only for books with an entry.
+
+**Order of work** (branch `contents-stage1`): pure parts + `contents-builder` check + a test book from
+`make_toc_pdf.py` (roman front matter, a two-page printed Contents with dot leaders, a wrapped title, a Part row, an
+offset, a List of Figures after it, a running head repeating a title); the reading part + the developer tool over the
+owner's books (bars: ≥94% same page against good tables of contents, Sakurai ≥ 74 of 81 on the heading line, the 10
+books each get one, no crash); then the store, the sheet, `ContentsState` swapping, commands, panel, banner, section
+links, Help and the `contents` test app extended; the full quiet suite (ContentsPanel and ReaderWindowController are
+shared), rebuild, relaunch.
+
+**The owner's answers (2026-12-10)**
+1. Make Links becomes **Make Links and Contents…** with the two checkboxes: yes.
+2. **Merge, don't replace:** where the PDF has its own table of contents, keep its correct entries as they are; fix
+   the wrong ones (going to the wrong place, or a junk title such as Le Bellac's "CBO9780511721700.003"); add the
+   missing ones (sections under chapters-only tables, numbers Tong's Fluid Mechanics leaves out) under their parents.
+   The PDF's own stays untouched underneath (Use the PDF's Own switches to it). A PDF whose own is correct and
+   complete keeps it unchanged; one without gets Lookup's whole.
+3. The panel's **Make Table of Contents** button: yes.
+4. Books with no printed Contents page: later, maybe.
+5. The line under the list says what Lookup did ("Lookup added 45 sections and fixed 12 entries from the printed
+   Contents, pp. v–vii"), only when it changed something.
 
 ### Stage 2: a clickable printed Contents page (Lookup alone)
 
