@@ -1,9 +1,10 @@
 import AppKit
 import PDFKit
+@testable import Lookup
 
 // Window-free checks for bookmarks: finding a PDF's entry (by path, a moved file by its ID), names, order, saving,
 // and ⌘;'s ranking of contents entries and bookmarks.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 nonisolated(unsafe) var failures = 0
 func check(_ name: String, _ ok: Bool, _ detail: String = "") {

@@ -1,10 +1,11 @@
 import AppKit
 import PDFKit
+@testable import Lookup
 
 // UI checks for page colours (quiet): opened PDFs draw through ThemedPage; the menu, ⇧⌘D and Settings choose a theme;
 // the New / Edit Theme box (a name is required, no two alike); deleting; Restore Defaults keeps the owner's themes;
 // open page views redraw.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 @MainActor
 final class PageColorsHarness {

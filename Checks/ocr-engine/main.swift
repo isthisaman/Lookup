@@ -1,11 +1,12 @@
 import AppKit
 import PDFKit
+@testable import Lookup
 
 // Checks for reading a scanned book with real Vision (no window): the scanned test book's known words are found
 // (matched loosely, since recognition varies across macOS updates), in reading order, on the turned and cropped pages
 // too; a page with real text keeps it exactly; reading carries on from a journal; and the helper process (this
 // executable started with --ocr-helper) reads a book and reports progress.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 OCRHelper.runIfRequested()   // when started as the helper (below), read and exit here
 
 nonisolated(unsafe) var failures = 0

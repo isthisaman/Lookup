@@ -1,10 +1,11 @@
 import AppKit
 import CoreText
 import PDFKit
+@testable import Lookup
 
 // UI checks for clean copying (quiet): a PDF with known paragraphs, all of a page selected, ⌘C's own path (into a
 // private pasteboard, so the owner's clipboard is left alone), Copy As Laid Out, the menu item and the setting.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 @MainActor
 final class CopyTextHarness {

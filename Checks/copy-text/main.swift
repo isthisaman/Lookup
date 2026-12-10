@@ -1,12 +1,13 @@
 import AppKit
 import PDFKit
+@testable import Lookup
 
 // Window-free checks for clean copying: lines (text + where they are) joined into paragraphs, hyphens at line ends,
 // ligatures, spaces; double spacing, hanging lines of lists and references, closing quotes and footnote marks, Chinese /
 // Japanese / Thai, right-to-left text, a turned page (through PDFKit), and a whole book's worth of lines; and the prose
 // those fixes must leave alone (dialogue, block quotes, numbered headings, title pages, a paragraph's last line before an
 // indented block, spaced lists); and a line with no size on its page.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 nonisolated(unsafe) var failures = 0
 func check(_ name: String, _ ok: Bool, _ detail: String = "") {

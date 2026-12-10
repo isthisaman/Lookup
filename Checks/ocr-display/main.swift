@@ -1,11 +1,12 @@
 import AppKit
 import PDFKit
+@testable import Lookup
 
 // Window-free checks for showing a scanned book through its text copy: the copy's pages look exactly like the
 // original's (its scan drawn underneath, the ink annotation copied), turned and cropped pages included; structure comes
 // from the original (page labels, contents); links move to the copy's pages; a jump to the original's page lands on the
 // copy's; and a copy that's let go unregisters its scan. Uses its own folder (never a real store).
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 nonisolated(unsafe) var failures = 0
 func check(_ name: String, _ ok: Bool, _ detail: String = "") {

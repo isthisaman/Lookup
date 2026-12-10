@@ -1,9 +1,10 @@
 import AppKit
+@testable import Lookup
 
 // UI checks for Help and the paged Settings window (all quiet: nothing here needs keyboard focus). It opens Help,
 // visits every topic, uses the Customize box, the search field, links and Help ▸ Search, then every Settings page,
 // Restore Defaults and the ? buttons. Snapshots go to Checks/out/help/.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 @MainActor
 final class HelpHarness {

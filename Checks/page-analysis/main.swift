@@ -1,13 +1,14 @@
 import AppKit
 import PDFKit
 import ObjectiveC
+@testable import Lookup
 
 // Window-free: Lookup's page views keep PDFKit's own page analysis off, and PDFKit can read a page view's document
 // from its own queues without stopping the app. With analysis on, PDFKit scanned the pages in view with Vision for
 // form fields: with a scanned book the window froze for minutes, and on pages of the owner's kinetic.pdf and
 // Archisman.pdf where it found "fields" it read `document` on its queue, which a main-actor override of `document`
 // turned into a crash (2026-11-29).
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 setvbuf(stdout, nil, _IOLBF, 0)   // each line written at once: a regression here crashes the process
 nonisolated(unsafe) var failures = 0

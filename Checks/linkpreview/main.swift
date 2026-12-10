@@ -1,10 +1,11 @@
 import AppKit
 import PDFKit
+@testable import Lookup
 
 // UI checks for link previews. Quiet: the pointer is simulated (`ReaderView.pointerLocation`, and mouseMoved called
 // directly, as the peek check does), so the window needn't be key. With HARNESS_QUIET=0 it also clicks a real link
 // while its preview shows.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 @MainActor
 final class LinkPreviewHarness {

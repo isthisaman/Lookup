@@ -1,13 +1,14 @@
 // A developer tool, not a check (the owner's books aren't in the repo): finds Lookup's links in each PDF given and
-// compares them with the PDF's own internal links where it has them. Build and run (from the repo):
-//   S=(); for f in Sources/Lookup/*.swift; do [[ $f == */main.swift ]] || S+=("$f"); done
-//   swiftc -swift-version 6 -O -module-name Lookup -I Checks/out/build/swiftmath -L Checks/out/build/swiftmath \
-//     -lSwiftMath "${S[@]}" Checks/tools/links-report/main.swift -o Checks/out/build/links_report
+// compares them with the PDF's own internal links where it has them. Build and run (from the repo; any checks.sh run,
+// such as `Checks/checks.sh reference-links`, brings the app's library in Checks/out/build/lookup up to date first):
+//   B=Checks/out/build; swiftc -swift-version 6 -O -module-name LookupCheck -I $B/lookup -I $B/swiftmath \
+//     -Xlinker -force_load -Xlinker $B/lookup/libLookup.a -L $B/swiftmath -lSwiftMath \
+//     Checks/tools/links-report/main.swift -o $B/links_report
 //   Checks/out/build/links_report book.pdf…   (LINKS_KEEP_OWN=1: as Lookup does, none where the PDF has a link)
 import Foundation
 import PDFKit
+@testable import Lookup
 
-let launchStart = CFAbsoluteTimeGetCurrent()
 setvbuf(stdout, nil, _IOLBF, 0)
 
 for path in CommandLine.arguments.dropFirst() {

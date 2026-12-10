@@ -1,11 +1,12 @@
 import AppKit
 import SwiftMath
+@testable import Lookup
 
 // Window-free checks for LaTeX math in notes: where math starts and ends ($…$ rules, escapes), shortcuts (reading,
 // expanding, arguments, a shortcut that uses itself), SwiftMath typesetting a formula (and refusing one it can't
 // read), and the TeX fallback's pieces (finding pdflatex, the file it typesets, reading its measurements). With a TeX
 // installed, it also typesets a formula SwiftMath can't (\cancel) through it.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 var failures = 0, passes = 0
 @MainActor func check(_ name: String, _ ok: Bool, _ detail: String = "") {

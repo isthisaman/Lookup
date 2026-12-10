@@ -2,6 +2,10 @@ import AppKit
 import PDFKit
 import UniformTypeIdentifiers
 
+/// When Lookup started, for the startup time LOOKUP_TIMING=1 reports. Set first thing by main.swift, and by each
+/// check's main.swift (checks build without the app's).
+@MainActor var launchStart: CFAbsoluteTime = 0
+
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// One controller per reader window; each window holds several PDFs as tabs.

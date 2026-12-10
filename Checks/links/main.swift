@@ -1,12 +1,13 @@
 import AppKit
 import PDFKit
+@testable import Lookup
 
 // UI checks (quiet) for Lookup's own links (ReferenceLinks.swift): View ▸ Contents and Links; Make Links on the test
 // book (LINKS_PDF, from tools/make_links_pdf.py, copied into a folder here): the links are on its pages as link
 // annotations going to the right pages, none over the PDF's own link, the page view finds them as it finds any link
 // (the preview, a click's jump), they're saved and come back when the book opens again, after a rename, and made again
 // for a file that changed; Remove Links; a scan gets none. Nothing of the store is read until a book has links.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 OCRHelper.runIfRequested()
 
 @MainActor

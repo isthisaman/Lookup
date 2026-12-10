@@ -1,6 +1,6 @@
 #!/bin/bash
 # Lookup's checks. There's no Xcode here, so no test target: these are small window-free programs and test
-# apps, each compiled together with Sources/Lookup (minus main.swift).
+# apps, each linked with Sources/Lookup (minus main.swift), which is compiled once into a library for all of them.
 #
 # Quiet by default, because the owner works on this Mac while they run: the test apps are background helpers
 # (no Dock icon, never in front, invisible click-through windows; see QuietMode.swift).
@@ -46,6 +46,8 @@ front() { [ -x "$BUILD/front" ] && "$BUILD/front"; }
 # Whatever way the run ends (Ctrl-C included), nothing keeps running or stays registered: the front-app watcher, a
 # memory helper, a test app (started with `open`, so not this script's child).
 cleanup() {
+  [ -n "${LIB_BUILD:-}" ] && kill "$LIB_BUILD" 2>/dev/null
+  for p in ${COMPILING[@]+"${COMPILING[@]}"}; do kill "$p" 2>/dev/null; done
   [ -n "${WATCHER:-}" ] && kill "$WATCHER" 2>/dev/null
   [ -n "${POLLER:-}" ] && kill "$POLLER" 2>/dev/null
   if [ -n "${RUNNING_APP:-}" ]; then
@@ -128,7 +130,30 @@ if [[ ! -f "$SM/libSwiftMath.a" ]] || [[ "$(cat "$SM/compiler.txt" 2>/dev/null)"
     echo "$SWIFTC_VERSION" > "$SM/compiler.txt"
   fi
 fi
-LINK=(-I "$SM" -L "$SM" -lSwiftMath)
+
+# The app's sources (all but main.swift): compiled once into a library (module Lookup) that every check links, again
+# only when a source file, the list of them, SwiftMath or the compiler changed. Built with -enable-testing, so the
+# checks (each in its own module, LookupCheck) reach its internal names through `@testable import Lookup`; optimised
+# as before, since the memory and timing checks measure the app's own code. It builds alongside the release build
+# below: each spends most of its time on one core.
+LIB=$BUILD/lookup
+mkdir -p "$LIB"
+LIB_FLAGS=(-swift-version 6 -O -enable-testing -whole-module-optimization -parse-as-library -module-name Lookup)
+LIB_STAMP=$(echo "$SWIFTC_VERSION"; echo "${LIB_FLAGS[*]}"; shasum "${SRCS[@]}")
+LIB_BUILD=""
+if [[ ! -f "$LIB/libLookup.a" ]] || [[ "$(cat "$LIB/stamp.txt" 2>/dev/null)" != "$LIB_STAMP" ]] \
+   || [[ "$SM/libSwiftMath.a" -nt "$LIB/libLookup.a" ]]; then
+  rm -f "$LIB/stamp.txt"
+  LIB_START=$(date +%s)
+  swiftc "${LIB_FLAGS[@]}" -num-threads "$(sysctl -n hw.ncpu)" -I "$SM" \
+    -emit-module -emit-module-path "$LIB/Lookup.swiftmodule" -emit-library -static -o "$LIB/libLookup.a" \
+    "${SRCS[@]}" > "$LIB/build.log" 2>&1 &
+  LIB_BUILD=$!
+fi
+# Each check: its own files, compiled against the library and linked with all of it (-force_load: nothing the
+# linker sees as unused is left out, as when the sources were compiled into each check).
+CHECK_FLAGS=(-swift-version 6 -O -module-name LookupCheck -I "$LIB" -I "$SM"
+             -Xlinker -force_load -Xlinker "$LIB/libLookup.a" -L "$SM" -lSwiftMath)
 
 echo "== build"
 # The build's own status counts, not only its output (a failed build also prints error lines, and with pipefail the
@@ -142,15 +167,46 @@ if [ $BUILD_STATUS -ne 0 ] || [ -n "$BUILD_PROBLEMS" ]; then
 else
   echo "release build: clean"
 fi
+# Without the library no check can be built, so the run stops here. (Its warnings are the release build's, above.)
+if [ -n "$LIB_BUILD" ]; then
+  wait "$LIB_BUILD"; LIB_STATUS=$?; LIB_BUILD=""
+  if [ $LIB_STATUS -ne 0 ]; then
+    grep -E "error" "$LIB/build.log" | head -5; rm -f "$LIB/libLookup.a"
+    echo "checks' library: COMPILE ERROR (status $LIB_STATUS; see $LIB/build.log)"; echo "SOME CHECKS FAILED"; exit 1
+  fi
+  echo "$LIB_STAMP" > "$LIB/stamp.txt"
+  echo "checks' library: built in $(( $(date +%s) - LIB_START )) s"
+else
+  echo "checks' library: up to date, not rebuilt"
+fi
 make_pdfs
 
-# Window-free programs: the app's sources plus Checks/<name>/main.swift, run directly.
+# The checks go through the lists below twice. First (PHASE=build) `unit` and `ui` only start compiling, several at
+# once (each compile keeps about one core busy); then (PHASE=run) they run, so nothing compiles while the timing and
+# memory checks measure.
+PHASE=build
+COMPILING=()   # the compiles' pids
+JOBS=$(( $(sysctl -n hw.ncpu) / 2 )); [ $JOBS -ge 2 ] || JOBS=2
+compiling() { local n=0 p; for p in ${COMPILING[@]+"${COMPILING[@]}"}; do kill -0 "$p" 2>/dev/null && n=$((n + 1)); done; echo $n; }
+# compile <binary> <files…>: in the background; the binary is there afterwards only if it compiled.
+compile() {
+  local bin=$1; shift
+  rm -f "$bin"
+  while [ "$(compiling)" -ge $JOBS ]; do perl -e 'select(undef,undef,undef,0.05)'; done
+  swiftc "${CHECK_FLAGS[@]}" "$@" -o "$bin" > "$bin.log" 2>&1 &
+  COMPILING+=($!)
+}
+compiled() { # <binary> <name>
+  [ -x "$1" ] && return 0
+  echo "$2: COMPILE ERROR"; grep -E "error" "$1.log" | head -5; FAILED=1; return 1
+}
+
+# Window-free programs: Checks/<name>/main.swift with the app's library, run directly.
 unit() {
   local name=$1; shift
   local bin=$BUILD/$name
-  if ! swiftc -swift-version 6 -O -module-name Lookup "${LINK[@]}" "${SRCS[@]}" "$C/$name/main.swift" -o "$bin" 2> "$bin.log"; then
-    echo "$name: COMPILE ERROR"; grep -E "error" "$bin.log" | head -5; FAILED=1; return
-  fi
+  [ $PHASE = build ] && { compile "$bin" "$C/$name/main.swift"; return; }
+  compiled "$bin" "$name" || return
   local log status; log=$("$bin" "$@" 2>&1); status=$?
   local fails; fails=$(echo "$log" | grep -c "^FAIL")
   echo "$name: $(echo "$log" | grep -cE "^PASS") passed, $fails failed"
@@ -161,7 +217,7 @@ unit() {
   fi
 }
 
-# Test apps: the app's sources + QuietMode.swift + Checks/<name>/main.swift, in a bundle with its own id
+# Test apps: QuietMode.swift + Checks/<name>/main.swift with the app's library, in a bundle with its own id
 # (so its preferences never touch the owner's Lookup). Arguments: KEY=value sets an environment variable,
 # anything else is a file to open.
 ui() {
@@ -169,11 +225,9 @@ ui() {
   local envs=() files=()
   for a in "$@"; do if [[ "$a" == *=* ]]; then envs+=(--env "$a"); else files+=("$a"); fi; done
   local app=$APPS/$id.app out=$OUT/$id
+  [ $PHASE = build ] && { compile "$BUILD/$id" "$C/QuietMode.swift" "$C/$name/main.swift"; return; }
+  compiled "$BUILD/$id" "$id" || return
   mkdir -p "$out"
-  if ! swiftc -swift-version 6 -O -module-name Lookup "${LINK[@]}" "${SRCS[@]}" "$C/QuietMode.swift" "$C/$name/main.swift" \
-       -o "$BUILD/$id" 2> "$BUILD/$id.log"; then
-    echo "$id: COMPILE ERROR"; grep -E "error" "$BUILD/$id.log" | head -5; FAILED=1; return
-  fi
   rm -rf "${app:?}"; mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"; cp "$BUILD/$id" "$app/Contents/MacOS/Test"
   cp Resources/Help.md "$app/Contents/Resources/"
   cp -R Resources/MathFonts "$app/Contents/Resources/MathFonts"
@@ -207,9 +261,13 @@ ui() {
   [ -z "$result" ] && FAILED=1
 }
 
-needs_focus() { echo "$1: skipped in quiet mode (needs keyboard focus; run 'Checks/checks.sh focus' when allowed)"; }
+needs_focus() {
+  [ $PHASE = run ] && echo "$1: skipped in quiet mode (needs keyboard focus; run 'Checks/checks.sh focus' when allowed)"
+  return 0
+}
 
-echo "== window-free"
+# The checks, in the order they run.
+window_free() {
 wanted shortcuts && unit shortcuts
 wanted contents-index && unit contents-index "$P/toc"
 wanted search-matcher && unit search-matcher
@@ -238,15 +296,10 @@ wanted ocr-display && unit ocr-display "$OUT/ocr-display" "$P/scanned.pdf"
 wanted save-copy && unit save-copy "$OUT/save-copy" "$P/a.pdf"
 wanted file-rename && unit file-rename "$OUT/file-rename" "$P/a.pdf"
 wanted lookup-link && unit lookup-link "$OUT/lookup-link" "$P/a.pdf"
+return 0
+}
 
-# Watch which app is in front while the test apps run: in quiet mode it must never be one of them.
-[ -x "$BUILD/front" ] || swiftc -O "$C/tools/front.swift" -o "$BUILD/front" 2>/dev/null \
-  || { echo "front: COMPILE ERROR (which app is in front can't be watched)"; FAILED=1; }
-FRONT_LOG=$OUT/front.log; : > "$FRONT_LOG"
-( while true; do front >> "$FRONT_LOG"; perl -e 'select(undef,undef,undef,0.25)'; done ) &
-WATCHER=$!
-
-echo "== test apps ($([ $QUIET = 1 ] && echo quiet || echo 'focus: they come to the front'))"
+test_apps() {
 wanted animation && ui animation animation "$P/test-500.pdf"
 wanted contents && ui contents contents "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/toc/toc-big.pdf"
 wanted contents-at-launch && PREFS="contentsShown -bool true" ui contents contents-at-launch \
@@ -292,6 +345,28 @@ else
     ui tabs tabs "$OUT/tabs/a.pdf" "$OUT/tabs/b.pdf" "$OUT/tabs/c.pdf"
   fi
 fi
+return 0
+}
+
+PHASE=build; COMPILE_START=$(date +%s)
+window_free; test_apps
+[ ${#COMPILING[@]} -gt 0 ] && wait "${COMPILING[@]}"
+COMPILING=()
+echo "== checks compiled in $(( $(date +%s) - COMPILE_START )) s"
+PHASE=run
+
+echo "== window-free"
+window_free
+
+# Watch which app is in front while the test apps run: in quiet mode it must never be one of them.
+[ -x "$BUILD/front" ] || swiftc -O "$C/tools/front.swift" -o "$BUILD/front" 2>/dev/null \
+  || { echo "front: COMPILE ERROR (which app is in front can't be watched)"; FAILED=1; }
+FRONT_LOG=$OUT/front.log; : > "$FRONT_LOG"
+( while true; do front >> "$FRONT_LOG"; perl -e 'select(undef,undef,undef,0.25)'; done ) &
+WATCHER=$!
+
+echo "== test apps ($([ $QUIET = 1 ] && echo quiet || echo 'focus: they come to the front'))"
+test_apps
 
 kill $WATCHER 2>/dev/null; wait $WATCHER 2>/dev/null
 echo "== in front while the test apps ran: $(sort -u "$FRONT_LOG" | tr '\n' ',' | sed 's/,$//; s/,/, /g')"

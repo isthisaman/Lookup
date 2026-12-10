@@ -1,7 +1,8 @@
 import AppKit
 import PDFKit
+@testable import Lookup
 
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 var failures = 0
 @MainActor func check(_ name: String, _ ok: Bool, _ detail: String = "") {
     if !ok { failures += 1 }

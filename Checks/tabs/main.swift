@@ -1,7 +1,8 @@
 import AppKit
+@testable import Lookup
 
 // Test driver: compiled together with Sources/Lookup/*.swift (minus main.swift).
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 @MainActor
 final class Harness {

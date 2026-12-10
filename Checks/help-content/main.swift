@@ -1,8 +1,9 @@
 import AppKit
+@testable import Lookup
 
 // Window-free checks for Help: Help.md reads into the expected topics, every {command} and link in it is real,
 // every command and every Settings page is covered, the markup parses, and the search matches.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 nonisolated(unsafe) var failures = 0
 func check(_ name: String, _ ok: Bool, _ detail: String = "") {

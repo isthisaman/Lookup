@@ -1,6 +1,7 @@
 import AppKit
+@testable import Lookup
 // Window-free checks against the real sources (no focus needed).
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 MainActor.assumeIsolated {
     _ = NSApplication.shared
     var failed = 0

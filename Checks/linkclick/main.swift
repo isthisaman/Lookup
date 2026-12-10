@@ -1,6 +1,7 @@
 import AppKit
 import ObjectiveC
 import PDFKit
+@testable import Lookup
 
 // Clicking a link inside the PDF records a jump, so ⌘[ comes back. PDFKit follows the link (`goToDestination:`) after
 // the click is over: 1 ms later here, but ~30 ms later in the owner's Lookup, which then recorded nothing (fixed
@@ -12,7 +13,7 @@ import PDFKit
 // moved, measured from the click.
 // LINKCLICK_TEXT (optional) clicks the first link whose text contains it, in whatever PDF checks.sh opened
 // (LINKCLICK_PDF there); otherwise a link from page 10 to page 400 is added to test-500.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 /// What happened during the current click, with times from the click.
 @MainActor enum Trace {

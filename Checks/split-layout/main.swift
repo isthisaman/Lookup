@@ -1,7 +1,8 @@
 import AppKit
+@testable import Lookup
 
 // Window-free checks for split view: where the halves and the divider go, the shortcuts and menus.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 nonisolated(unsafe) var failures = 0
 func check(_ name: String, _ ok: Bool, _ detail: String = "") {

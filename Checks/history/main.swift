@@ -1,10 +1,11 @@
 import AppKit
 import PDFKit
+@testable import Lookup
 
 // UI checks for back / forward (⌘[ ⌘]), reopening closed tabs and windows (⇧⌘T) and restoring the last
 // session (⌃⇧T). The quiet part calls the same code the menu items run (a quiet window can't be key);
 // with HARNESS_QUIET=0 it also presses the keys and clicks a real link.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 @MainActor
 final class HistoryHarness {

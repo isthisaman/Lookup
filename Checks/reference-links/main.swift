@@ -1,8 +1,9 @@
 import Foundation
+@testable import Lookup
 
 // Window-free checks for Lookup's own links (ReferenceFinder.swift): made-up pages, each line made of pieces placed
 // at given x positions (each character 0.5 × the font size wide), so every rule and guard can be tried on its own.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 nonisolated(unsafe) var failures = 0
 func check(_ name: String, _ ok: Bool, _ detail: String = "") {

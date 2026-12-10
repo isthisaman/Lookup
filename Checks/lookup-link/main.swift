@@ -1,9 +1,10 @@
 import Foundation
+@testable import Lookup
 
 // Window-free checks for lookup: links (LookupLink.swift): reading the file and page out of a link, odd and broken
 // links, the real spelling of a path (FileRename.realPath: capitals, a folder link), and Info.plist declaring the
 // link type. Arguments: a folder to work in (Checks/out/lookup-link), then a PDF to copy.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 nonisolated(unsafe) var failures = 0
 func check(_ name: String, _ ok: Bool, _ detail: String = "") {

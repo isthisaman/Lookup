@@ -1,11 +1,12 @@
 import AppKit
 import PDFKit
+@testable import Lookup
 
 // Window-free checks for renaming a PDF: the rule for a new name, telling paths and files apart, the file watch that
 // follows a PDF renamed or moved elsewhere (a temporary folder; the watch's own run loop), finding a saved tab's file
 // from its bookmark after it was renamed while nothing watched it, and the stores never moving an entry back to a
 // path that's gone. Arguments: a folder to work in (Checks/out/file-rename), then a PDF to copy.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 nonisolated(unsafe) var failures = 0
 func check(_ name: String, _ ok: Bool, _ detail: String = "") {

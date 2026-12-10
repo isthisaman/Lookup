@@ -1,5 +1,6 @@
 import AppKit
 import PDFKit
+@testable import Lookup
 
 // UI checks for LaTeX math in notes and bookmark names (quiet): nothing typeset at launch; a bookmark name's math
 // typeset in the panel's row (a picture that fits the row), prices left as text, a formula that can't be typeset shown
@@ -7,7 +8,7 @@ import PDFKit
 // grows a typeset preview strip only while it has math; the Highlights row and the note shown on hover typeset it;
 // shortcuts changing in Settings redraw the rows; the switch off shows the source everywhere; and, with a TeX
 // installed, the fallback typesets what SwiftMath can't and the row updates when it's ready.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 @MainActor
 final class MathHarness {

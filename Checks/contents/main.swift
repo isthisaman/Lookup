@@ -1,9 +1,10 @@
 import AppKit
 import PDFKit
+@testable import Lookup
 
 // UI checks for the table of contents panel. Drives Preferences and posts mouse events directly,
 // so it mostly works while another app has keyboard focus (the window has to be on screen).
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 @MainActor
 final class TocHarness {

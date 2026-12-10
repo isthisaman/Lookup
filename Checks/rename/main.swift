@@ -1,5 +1,6 @@
 import AppKit
 import PDFKit
+@testable import Lookup
 
 // UI checks (quiet) for renaming a PDF: File ▸ Rename… and a tab's Rename… (the sheet isn't shown: a quiet window
 // can't have one; the checks call what it calls), then everything following the file: both tabs of a split, the
@@ -7,7 +8,7 @@ import PDFKit
 // would), moved to a folder and the folder renamed (asked when Lookup comes to the front), moved to the Trash (the tabs
 // stay), a PDF under /var/folders not taken for moved, the watches matching the open files, and ⇧⌘T finding a PDF
 // renamed after its tab was closed. Launched with a.pdf; TOC_PDF is copied into a folder of its own here.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 OCRHelper.runIfRequested()
 
 @MainActor

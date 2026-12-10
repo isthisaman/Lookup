@@ -1,10 +1,11 @@
 import AppKit
 import PDFKit
+@testable import Lookup
 
 // Window-free checks for the text copy: known words in, read back with PDFKit: the same boxes, the words whole and in
 // order (no inner spaces, one space between words, one line per line), selection where the words were, find, a crop box
 // away from 0,0, and a turned page once the copy's page gets the original's rotation.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 nonisolated(unsafe) var failures = 0
 func check(_ name: String, _ ok: Bool, _ detail: String = "") {

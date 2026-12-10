@@ -1,8 +1,9 @@
 import AppKit
+@testable import Lookup
 
 // Animation checks for the tab bar slide. No key presses: drives Preferences directly,
 // so it works even while another app has keyboard focus (the window just has to be on screen).
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 @MainActor
 final class AnimHarness {

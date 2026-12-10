@@ -1,10 +1,11 @@
 import AppKit
 import PDFKit
+@testable import Lookup
 
 // Window-free checks for where scanned books' text lives: entries found after a rename, whether a copy still belongs to
 // its file (same bytes / same pages / different), forgetting, removing unused files, an unreadable index set aside,
 // and which PDFs count as mostly scanned. Uses its own folder (never a real store).
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 nonisolated(unsafe) var failures = 0
 func check(_ name: String, _ ok: Bool, _ detail: String = "") {

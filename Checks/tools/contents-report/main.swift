@@ -1,13 +1,15 @@
 // A developer tool, not a check (the owner's books aren't in the repo): makes a table of contents from each PDF's
-// printed Contents page and compares it with the PDF's own where it has one. Build and run (from the repo):
-//   S=(); for f in Sources/Lookup/*.swift; do [[ $f == */main.swift ]] || S+=("$f"); done
-//   swiftc -swift-version 6 -O -module-name Lookup -I Checks/out/build/swiftmath -L Checks/out/build/swiftmath \
-//     -lSwiftMath "${S[@]}" Checks/tools/contents-report/main.swift -o Checks/out/build/contents_report
+// printed Contents page and compares it with the PDF's own where it has one. Build and run (from the repo; any
+// checks.sh run, such as `Checks/checks.sh contents-builder`, brings the app's library in Checks/out/build/lookup up
+// to date first):
+//   B=Checks/out/build; swiftc -swift-version 6 -O -module-name LookupCheck -I $B/lookup -I $B/swiftmath \
+//     -Xlinker -force_load -Xlinker $B/lookup/libLookup.a -L $B/swiftmath -lSwiftMath \
+//     Checks/tools/contents-report/main.swift -o $B/contents_report
 //   Checks/out/build/contents_report book.pdf…   (CONTENTS_SAMPLE=n: n entries to look at; CONTENTS_MERGE=1: the merge)
 import Foundation
 import PDFKit
+@testable import Lookup
 
-let launchStart = CFAbsoluteTimeGetCurrent()
 setvbuf(stdout, nil, _IOLBF, 0)
 let environment = ProcessInfo.processInfo.environment
 let sample = Int(environment["CONTENTS_SAMPLE"] ?? "0") ?? 0

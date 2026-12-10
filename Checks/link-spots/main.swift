@@ -1,10 +1,11 @@
 import Foundation
 import PDFKit
+@testable import Lookup
 
 // Window-free checks for the spots PDFKit loses (LinkSpots.swift), on Checks/out/pdfs/spots.pdf (tools/make_spots_pdf.py):
 // page 1's links go to page 3 through a named FitH place (an action), a named FitH place (a /Dest), an explicit FitR,
 // an explicit XYZ (PDFKit reads it itself) and an explicit Fit (no spot to give).
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 nonisolated(unsafe) var failures = 0
 func check(_ name: String, _ ok: Bool, _ detail: String = "") {

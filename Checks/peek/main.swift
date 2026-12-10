@@ -1,9 +1,10 @@
 import AppKit
 import PDFKit
+@testable import Lookup
 
 // UI checks for showing the hidden sidebar when the pointer rests on the window's left edge.
 // Posts mouse-moved events (the real pointer isn't moved). Needs the window to be key.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 @MainActor
 final class PeekHarness {

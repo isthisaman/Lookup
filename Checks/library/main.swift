@@ -1,10 +1,11 @@
 import AppKit
 import PDFKit
+@testable import Lookup
 
 // UI checks for dragging tabs to reorder them and for ⌘K finding PDFs in the search folders. The quiet part
 // drives the tab rows' mouse handlers and the search directly; with HARNESS_QUIET=0 it also drags a tab with
 // posted mouse events.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 @MainActor
 final class LibraryHarness {

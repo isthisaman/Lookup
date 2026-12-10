@@ -1,11 +1,12 @@
 import AppKit
 import PDFKit
+@testable import Lookup
 
 // UI checks for bookmarks and ⌘; (quiet): ⌘D names and saves the spot (never twice), Go ▸ Bookmarks, next / previous,
 // the contents panel's Bookmarks side (list, highlight, rename, delete, undo, the empty text), ⌘; over the contents
 // and bookmarks (order, the entry being read picked first, matching, jumping, a PDF with neither), and bookmarks read
 // back from the file. A quiet window is never key, so menu actions guarded by `isKey` are called through what they call.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 @MainActor
 final class BookmarksHarness {

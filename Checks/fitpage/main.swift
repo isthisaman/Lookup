@@ -1,9 +1,10 @@
 import AppKit
 import PDFKit
+@testable import Lookup
 
 // UI checks for Fit Page (⌘0): the whole page in view, kept fitted when the view is resized, kept when the tab
 // is unloaded and reloaded, ended by any other zoom. Drives the page view directly (no keys), so it runs quietly.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 @MainActor
 final class FitPageHarness {

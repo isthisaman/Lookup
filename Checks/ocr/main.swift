@@ -1,12 +1,13 @@
 import AppKit
 import PDFKit
+@testable import Lookup
 
 // UI checks (quiet) for reading a scanned book's text inside Lookup: Read Text offered only for a scanned PDF (menus, the
 // find bar's offer), the reading helper started and its progress shown, the tab switched in place to the text copy at
 // the same spot, Find finding words, page labels and contents from the original, a contents jump, a highlight on the
 // recognised text kept under the original's key, ⇧⌘T reopening straight on the text, stopping and carrying on, and
 // Forget Text. The reading helper is this executable started with --ocr-helper (so the first line of the program).
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 OCRHelper.runIfRequested()
 
 @MainActor

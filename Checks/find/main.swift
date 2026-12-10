@@ -1,9 +1,10 @@
 import AppKit
 import PDFKit
+@testable import Lookup
 
 // UI checks for find in the PDF (⌘F). The quiet part drives the find controller directly (a quiet window
 // can't be key, so the ⌘F menu action itself is skipped); with HARNESS_QUIET=0 it also types into the bar.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 @MainActor
 final class FindHarness {

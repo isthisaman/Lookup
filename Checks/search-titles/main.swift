@@ -1,5 +1,6 @@
 import AppKit
-let launchStart = CFAbsoluteTimeGetCurrent()
+@testable import Lookup
+launchStart = CFAbsoluteTimeGetCurrent()
 nonisolated(unsafe) var failures = 0
 let out = CommandLine.arguments[1]
 MainActor.assumeIsolated {

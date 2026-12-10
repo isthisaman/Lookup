@@ -1,5 +1,6 @@
 import AppKit
 import PDFKit
+@testable import Lookup
 
 // UI checks for highlights and notes (quiet): ⇧⌘H on a selection (saved, on the page, drawn), overlapping highlights
 // joined with their notes, recolouring, Undo / Redo, the drawn colours on Normal, Sepia and Dark with "take on the page
@@ -8,7 +9,7 @@ import PDFKit
 // becoming a highlight, a plain click making a note), the right-click items, the Edit menu item's title, the contents
 // panel's Highlights side, ⌘;, Copy Highlights and Notes, and everything read back from the file. A quiet window is
 // never key, so actions guarded by `isKey` are called through what they call.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 @MainActor
 final class HighlightsHarness {

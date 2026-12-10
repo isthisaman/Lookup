@@ -1,7 +1,8 @@
 import AppKit
+@testable import Lookup
 
 // Window-free checks for back / forward, closed tabs, sessions and the quit warning.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 nonisolated(unsafe) var failures = 0
 func check(_ name: String, _ ok: Bool, _ detail: String = "") {

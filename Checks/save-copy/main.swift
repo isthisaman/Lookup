@@ -1,11 +1,12 @@
 import AppKit
 import PDFKit
+@testable import Lookup
 
 // Window-free checks for Save a Copy: which folders are temporary, the suggested name, telling the same file apart,
 // the copy itself (a changeable file, replacing one there, never onto the PDF, nothing left behind), and moving a
 // kept PDF's saved bookmarks, highlights and read text (the entries alone: never the real stores).
 // Argument: a folder to work in (Checks/out/save-copy), then a PDF to copy.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 nonisolated(unsafe) var failures = 0
 func check(_ name: String, _ ok: Bool, _ detail: String = "") {

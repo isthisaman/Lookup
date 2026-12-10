@@ -1,12 +1,13 @@
 import AppKit
 import PDFKit
+@testable import Lookup
 
 // UI checks (quiet) for File ▸ Save a Copy…: the menu item, a plain copy of a PDF from a normal folder (the tab stays),
 // and a PDF from a temporary folder (as a browser hands one over): both tabs of a split move to the kept copy at the
 // same page, its bookmark and highlight go along, the session names the kept file, and a scanned book being read
 // carries on and lands its text on the kept copy. The sheet itself isn't shown (a quiet window can't have one): the
 // checks call what it calls. Launched with a.pdf; TOC_PDF and SCANNED_PDF are copied into a temporary folder here.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 OCRHelper.runIfRequested()
 
 @MainActor

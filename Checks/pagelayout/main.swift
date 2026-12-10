@@ -1,9 +1,10 @@
 import AppKit
 import PDFKit
+@testable import Lookup
 
 // UI checks for View ▸ Page Layout (quiet): the menu and its ticks, switching layouts at the same spot, Cover Alone,
 // Fit Page on a two-page spread, and each tab keeping its layout when unloaded and reopened.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 @MainActor
 final class PageLayoutHarness {

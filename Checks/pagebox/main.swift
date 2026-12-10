@@ -1,9 +1,10 @@
 import AppKit
 import PDFKit
+@testable import Lookup
 
 // UI checks for the page box ("10 / 120" at the bottom right). The quiet part drives the page view directly;
 // with HARNESS_QUIET=0 it also presses ⌥⌘G, types a page, Return / Esc and ⌘[.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 @MainActor
 final class PageBoxHarness {

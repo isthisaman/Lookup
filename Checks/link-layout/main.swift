@@ -1,8 +1,9 @@
 import AppKit
 import PDFKit
+@testable import Lookup
 
 // Window-free checks for link previews: which part of the target page is drawn, and where the panel goes.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 nonisolated(unsafe) var failures = 0
 func check(_ name: String, _ ok: Bool, _ detail: String = "") {

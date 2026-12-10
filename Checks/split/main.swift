@@ -1,9 +1,10 @@
 import AppKit
 import PDFKit
+@testable import Lookup
 
 // UI checks for split view. The quiet part calls the code the menu items run (a quiet window can't be key);
 // with HARNESS_QUIET=0 it also presses ⌘\ ⌥⌘\ ⇧⌘\ ⌃⌘\ ⌘W and clicks into the other half.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 @MainActor
 final class SplitHarness {

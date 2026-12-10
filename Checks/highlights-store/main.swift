@@ -1,10 +1,11 @@
 import Foundation
 import CoreGraphics
+@testable import Lookup
 
 // Window-free checks for highlights and notes: joining overlapping highlights, notes kept, changes and their undo,
 // page order and the item at the reading line, Copy Highlights and Notes' text, colours (a deleted one falls back),
 // and the saved form loading back. Saving to the file is checked by the highlights test app (its own bundle id).
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 var failures = 0, passes = 0
 @MainActor func check(_ name: String, _ ok: Bool, _ detail: String = "") {

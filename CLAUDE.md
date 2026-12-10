@@ -59,20 +59,26 @@ Checks/checks.sh focus search tabs    # only the named checks (either mode)
 ```
 
 A name that isn't a check (or the mode after the names) stops the run at once instead of passing with nothing run.
-The release build counts by its own status, not only by its output. A run stopped early (Ctrl-C) still kills the
-front-app watcher, the memory helper and the test app, and takes the app off Launch Services' list (`cleanup`).
-SwiftMath's library is rebuilt when the compiler changes too (`compiler.txt`). A focus run keeps the display awake
+The release build counts by its own status, not only by its output; the checks' library (below) not compiling stops
+the run there. A run stopped early (Ctrl-C) still kills the library build, the checks' compiles, the front-app
+watcher, the memory helper and the test app, and takes the app off Launch Services' list (`cleanup`).
+SwiftMath's library is rebuilt when the compiler changes too (`compiler.txt`); the app's (below) when a source file,
+the list of them, SwiftMath or the compiler changed (`stamp.txt`). A focus run keeps the display awake
 (`caffeinate`). If the screen locks anyway (`loginwindow` in front), focus checks
 abort and window teardown is delayed, so rerun them rather than trusting those results.
 
 After a change, run the window-free checks and the test apps for what it touched (`Checks/checks.sh` with their
-names; the build always runs). The full quiet suite (~45 min on 2026-12-09: every check compiles the whole app, ~40 s each) is for changes to
+names; the build always runs). The full quiet suite (~7 min on 2026-12-10; ~45 min while every check compiled the whole app) is for changes to
 code many features share: `ReaderView`, how `ReaderWindowController` shows, switches and unloads tabs,
 `ReaderContentView` layout, `ReadingPosition` and sessions, `Preferences`, `Commands`/`ShortcutStore`. Extend the
-checks when adding features. Each `Checks/<name>/main.swift` is compiled with
-`Sources/Lookup/*.swift` **minus `main.swift`** (it must define `launchStart`; main.swift is also the only file that
-imports Sparkle, so checks never link it and `Updates.checker` is nil there), linked with SwiftMath (built once per
-change into `Checks/out/build/swiftmath/libSwiftMath.a`, Swift 5 mode). Window-free ones (shortcuts,
+checks when adding features. `Sources/Lookup/*.swift` **minus `main.swift`** is compiled once into a library,
+`Checks/out/build/lookup/libLookup.a` (module `Lookup`, `-O -enable-testing`, 25–55 s, alongside the release build), and
+every check asked for is then compiled against it before any runs, several at once (~40 s for all). Each
+`Checks/<name>/main.swift` (plus `Checks/QuietMode.swift` for a test app) is its own module, `LookupCheck`, linked
+with all of the library (`-force_load`): it starts with `@testable import Lookup`, which reaches internal names and
+lets it subclass and override as before, and sets `launchStart` first thing, as the app's main.swift does.
+main.swift is also the only file that imports Sparkle, so checks never link it and `Updates.checker` is nil there.
+SwiftMath is built once per change into `Checks/out/build/swiftmath/libSwiftMath.a` (Swift 5 mode). Window-free ones (shortcuts,
 contents-index, search-matcher, search-titles, find-matcher, navigation, split-layout, page-numbers, folder-scan,
 help-content, link-layout, reference-links, link-spots, contents-builder, page-colors, copy-text, bookmarks-store, highlights-store, math-text, page-analysis, ocr-layout,
 ocr-writer, ocr-store, ocr-engine, ocr-display, save-copy, file-rename, lookup-link) just run; one that ends with a non-zero status and no FAIL line (a crash takes its unwritten lines along) fails. Test apps (animation, bookmarks, contents, find, fitpage, help, highlights, history, library, links, madecontents,

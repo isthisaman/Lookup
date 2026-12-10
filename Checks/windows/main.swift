@@ -1,11 +1,12 @@
 import AppKit
 import PDFKit
+@testable import Lookup
 
 // UI checks for windows: Open in New Window (⌃W, and the page's and tab's right-click menus), Name Window…,
 // Merge All Windows (⌃⇧W), Merge Window With, Search Windows (⌘L) and ⌘K across windows. The quiet part calls the
 // code the menu items run (a quiet window can't be key); with HARNESS_QUIET=0 it also presses ⌘L, ⌃W and ⌃⇧W and
 // fills the Merge Window With list.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 @MainActor
 final class WindowsHarness {

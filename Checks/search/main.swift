@@ -1,9 +1,10 @@
 import AppKit
 import PDFKit
+@testable import Lookup
 
 // UI checks for the ⌘K search bar. Key presses are posted like real ones, so the app must have focus;
 // checks whose keys went nowhere because another app had focus are skipped, not failed.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 @MainActor
 final class SearchHarness {

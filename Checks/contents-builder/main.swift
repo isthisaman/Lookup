@@ -1,8 +1,9 @@
 import Foundation
+@testable import Lookup
 
 // Window-free checks for the table of contents Lookup makes from a printed Contents page (ContentsBuilder.swift):
 // made-up rows for each rule, the page mapping, finding headings and the merge with a PDF's own table of contents.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 nonisolated(unsafe) var failures = 0
 func check(_ name: String, _ ok: Bool, _ detail: String = "") {

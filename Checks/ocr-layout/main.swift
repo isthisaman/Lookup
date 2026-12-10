@@ -1,8 +1,9 @@
 import AppKit
+@testable import Lookup
 
 // Window-free checks for OCR's pure parts: reading order, splitting lines at column gaps, turned pages, where the
 // invisible text goes, ligatures, languages, and the saved forms (words, journal, words file).
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 nonisolated(unsafe) var failures = 0
 func check(_ name: String, _ ok: Bool, _ detail: String = "") {

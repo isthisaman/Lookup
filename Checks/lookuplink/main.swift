@@ -1,5 +1,6 @@
 import AppKit
 import PDFKit
+@testable import Lookup
 
 // UI checks (quiet) for lookup: links, handed to the app as macOS hands them (`application(_:open:)`): a PDF opens at the
 // link's page and stays there once the window has drawn; one already open moves there as a jump ⌘[ undoes; the
@@ -7,7 +8,7 @@ import PDFKit
 // and a broken link leave the page alone; a tab that had been unloaded still lands on the page. Also that this test
 // app doesn't claim lookup: links (checks.sh takes them out of its Info.plist). Launched with a.pdf; BOOK_PDF (500
 // pages) is copied into "Linked Books" here, PDFS is the folder with b, c and d.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 @MainActor
 final class LookupLinkHarness {

@@ -1,10 +1,11 @@
 import AppKit
 import PDFKit
+@testable import Lookup
 
 // Memory: only the 3 most recently used tabs keep their rendered pages, and closing tabs (or the whole
 // window) gives that memory back. Needs no keyboard focus, so it runs quietly.
 // Opened with: d–h (8 pages each), then book1–3 (500 pages each), in that order.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 @MainActor
 final class MemoryCheck {

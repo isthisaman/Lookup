@@ -1,8 +1,9 @@
 import AppKit
+@testable import Lookup
 
 // Window-free checks for ⌘K's search folders (the scan, the ranking, the defaults) and for where a dragged
 // tab drops. Argument: a scratch folder (under Checks/out) to build a test folder tree in.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 nonisolated(unsafe) var failures = 0
 func check(_ name: String, _ ok: Bool, _ detail: String = "") {

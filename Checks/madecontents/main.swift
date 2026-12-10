@@ -1,5 +1,6 @@
 import AppKit
 import PDFKit
+@testable import Lookup
 
 // UI checks (quiet) for the table of contents Lookup makes from a printed Contents page (MadeContents.swift): on a book
 // without one (CONTENTS_PDF), Make Table of Contents fills the panel (and its note), bookmark names and section links
@@ -8,7 +9,7 @@ import PDFKit
 // scan gets none; a book without page labels whose titles' words ran together (CONTENTS_PLAIN_PDF) is read right; the
 // reading runs in a helper process, started again without a page it stopped on. The PDFs from
 // tools/make_contents_pdf.py, the first two copied into a folder here.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 OCRHelper.runIfRequested()
 ContentsHelper.runIfRequested()   // started as the contents helper (Make Table of Contents): read, print, exit
 

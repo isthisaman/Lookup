@@ -1,7 +1,8 @@
 import AppKit
+@testable import Lookup
 
 // Window-free checks for the page box: what it shows, and which page a typed number means.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 
 nonisolated(unsafe) var failures = 0
 func check(_ name: String, _ ok: Bool, _ detail: String = "") {

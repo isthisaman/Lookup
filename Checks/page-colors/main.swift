@@ -1,9 +1,10 @@
 import AppKit
 import PDFKit
+@testable import Lookup
 
 // Window-free checks for page colours: themes (built in and the owner's own) drawn on a page with known colours, the
 // name rule, the ⇧⌘D order, saving, and leaving figures as they are.
-let launchStart = CFAbsoluteTimeGetCurrent()
+launchStart = CFAbsoluteTimeGetCurrent()
 setvbuf(stdout, nil, _IONBF, 0)   // print as it goes (a crash would otherwise lose the lines before it)
 
 nonisolated(unsafe) var failures = 0
