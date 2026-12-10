@@ -417,6 +417,8 @@ enum ContentsBuilder {
             if let word, word.range.location > 0 { text = (text as NSString).substring(to: word.range.location) }
         }
         guard !text.isEmpty else { return nil }   // a bare page number (its title is on another piece)
+        // Nothing but marks left ("– i –", Tong's page footer on his Contents pages, read as "–" on page i): no entry.
+        guard text.contains(where: { $0.isLetter || $0.isNumber }) else { return nil }
         var number: String?, word: String?, title = text
         let tns = text as NSString
         if let match = lead.firstMatch(in: text, range: NSRange(location: 0, length: tns.length)) {

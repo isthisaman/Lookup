@@ -230,7 +230,9 @@ final class ReferenceLinks {
         } else if entry.contents != nil && !current {
             // Another version of the file: its table of contents first (section links use it), then its links.
             MadeContents.shared.make(url: url, source: document.structure, remakeLinks: entry.count > 0)
-        } else if entry.count > 0 || entry.format != LinksStore.format {
+        } else if entry.count > 0 {
+            // Links from other rules, or a changed file: made again. (Not a book with none: its entry may be there only
+            // for its table of contents, and links weren't asked for.)
             make(url: url, source: document.structure)
         }
     }

@@ -31,6 +31,7 @@ func parsed(_ text: String) -> PrintedEntry? { B.parse(text, x: 72, contentsPage
 let plain = parsed("1.2.4 The Equivalence Principle 19")
 check("number, title, page", plain?.number == "1.2.4" && plain?.title == "The Equivalence Principle" && plain?.pageOptions == [19])
 let preface = parsed("Preface . . . . . . . . xx")
+check("a page footer of marks and a number is no entry (\"– i –\", \"– 9 –\")", parsed("– i –") == nil && parsed("– 9 –") == nil)
 check("dot leaders and a roman page", preface?.number == nil && preface?.title == "Preface" && preface?.romanPage == "xx")
 let split = parsed("1 .3 The Probl em of Infinities 3 1")
 check("OCR: a spaced number, a page split in two", split?.number == "1.3" && split?.pageOptions == [31, 1], "\(String(describing: split))")
