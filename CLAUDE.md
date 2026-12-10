@@ -856,8 +856,24 @@ figures/tables/theorems, sections and bracketed citations become links, kept per
   numbers); a figure's with a picture ("\u{FFFC}" in `page.string`) or a gap above wins. Sections go to the PDF's own
   table of contents entry whose title starts with the number ("Section 20.A" isn't 20). A bibliography entry starts its
   line with "[key]" followed by a letter, on a page with 3+ entries (or next to one); a bracket links only if every key
-  is an entry and nothing mathematical touches it ("x ∈ [1, 2]", "f[1]"). None where the PDF has its own link (the
-  second step will replace the PDF's wrong ones, with a setting).
+  is an entry and nothing mathematical touches it ("x ∈ [1, 2]", "f[1]"). None where the PDF has its own link.
+- **The PDF's own links are checked** (2026-12-10; the plan's "second step"). One over a reference to an equation, or
+  to a figure, table or plate, is right if its place is on the page of *any* equation / caption with that number, or
+  at most `ownLinkReach` (200pt) above it counted down through the pages (figures: the caption's page or the one
+  before). Not judged, so always kept: sections, citations (a thesis' list of its papers links to chapters), exercises,
+  problems and theorems (also in solutions sections), and a link going back while Lookup's number is over a page ahead
+  (the PDF's number may not be in the text and Lookup's be a supplement's: PhysRevLett 131, 220403). The own link's
+  page comes from PDFKit, its height from the file (`ReferenceReading.ownLinks`, LinkSpots' reader: PDFKit loses FitH
+  heights). A wrong one gets a `ReferenceLink` with `replaces` = its rect; on screen (`refresh`) the PDF's annotation is
+  sent there (`redirect`: its destination or GoTo action, in memory; the old one kept in `redirected`, put back by
+  `takeOff`), never a second annotation over it. Contents rows' own links aren't judged (tried: Lookup's placing of a
+  heading was the likelier error in well-made books, Schwartz, Polchinski, Srednicki). Settings ▸ General ▸ Links, `Preferences.fixesWrongPDFLinks` (default on);
+  turning it off puts every book's links on again with the PDF's own. `LinksStore.format` 3: books with links are read
+  again on opening. Rules found while measuring, which also mend Lookup's own links: a number right after "Eq." is never
+  an equation's own (Morin: "From Eq. (3.12)" ending a line), and "figure (9.4)" / "figures (2.9) and (2.10)" (any case)
+  aren't equation references. Measured over the owner's 112 PDFs (2026-12-10): 756 of ~26,450 own links replaced, in 18
+  PDFs; Tong's Fluid Mechanics 208 (his other notes 0–1), the CFT notes 169, Coleman 233 (figure links all to page 1),
+  Kleppner's solutions 68 (another problem's equation), Sakurai 21, Peskin 13; samples checked against the text.
 - **Reading** (`ReferenceReading`): a background pass from a throwaway `PDFDocument` reopened every 20 pages, text from
   `page.string`, places from selection bounds; 1–6 s for the owner's 300–860-page books.
 - **Store** (`LinksStore`): Application Support/<bundle id>/links.noindex/index.json + `<id>.json` per book (100–300 KB
@@ -1011,7 +1027,7 @@ black page area, #3B3B3B selected row, 28pt rows on a 30pt pitch). Reader window
 `showsLinkPreviews`, `linkPreviewDelay`, `linkPreviewWidth`, `linkPreviewHeight`, `pageColors` (the theme's id),
 `pageThemes`, `pageColorsLeaveFigures`, `copiesCleanText`, `contentsShowsBookmarks`, `contentsShowsHighlights`,
 `highlightColors`, `highlightColor` (the one used last), `highlightsFollowPageColors`, `typesetsMath`, `mathShortcuts`,
-`mathUsesTeX`, `texPath`, `texPackages`
+`mathUsesTeX`, `texPath`, `texPackages`, `fixesWrongPDFLinks`
 (changes post `Preferences.didChange`, and every window relayouts), `splitRatio`, `sidebarWidth`,
 `contentsWidth`, `tabBarAnimationDuration` (used by both bars and the peek). The last session is under `"lastSession"`.
 

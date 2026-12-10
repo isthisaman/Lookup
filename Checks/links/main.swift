@@ -4,7 +4,8 @@ import PDFKit
 
 // UI checks (quiet) for Lookup's own links (ReferenceLinks.swift): View ▸ Contents and Links; Make Links on the test
 // book (LINKS_PDF, from tools/make_links_pdf.py, copied into a folder here): the links are on its pages as link
-// annotations going to the right pages, none over the PDF's own link, the page view finds them as it finds any link
+// annotations going to the right pages, none over the PDF's own link (which goes to the wrong place, so Lookup sends it
+// to the equation, and back with Settings' fix off), the page view finds them as it finds any link
 // (the preview, a click's jump), they're saved and come back when the book opens again, after a rename, and made again
 // for a file that changed; Remove Links; a scan gets none. Nothing of the store is read until a book has links.
 launchStart = CFAbsoluteTimeGetCurrent()
@@ -77,7 +78,8 @@ final class LinksHarness {
               && !ReferenceLinks.shared.hasLinks(book.url, source: book.source))
 
         // Make Links, with page 3 (index 2) in view: the links go on the pages in view and one either side.
-        let total = 7 + 2 * 12
+        // + 1: the PDF's own link on page 3 goes to the title page, not to (1.1): Lookup's replacement for it.
+        let total = 7 + 2 * 12 + 1
         if let page = book.document.page(at: 2) {
             book.pdfView?.go(to: PDFDestination(page: page, at: NSPoint(x: 0, y: page.bounds(for: .cropBox).maxY)))
         }
@@ -100,12 +102,32 @@ final class LinksHarness {
         let own = page2?.annotations.filter { $0.type == "Link" && !annotations.contains($0) } ?? []
         check("the PDF's own link stays, with none of Lookup's over it", own.count == 1
               && !annotations.contains { ReferenceFinder.overlaps($0.bounds, own[0].bounds) })
+        func ownTarget() -> Int? {
+            guard let link = own.first, let page = (link.destination ?? (link.action as? PDFActionGoTo)?.destination)?.page
+            else { return nil }
+            return book.document.index(for: page)
+        }
+        check("the PDF's own link, going to the wrong place, is sent to the equation instead", ownTarget() == 1
+              && ReferenceLinks.shared.redirectedLinks(on: book.document).count == 1
+              && result?.counts.wrongPDFLinks == 1 && result?.links.filter { $0.replaces != nil }.count == 1,
+              "goes to \(ownTarget().map(String.init) ?? "-")")
+        Preferences.fixesWrongPDFLinks = false
+        await pause()
+        check("Settings' fix off: it goes where the PDF says again", ownTarget() == 0
+              && ReferenceLinks.shared.redirectedLinks(on: book.document).isEmpty
+              && ReferenceLinks.shared.annotations(on: book.document).filter { $0.page === page2 }.count == 7,
+              "goes to \(ownTarget().map(String.init) ?? "-")")
+        Preferences.fixesWrongPDFLinks = true
+        await pause()
+        check("…and on: fixed again", ownTarget() == 1, "goes to \(ownTarget().map(String.init) ?? "-")")
         check("nothing drawn: no border", annotations.allSatisfy { ($0.border?.lineWidth ?? 0) == 0 })
         check("saved for the book", store.exists && ReferenceLinks.shared.hasLinks(book.url, source: book.source)
               && store.entry(for: BookmarkKey(document: book.source, url: book.url))?.count == total)
 
         // The page view finds them as it finds any link: the preview's and a click's jump.
-        if let view = book.pdfView, let page = page2, let first = annotations.first(where: {
+        // (Looked up again: turning the fix off and on put the links on afresh.)
+        let current = ReferenceLinks.shared.annotations(on: book.document).filter { $0.page === page2 }
+        if let view = book.pdfView, let page = page2, let first = current.first(where: {
             $0.destination?.page.map { book.document.index(for: $0) } == 1 }) {
             view.go(to: PDFDestination(page: page, at: NSPoint(x: 0, y: page.bounds(for: .cropBox).maxY)))
             await pause(300)
@@ -175,9 +197,11 @@ final class LinksHarness {
         if let tab = again {
             let entry = store.entry(for: BookmarkKey(document: tab.source, url: tab.url))
             ReferenceLinks.shared.remove(url: tab.url, source: tab.source)
-            check("Remove Links takes them off the pages and forgets them",
+            let ownLink = tab.document.page(at: 2)?.annotations.first { $0.type == "Link" }
+            check("Remove Links takes them off the pages and forgets them, and the PDF's own link goes where it says again",
                   ReferenceLinks.shared.linkCount(on: tab.document) == 0
                   && (tab.document.page(at: 2)?.annotations.count ?? -1) == 1
+                  && ownLink?.destination?.page.map { tab.document.index(for: $0) } == 0
                   && !ReferenceLinks.shared.hasLinks(tab.url, source: tab.source)
                   && entry.map { !manager.fileExists(atPath: store.fileURL(for: $0).path) } == true)
         }

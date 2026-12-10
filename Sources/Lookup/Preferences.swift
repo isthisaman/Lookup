@@ -113,6 +113,13 @@ enum Preferences {
         set { defaults.set(newValue, forKey: "showsLinkPreviews"); changed() }
     }
 
+    /// Whether a PDF's own links that go to the wrong place are sent where Lookup's links would go, in a book whose
+    /// links Lookup made (ReferenceLinks.swift). Off: the PDF's own are kept as they are.
+    static var fixesWrongPDFLinks: Bool {
+        get { defaults.object(forKey: "fixesWrongPDFLinks") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "fixesWrongPDFLinks"); changed() }
+    }
+
     /// Link previews: how long the pointer rests on a link before its preview shows (ms), and the preview's largest
     /// width and height (points). Kept within these ranges.
     nonisolated static let linkPreviewDelayRange = 100...2000

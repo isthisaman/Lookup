@@ -225,7 +225,10 @@ finds the references in a book's text to its equations, figures, tables, section
 click to go there, and {goBack} brings you back. Lookup keeps them for that book, never inside the PDF, so they're
 there again when you open it; {removeLinks} takes them away.
 
-- Links the PDF already has are left as they are.
+- Links the PDF already has stay, but Lookup checks where its links to equations, figures, tables and citations go.
+  One that goes somewhere else (in some books a page or two before the equation) is sent where Lookup's link would go,
+  in Lookup only. To keep the PDF's links as they are, turn off "Fix a PDF's own links" in
+  [Settings ▸ General](settings:general).
 - Section references need a table of contents whose entries start with their numbers.
 - A scanned book without text can't have links.
 

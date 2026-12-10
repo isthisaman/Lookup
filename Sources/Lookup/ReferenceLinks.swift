@@ -6,7 +6,9 @@ import PDFKit
 // Lookup's own folder, never in the PDF, and come back when the book opens again. On screen they're real link
 // annotations on the shown document's pages, so PDFKit's own link handling (the pointing hand, a click goes there) and
 // Lookup's (the link preview, ⌘[ back, a drag from a link selects text) work on them unchanged. Lookup adds none where
-// the PDF has a link of its own.
+// the PDF has a link of its own; where that link goes to the wrong place (Tong's Fluid Mechanics: a third of its equation
+// links, a page or two early), Lookup sends it to the right one instead, in memory only, unless Settings says to keep
+// the PDF's (`Preferences.fixesWrongPDFLinks`).
 
 /// One book's links, as the index records them. Found like bookmarks (`BookmarkMatching`): by path, then by the
 /// file's number on its disk, then by the PDF's permanent ID, with the same page count.
@@ -45,7 +47,8 @@ struct LinksFile: Codable, Sendable {
 final class LinksStore {
     static let shared = LinksStore()
     /// Bumped when the rules change enough that saved links should be made again (they are, on opening the book).
-    static let format = 2   // 2: equation numbers without parentheses, two-column order, lists ("Eqs. 5 and 6")
+    static let format = 3   // 2: equation numbers without parentheses, two-column order, lists ("Eqs. 5 and 6");
+                            // 3: the PDF's own links that go to the wrong place get replacements
 
     let folder: URL
     private let saved: SavedEntries<LinksEntry>
@@ -157,6 +160,8 @@ final class ReferenceLinks {
         var byPage: [Int: [ReferenceLink]] = [:]
         var count = 0
         var placed: [Int: [PDFAnnotation]] = [:]
+        /// The PDF's own links sent elsewhere, with where they went before (put back by `takeOff`).
+        var redirected: [ObjectIdentifier: (annotation: PDFAnnotation, destination: PDFDestination?, action: PDFAction?)] = [:]
         init(_ document: PDFDocument, url: URL) {
             self.document = document
             self.url = url
@@ -164,13 +169,26 @@ final class ReferenceLinks {
     }
     private var attached: [Attached] = []
     private var making: Set<String> = []
+    /// `Preferences.fixesWrongPDFLinks` as the links on the pages now follow it.
+    private var fixes = Preferences.fixesWrongPDFLinks
 
     private init() {
+        // The setting changed: every book's links are put on again, the PDF's wrong ones sent elsewhere or put back.
+        NotificationCenter.default.addObserver(forName: Preferences.didChange, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { ReferenceLinks.shared.settingsChanged() }
+        }
         // A table of contents made, remade or removed: its Contents rows' links come and go with it.
         NotificationCenter.default.addObserver(forName: MadeContents.didChange, object: nil, queue: .main) { note in
             guard let path = note.object as? String else { return }
             MainActor.assumeIsolated { ReferenceLinks.shared.contentsChanged(path) }
         }
+    }
+
+    private func settingsChanged() {
+        guard fixes != Preferences.fixesWrongPDFLinks else { return }
+        fixes = Preferences.fixesWrongPDFLinks
+        attached.removeAll { $0.document == nil }
+        for record in attached where record.count > 0 { reload(record) }
     }
 
     private func contentsChanged(_ path: String) {
@@ -228,6 +246,11 @@ final class ReferenceLinks {
     /// How many links of Lookup's `document` has (on its pages or waiting for them to come into view).
     func linkCount(on document: PDFDocument) -> Int {
         attached.first { $0.document === document }?.count ?? 0
+    }
+
+    /// The PDF's own links on `document`'s pages that Lookup sends elsewhere now (checks).
+    func redirectedLinks(on document: PDFDocument) -> [PDFAnnotation] {
+        attached.first { $0.document === document }?.redirected.values.map(\.annotation) ?? []
     }
 
     /// Lookup's link annotations on `document`'s pages now (checks).
@@ -293,6 +316,10 @@ final class ReferenceLinks {
             for annotation in annotations { annotation.page?.removeAnnotation(annotation) }
         }
         record.placed = [:]
+        for (annotation, destination, action) in record.redirected.values {
+            if let destination { annotation.destination = destination } else { annotation.action = action }
+        }
+        record.redirected = [:]
         record.byPage = [:]
         record.count = 0
     }
@@ -325,16 +352,35 @@ final class ReferenceLinks {
         border.lineWidth = 0
         for index in wanted where record.placed[index] == nil {
             guard let links = record.byPage[index], let page = document.page(at: index) else { continue }
+            // The PDF's links get the spots PDFKit lost first, so what's kept to put back has them.
+            if fixes, links.contains(where: { $0.replaces != nil }) { LinkSpots.fill(page, in: document) }
             record.placed[index] = links.compactMap { link in
                 guard let target = document.page(at: link.targetPage) else { return nil }
-                let annotation = PDFAnnotation(bounds: link.rect, forType: .link, withProperties: nil)
                 // Up or down to the target, never sideways: a page narrower than the view stays where it is.
-                annotation.destination = PDFDestination(page: target, at: CGPoint(x: kPDFDestinationUnspecifiedValue, y: link.targetPoint.y))
+                let destination = PDFDestination(page: target, at: CGPoint(x: kPDFDestinationUnspecifiedValue, y: link.targetPoint.y))
+                if let wrong = link.replaces {
+                    if fixes { redirect(wrong, on: page, to: destination, in: record) }
+                    return nil
+                }
+                let annotation = PDFAnnotation(bounds: link.rect, forType: .link, withProperties: nil)
+                annotation.destination = destination
                 annotation.border = border
                 page.addAnnotation(annotation)
                 return annotation
             }
         }
+    }
+
+    /// Sends the PDF's own link at `rect` to `destination`, remembering where it went before (the first time). Its look
+    /// (a box some PDFs draw round their links) stays.
+    private func redirect(_ rect: CGRect, on page: PDFPage, to destination: PDFDestination, in record: Attached) {
+        guard let annotation = page.annotations.first(where: { $0.type == "Link" && LinkSpots.close($0.bounds, rect) })
+        else { return }
+        let id = ObjectIdentifier(annotation)
+        if record.redirected[id] == nil {
+            record.redirected[id] = (annotation, annotation.destination, annotation.action)
+        }
+        if annotation.destination != nil { annotation.destination = destination } else { annotation.action = PDFActionGoTo(destination: destination) }
     }
 
     /// Pages either side of those in view that carry their links too (so a link is there as soon as it scrolls in).
@@ -353,11 +399,19 @@ extension ReaderWindowController {
         readerView.flashTitle("Making links in “\(title)”…", stays: true)
         links.make(url: tab.url, source: tab.source) { [weak self] result in
             guard let self else { done?(result); return }
-            let made = result?.links.count ?? 0, kept = result?.counts.keptPDFLinks ?? 0
-            let message = result == nil ? "Couldn’t read “\(title)”"
+            let made = result?.links.filter { $0.replaces == nil }.count ?? 0
+            let kept = result?.counts.keptPDFLinks ?? 0, wrong = result?.counts.wrongPDFLinks ?? 0
+            var message = result == nil ? "Couldn’t read “\(title)”"
+                : made == 0 && wrong > 0 ? "“\(title)” has its own links for those references"
                 : made == 0 && kept > 0 ? "“\(title)” already has its own links for those references"
                 : made == 0 ? "Found nothing to link in “\(title)”"
                 : "Made \(made.formatted()) link\(made == 1 ? "" : "s") in “\(title)”"
+            if wrong > 0 {
+                let them = "\(wrong.formatted()) of its own link\(wrong == 1 ? "" : "s")"
+                message += Preferences.fixesWrongPDFLinks
+                    ? (made == 0 ? "; fixed \(them), which went to the wrong place" : " and fixed \(them), which went to the wrong place")
+                    : "; \(them) go\(wrong == 1 ? "es" : "") to the wrong place (kept, as Settings says)"
+            }
             self.readerView.flashTitle(message)
             done?(result)
         }

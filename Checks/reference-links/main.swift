@@ -23,7 +23,7 @@ struct Line {
 }
 
 /// A page from lines: its text (pieces joined by a space, lines by line breaks) and every character's rect.
-func page(_ index: Int, _ lines: [Line], links: [CGRect] = []) -> ReferencePage {
+func page(_ index: Int, _ lines: [Line], links: [ReferenceOwnLink] = []) -> ReferencePage {
     var text = ""
     var rects: [CGRect?] = []
     for (number, line) in lines.enumerated() {
@@ -255,10 +255,101 @@ do {
 
 do {
     let pages = [page(0, [Line([("E = mc2", 200), ("(2.3)", 480)], y: 680)]),
-                 page(1, [Line("As (2.3) shows.", y: 700)], links: [CGRect(x: 80, y: 688, width: 30, height: 14)])]
+                 page(1, [Line("As (2.3) shows.", y: 700)], links: [ReferenceOwnLink(rect: CGRect(x: 80, y: 688, width: 30, height: 14))])]
     let (links, finder) = find(pages)
     check("no link where the PDF has its own", links.isEmpty && finder.counts.keptPDFLinks == 1,
           "\(links.count) links, \(finder.counts.keptPDFLinks) kept")
+}
+
+// The PDF's own links are checked: one that goes where the equation, figure or entry it names isn't is replaced.
+let ownRect = CGRect(x: 80, y: 688, width: 30, height: 14)       // over "(2.3)" in "As (2.3) shows." at y 700
+func own(_ page: Int?, top: CGFloat? = nil, rect: CGRect = ownRect) -> ReferenceOwnLink {
+    ReferenceOwnLink(rect: rect, targetPage: page, targetTop: top)
+}
+do {
+    // (2.3) near the top of page 2; references on page 3, each with the PDF's own link going somewhere else.
+    func equationBook(_ link: ReferenceOwnLink) -> ([ReferenceLink], ReferenceFinder) {
+        find([page(0, [Line("Words.", y: 700)]), page(1, [Line("Words.", y: 700)]),
+              page(2, [Line([("E = mc2", 200), ("(2.3)", 480)], y: 760)]),
+              page(3, [Line("As (2.3) shows.", y: 700)], links: [link])])
+    }
+    var (links, finder) = equationBook(own(2, top: 780))
+    check("an own link to the equation's page is kept", links.isEmpty && finder.counts.keptPDFLinks == 1
+          && finder.counts.wrongPDFLinks == 0, "\(links)")
+    (links, finder) = equationBook(own(1, top: 100))
+    check("…as is one a little above it, on the page before (200pt reach)", links.isEmpty && finder.counts.keptPDFLinks == 1,
+          "\(links)")
+    (links, finder) = equationBook(own(1, top: 500))
+    check("one too far above it is replaced", links.count == 1 && links[0].replaces == ownRect && links[0].targetPage == 2
+          && finder.counts.wrongPDFLinks == 1 && finder.counts.keptPDFLinks == 0, "\(links)")
+    (links, finder) = equationBook(own(0))
+    check("…as is one two pages early (the page's top)", links.first?.replaces == ownRect && links.first?.targetPage == 2,
+          "\(links)")
+    (links, finder) = equationBook(own(3, top: 700))
+    check("…and one to a later page", links.first?.replaces == ownRect, "\(links)")
+    (links, finder) = find([page(0, [Line("As (7) shows, by Eq. (7).", y: 700)], links: [own(0, top: 700)]),
+                            page(1, [Line("Words.", y: 700)]), page(2, [Line("Words.", y: 700)]),
+                            page(3, [Line([("x = y", 200), ("(7)", 480)], y: 600)])])
+    check("one going back while Lookup's number is pages ahead is kept (the PDF's may just not be in the text)",
+          links.allSatisfy { $0.replaces == nil } && finder.counts.wrongPDFLinks == 0, "\(links)")
+    (links, finder) = equationBook(own(nil))
+    check("a web link (nowhere in the PDF) isn't judged", links.isEmpty && finder.counts.keptPDFLinks == 1)
+    check("a replacement counts as wrong, not as Lookup's own link", (finder.counts.linked[.equation] ?? 0) == 0)
+    (links, finder) = find([page(0, [Line([("E = mc2", 200), ("(2.3)", 480)], y: 680)]),
+                            page(1, [Line([("F = ma", 200), ("(2.3)", 480)], y: 680)]),
+                            page(2, [Line("As (2.3) shows.", y: 700)], links: [own(0, top: 700)])])
+    check("an own link to any equation with that number is kept", links.isEmpty && finder.counts.keptPDFLinks == 1, "\(links)")
+}
+do {
+    // Figure 3.2's caption on page 3; "Fig. 3.2" on page 5.
+    let figure = CGRect(x: 90, y: 688, width: 44, height: 14)
+    func figureBook(_ target: Int) -> ([ReferenceLink], ReferenceFinder) {
+        find([page(0, [Line("Words.", y: 700)]), page(1, [Line("Words.", y: 700)]), page(2, [Line("Words.", y: 700)]),
+              page(3, [Line("Figure 3.2: The potential.", y: 480)]), page(4, [Line("Words.", y: 700)]),
+              page(5, [Line("See Fig. 3.2 here.", y: 700)], links: [own(target, top: 700, rect: figure)])])
+    }
+    check("an own figure link to the caption's page, or the page before, is kept",
+          figureBook(3).0.isEmpty && figureBook(2).0.isEmpty)
+    let (links, finder) = figureBook(1)
+    check("…one further away is replaced", links.count == 1 && links[0].replaces == figure && links[0].targetPage == 3
+          && finder.counts.wrongPDFLinks == 1, "\(links)")
+}
+do {
+    // Entries [1]–[3] on page 9; "[2]" cited on page 8, the PDF's link going to page 4.
+    let cite = CGRect(x: 100, y: 688, width: 17, height: 14)
+    let entries = page(9, [Line("[1] A. Author, Book.", y: 700), Line("[2] B. Author, Book.", y: 680),
+                           Line("[3] C. Author, Book.", y: 660)])
+    let blank = (0..<8).map { page($0, [Line("Words.", y: 700)]) }
+    var (links, _) = find(blank + [page(8, [Line("As in [2] we see.", y: 700)], links: [own(4, top: 700, rect: cite)]), entries])
+    check("an own citation link is kept wherever it goes (a thesis' list of its papers links to chapters)", links.isEmpty,
+          "\(links)")
+}
+do {
+    // Sections aren't judged: Lookup's come from a table of contents, perhaps the PDF's own.
+    let section = CGRect(x: 72, y: 688, width: 60, height: 14)
+    let (links, finder) = find([page(0, [Line("Words.", y: 700)]), page(6, [Line("3.1 Waves", y: 700)]),
+                                page(7, [Line("Section 3.1 says so.", y: 700)], links: [own(0, top: 700, rect: section)])],
+                               outline: [ReferenceOutlineEntry(title: "3.1 Waves", page: 6, point: nil)])
+    check("an own section link is kept wherever it goes", links.isEmpty && finder.counts.keptPDFLinks == 1, "\(links)")
+}
+do {
+    // An exercise may stand in the text and in a solutions section: its own links aren't judged.
+    let exercise = CGRect(x: 90, y: 688, width: 64, height: 14)
+    let (links, finder) = find([page(0, [Line("Words.", y: 700)]), page(3, [Line("Exercise 3.2: Show it.", y: 480)]),
+                                page(5, [Line("See Exercise 3.2 here.", y: 700)], links: [own(0, top: 700, rect: exercise)])])
+    check("an own exercise link is kept wherever it goes", links.isEmpty && finder.counts.keptPDFLinks == 1, "\(links)")
+}
+do {
+    // "From Eq. (3.12)" ending a line, far right of the text before it, is a reference, not (3.12) itself.
+    let (links, finder) = find([page(0, [Line([("From Eq.", 72), ("(3.12)", 480)], y: 700)])])
+    check("a number right after an equation word is never an equation's own", finder.counts.equations == 0, "\(links)")
+}
+do {
+    // "as shown in figure (9.4)": the figure's number in parentheses, not a reference to equation (9.4).
+    let (links, _) = find([page(0, [Line([("x = y", 200), ("(9.4)", 480)], y: 700)]),
+                           page(1, [Line("as shown in figure (9.4), and in Eq. (9.4); figures (9.3) and (9.4) too.", y: 700)])])
+    check("a number in parentheses after a figure word isn't an equation reference",
+          links.filter { $0.kind == .equation }.count == 1, "\(links)")
 }
 
 // MARK: Pieces
@@ -276,6 +367,11 @@ check("a line running on", ReferenceFinder.runsOn("as shown in") && ReferenceFin
 check("overlap needs a third of the smaller rect", ReferenceFinder.overlaps(CGRect(x: 0, y: 0, width: 10, height: 10),
                                                                           CGRect(x: 5, y: 0, width: 10, height: 10))
       && !ReferenceFinder.overlaps(CGRect(x: 0, y: 0, width: 10, height: 10), CGRect(x: 9, y: 0, width: 10, height: 10)))
+check("a replacement survives saving, and older links without one still load",
+      (try? JSONDecoder().decode([ReferenceLink].self, from: JSONEncoder().encode(
+          [ReferenceLink(page: 1, rect: .zero, kind: .equation, targetPage: 5, targetPoint: .zero,
+                         replaces: CGRect(x: 1, y: 2, width: 3, height: 4))])))?.first?.replaces == CGRect(x: 1, y: 2, width: 3, height: 4)
+      && (try? JSONDecoder().decode(ReferenceLink.self, from: Data(#"{"page":1,"rect":[[0,0],[1,1]],"kind":"equation","targetPage":2,"targetPoint":[0,0]}"#.utf8)))?.replaces == nil)
 check("links survive saving", (try? JSONDecoder().decode([ReferenceLink].self, from: JSONEncoder().encode(
     [ReferenceLink(page: 1, rect: CGRect(x: 1, y: 2, width: 3, height: 4), kind: .citation, targetPage: 5,
                    targetPoint: CGPoint(x: 6, y: 7))])))?.first?.targetPoint == CGPoint(x: 6, y: 7))

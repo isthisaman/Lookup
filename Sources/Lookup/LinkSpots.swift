@@ -83,7 +83,8 @@ enum LinkSpots {
         return filled
     }
 
-    private static func close(_ a: CGRect, _ b: CGRect) -> Bool {
+    /// Whether two rects are the same link's (the file's numbers and PDFKit's differ by rounding).
+    static func close(_ a: CGRect, _ b: CGRect) -> Bool {
         abs(a.minX - b.minX) < 0.6 && abs(a.minY - b.minY) < 0.6 && abs(a.maxX - b.maxX) < 0.6 && abs(a.maxY - b.maxY) < 0.6
     }
 

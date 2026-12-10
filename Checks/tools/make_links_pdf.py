@@ -1,6 +1,7 @@
 # Writes a small test book for Lookup's own links, by hand: equations numbered at the right, references to them, a
 # section, a figure and citations, a bibliography, a numbered table of contents, and one reference that already has a
-# link of the PDF's own (Lookup must leave it alone), then twelve pages that each cite an equation and an entry.
+# link of the PDF's own going to the wrong place (the title page: Lookup sends it to the equation instead), then
+# twelve pages that each cite an equation and an entry.
 # Usage: python3 make_links_pdf.py out.pdf
 import sys
 out = sys.argv[1]

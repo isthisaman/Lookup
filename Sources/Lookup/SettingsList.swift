@@ -143,6 +143,14 @@ enum SettingsList {
                 tooltip: "The preview's largest height. It's shorter when there isn't that much room above or below the link.",
                 accessibilityLabel: "Link preview height in points",
                 isEnabled: { Preferences.showsLinkPreviews }, indent: 20),
+        Setting("fixesWrongPDFLinks", page: .general, label: "",
+                control: .checkbox(title: { "Fix a PDF’s own links that go to the wrong place, once Lookup made its links" },
+                                   get: { Preferences.fixesWrongPDFLinks },
+                                   set: { Preferences.fixesWrongPDFLinks = $0 }),
+                inHelp: false,
+                tooltip: "Make Links checks the PDF’s own links to equations, figures, tables and citations. One that "
+                    + "goes somewhere else is sent where Lookup’s link would go, in Lookup only: the PDF isn’t changed. "
+                    + "Off, the PDF’s own links stay as they are."),
 
         // Tabs
         Setting("tabPosition", page: .tabs, label: "Tab bar:",

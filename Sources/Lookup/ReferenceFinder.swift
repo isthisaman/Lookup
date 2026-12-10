@@ -22,6 +22,19 @@ struct ReferenceLink: Codable, Equatable, Sendable {
     var kind: ReferenceKind
     var targetPage: Int
     var targetPoint: CGPoint
+    /// A link of the PDF's own that goes to the wrong place (its rect): this link is where it should go, and with
+    /// Settings ▸ General ▸ Links' "fix" on, the PDF's link is sent there instead (in memory only). Nil: a link of
+    /// Lookup's own, where the PDF has none.
+    var replaces: CGRect? = nil
+}
+
+/// One of the PDF's own links: where it is and, for a link to a place in the PDF, where it goes.
+struct ReferenceOwnLink: Sendable {
+    var rect: CGRect
+    /// The page it goes to; nil for a web link or a place that can't be read (such a link is never judged).
+    var targetPage: Int? = nil
+    /// The height its place puts at the top of the window, page space; nil: the page's top.
+    var targetTop: CGFloat? = nil
 }
 
 /// One page as the finder sees it.
@@ -31,8 +44,8 @@ struct ReferencePage {
     var text: String
     /// The page's box (its crop box), page space.
     var box: CGRect
-    /// The PDF's own links on this page: Lookup adds none over them.
-    var links: [CGRect]
+    /// The PDF's own links on this page: Lookup adds none over them, but checks where they go.
+    var links: [ReferenceOwnLink]
     /// The rect a range of `text` covers on the page (page space); nil if it has none.
     var bounds: (NSRange) -> CGRect?
 }
@@ -51,8 +64,10 @@ struct ReferenceCounts: Equatable, Sendable {
     /// References found, and of those linked, by kind.
     var references: [ReferenceKind: Int] = [:]
     var linked: [ReferenceKind: Int] = [:]
-    /// References left out because the PDF has its own link there.
+    /// References left out because the PDF has its own link there that goes to the right place (or can't be judged).
     var keptPDFLinks = 0
+    /// The PDF's own links that go to the wrong place: Lookup's link replaces each one (`ReferenceLink.replaces`).
+    var wrongPDFLinks = 0
 }
 
 /// Every pattern and number the rules use, in one place.
@@ -74,6 +89,15 @@ enum ReferenceRules {
     /// a column's equation numbers are set flush right; stray numbers (an integral's limits) aren't.
     static let bareAlignment: CGFloat = 1.5
     static let bareAlignedAtLeast = 3
+    /// A PDF's own link to an equation is right when its place is on the page of what it names, or at
+    /// most this far above it on an earlier page (page points, down through the pages): close enough that what it
+    /// names shows at the top of the window, and in the link preview. Anything else is wrong, and replaced.
+    static let ownLinkReach: CGFloat = 200
+    /// The figure-like kinds whose own links are judged.
+    static let judgedFigureKinds: Set<String> = ["figure", "table", "plate"]
+    /// A figure's own link may go to the page before its caption (the figure starts there).
+    static let ownLinkFigurePagesBefore = 1
+
     /// The top of a page (this share of its height) holds the running head and its page number: no equation numbers.
     static let runningHeadShare: CGFloat = 0.05
     /// The text just before a plain "(12)" that makes it an equation reference: an equation word, maybe after other
@@ -163,7 +187,7 @@ final class ReferenceFinder {
     private var references: [Reference] = []
     /// Citations waiting for the bibliography (read later in the book): each bracket's keys, all or none.
     private var citations: [[Reference]] = []
-    private var ownLinks: [Int: [CGRect]] = [:]
+    private var ownLinks: [Int: [ReferenceOwnLink]] = [:]
     private(set) var counts = ReferenceCounts()
 
     private static let equation = regex(ReferenceRules.equationPattern)
@@ -177,6 +201,9 @@ final class ReferenceFinder {
     private static let numberedTitle = regex(ReferenceRules.numberedTitle)
     private static let citation = regex(ReferenceRules.citationPattern)
     private static let citationKey = regex(ReferenceRules.citationKey)
+    // Any case: a book may write "figure (9.4)" in running text.
+    private static let figureWordBefore = try! NSRegularExpression(pattern: #"\b(?:\#(ReferenceRules.figureWords))\.?\s*(?:\([^()\n]{1,12}\)\s*(?:,|and|or|&|–|—|-|to)\s*)*\z"#,
+                                                                   options: [.caseInsensitive])
     private static let listLine = regex(#"(?:(?:\.[ \t]*){3,}|[ \t])[0-9ivxlcIVXLC]{1,5}[ \t]*$"#)
 
     private static func regex(_ pattern: String) -> NSRegularExpression {
@@ -235,6 +262,8 @@ final class ReferenceFinder {
             }
             // A plain number links only after an equation word, so list items "(3)" and years "(1995)" don't.
             if !number.contains(".") && !Self.followsEquationWord(match.range.location, in: page.text) { continue }
+            // "figure (9.4)": a figure's number in parentheses (Lectures on Phase Transitions…), not an equation.
+            if Self.followsFigureWord(match.range.location, in: page.text) { continue }
             note(Reference(kind: .equation, key: number, page: page.index, rect: rect))
         }
         for match in Self.bareEquation.matches(in: page.text, range: NSRange(location: 0, length: text.length)) {
@@ -304,7 +333,9 @@ final class ReferenceFinder {
 
     /// Whether the number at `range` is an equation's own: well right of the character before it (Sioyek's rule), or
     /// alone on its line in the right part of the page.
+    /// Never right after an equation word: "From Eq. (3.12)" ending its line is a reference (Morin's Special Relativity).
     private func isEquationNumber(_ range: NSRange, rect: CGRect, in text: NSString, page: ReferencePage) -> Bool {
+        if Self.followsEquationWord(range.location, in: page.text) { return false }
         var before = range.location - 1
         while before >= 0, Self.isSpace(text.character(at: before)) { before -= 1 }
         if before >= 0, let first = page.bounds(NSRange(location: range.location, length: 1)),
@@ -326,11 +357,24 @@ final class ReferenceFinder {
         func add(_ reference: Reference, to page: Int, _ point: CGPoint) {
             // A section starting above on the same page (a heading's own "Chapter 3") needs no link.
             if reference.kind == .section, page == reference.page, point.y >= reference.rect.minY - 5 { return }
-            let own = ownLinks[reference.page] ?? []
-            if own.contains(where: { Self.overlaps($0, reference.rect) }) { counts.keptPDFLinks += 1; return }
+            var replaces: CGRect?
+            if let own = (ownLinks[reference.page] ?? []).first(where: { Self.overlaps($0.rect, reference.rect) }) {
+                // The PDF links it itself: kept, unless it can be judged and goes to the wrong place.
+                // Lookup's place far ahead while the PDF's goes back: the number the PDF means may just not be in the
+                // text, and Lookup found a later one (a paper's supplement numbered again: PhysRevLett 131, 220403).
+                let doubtful = page > reference.page + 1 && ownPage(own) <= reference.page
+                guard let ownPage = own.targetPage, !doubtful,
+                      !ownLinkIsRight(ownPage, top: own.targetTop, for: reference) else {
+                    counts.keptPDFLinks += 1
+                    return
+                }
+                replaces = Self.rounded(own.rect)
+                counts.wrongPDFLinks += 1
+            } else {
+                counts.linked[reference.kind, default: 0] += 1
+            }
             found.append(ReferenceLink(page: reference.page, rect: Self.rounded(reference.rect), kind: reference.kind,
-                                       targetPage: page, targetPoint: Self.rounded(point)))
-            counts.linked[reference.kind, default: 0] += 1
+                                       targetPage: page, targetPoint: Self.rounded(point), replaces: replaces))
         }
         for reference in references {
             switch reference.kind {
@@ -370,6 +414,48 @@ final class ReferenceFinder {
             }
         }
         return found
+    }
+
+    private func ownPage(_ own: ReferenceOwnLink) -> Int { own.targetPage ?? .max }
+
+    /// Whether a PDF's own link at a reference goes to the right place: to where any of what the reference names
+    /// stands (each equation with that number, each caption, each bibliography entry with that key; not only the one
+    /// Lookup chose), on its page or a little above it (`ownLinkReach`). Section links aren't judged: Lookup's
+    /// sections come from a table of contents, which may be the PDF's own; nor are citations or statements
+    /// (`judgedFigureKinds`).
+    private func ownLinkIsRight(_ ownPage: Int, top: CGFloat?, for reference: Reference) -> Bool {
+        switch reference.kind {
+        case .equation:
+            return (labels[reference.key] ?? []).contains { reaches(ownPage, top: top, $0) }
+        case .figure:
+            // Only figures, tables and plates: an exercise, problem or theorem may stand both in the text and in a
+            // solutions section, and which one a reference means can't be told (Mukhanov–Winitzki, Griffiths).
+            let parts = reference.key.split(separator: " ", maxSplits: 1).map(String.init)
+            guard parts.count == 2, ReferenceRules.judgedFigureKinds.contains(parts[0]) else { return true }
+            return captions.contains { caption in
+                caption.kind == parts[0] && caption.number == parts[1]
+                    && ownPage <= caption.page && ownPage >= caption.page - ReferenceRules.ownLinkFigurePagesBefore
+            }
+        case .section, .citation:
+            // A bracket may link elsewhere than the bibliography on purpose (a thesis' list of its papers, each to
+            // its chapter).
+            return true
+        }
+    }
+
+    /// Whether a place (a page, and the height at the top of the window: nil for the page's top) shows `spot`: on its
+    /// page, or above it by at most `ownLinkReach` counted down through the pages between.
+    private func reaches(_ page: Int, top: CGFloat?, _ spot: Spot) -> Bool {
+        if page == spot.page { return true }
+        guard page < spot.page, let box = boxes[page] else { return false }
+        var distance = (top.map { min($0, box.maxY) } ?? box.maxY) - box.minY
+        var between = page + 1
+        while between < spot.page, distance <= ReferenceRules.ownLinkReach {
+            distance += boxes[between]?.height ?? 0
+            between += 1
+        }
+        distance += (boxes[spot.page]?.maxY ?? spot.rect.maxY) - spot.rect.maxY
+        return distance <= ReferenceRules.ownLinkReach
     }
 
     /// The equation a reference goes to. A number like "2.3" is unique in a well-numbered book; where it was found
@@ -655,6 +741,13 @@ final class ReferenceFinder {
         let from = max(0, location - 60)
         let before = (text as NSString).substring(with: NSRange(location: from, length: location - from))
         return equationWord.firstMatch(in: before, range: NSRange(location: 0, length: (before as NSString).length)) != nil
+    }
+
+    /// Whether the text before `location` ends with a figure word ("figure ", "Fig.", "figures (2.9) and").
+    static func followsFigureWord(_ location: Int, in text: String) -> Bool {
+        let from = max(0, location - 60)
+        let before = (text as NSString).substring(with: NSRange(location: from, length: location - from))
+        return figureWordBefore.firstMatch(in: before, range: NSRange(location: 0, length: (before as NSString).length)) != nil
     }
 
     /// What's right before a bracket at `location` makes it maths: an operator, a digit or a one-letter name touching

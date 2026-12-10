@@ -25,6 +25,7 @@ enum ReferenceReading {
         let start = Date()
         guard var document = PDFDocument(url: url) else { return nil }
         let finder = ReferenceFinder(outline: given ?? outline(of: document))
+        var names: [String: LinkSpots.Spot]?
         for index in 0..<document.pageCount {
             if stop() { return nil }
             if index > 0, index % reopenEvery == 0, let again = autoreleasepool(invoking: { PDFDocument(url: url) }) {
@@ -32,13 +33,41 @@ enum ReferenceReading {
             }
             autoreleasepool {
                 guard let page = document.page(at: index) else { return }
-                let own = keepOwnLinks ? page.annotations.filter { $0.type == "Link" }.map(\.bounds) : []
+                let own = keepOwnLinks ? ownLinks(on: page, in: document, names: &names) : []
                 finder.add(ReferencePage(index: index, text: page.string ?? "", box: page.bounds(for: .cropBox), links: own,
                                          bounds: { range in bounds(of: range, on: page) }))
             }
         }
         let links = finder.links()
         return Result(links: links, counts: finder.counts, seconds: Date().timeIntervalSince(start))
+    }
+
+    /// The PDF's own links on a page, with where each goes: its page as PDFKit reads it, and the height at the top of
+    /// the window as the file gives it (PDFKit loses a "FitH" place's: LinkSpots.swift). `names`: the file's named
+    /// places, read on first need and kept for the next pages.
+    nonisolated static func ownLinks(on page: PDFPage, in document: PDFDocument,
+                                     names: inout [String: LinkSpots.Spot]?) -> [ReferenceOwnLink] {
+        let annotations = page.annotations.filter { $0.type == "Link" }
+        guard !annotations.isEmpty else { return [] }
+        var inFile: [(rect: CGRect, place: LinkSpots.Place)]?
+        return annotations.map { annotation in
+            var own = ReferenceOwnLink(rect: annotation.bounds)
+            guard let destination = annotation.destination ?? (annotation.action as? PDFActionGoTo)?.destination,
+                  let target = destination.page, case let index = document.index(for: target), index != NSNotFound
+            else { return own }
+            own.targetPage = index
+            let y = destination.point.y
+            if y != kPDFDestinationUnspecifiedValue, y.isFinite { own.targetTop = y; return own }
+            if inFile == nil { inFile = page.pageRef.map(LinkSpots.raw) ?? [] }
+            switch inFile?.first(where: { LinkSpots.close($0.rect, annotation.bounds) })?.place {
+            case .spot(let spot)?: own.targetTop = spot.top
+            case .name(let name)?:
+                if names == nil { names = document.documentRef.map(LinkSpots.namedPlaces) ?? [:] }
+                own.targetTop = names?[name]?.top
+            case nil: break
+            }
+            return own
+        }
     }
 
     /// Where a range of a page's text is on the page (page space): its selection's bounds, nil for none.
