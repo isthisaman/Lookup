@@ -18,7 +18,11 @@ plist() { /usr/libexec/PlistBuddy -c "Print :$1" "$PLIST"; }
 if [[ "${1:-}" == "version" ]]; then
     v="${2:-}"
     [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "usage: ./release.sh version X.Y.Z"; exit 1; }
-    /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $v" -c "Set :CFBundleVersion $v" "$PLIST"
+    # Only the two strings change: PlistBuddy would write the whole file again, sorted and without its comments.
+    V="$v" perl -0pi -e 's{(<key>CFBundleShortVersionString</key>\s*<string>)[^<]*(</string>)}{$1$ENV{V}$2};
+                         s{(<key>CFBundleVersion</key>\s*<string>)[^<]*(</string>)}{$1$ENV{V}$2}' "$PLIST"
+    [[ "$(plist CFBundleShortVersionString)" == "$v" && "$(plist CFBundleVersion)" == "$v" ]] \
+        || { echo "Couldn't set the version in $PLIST"; exit 1; }
     echo "Version set to $v in $PLIST. Commit it, then run ./release.sh"
     exit 0
 fi
