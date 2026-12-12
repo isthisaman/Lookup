@@ -322,7 +322,7 @@ can turn clean copying off in [Settings ▸ General](settings:general).
 
 ## Page layout
 
-A PDF can be shown in four layouts, also in the page's right-click menu:
+A PDF can be shown in four layouts:
 
 - one page under another, scrolling (the usual): {layoutSinglePageContinuous}
 - one page at a time: {layoutSinglePage}
@@ -331,7 +331,8 @@ A PDF can be shown in four layouts, also in the page's right-click menu:
 
 With two pages, {coverAlone} puts the first page on its own,
 so later pages pair up as in a printed book. Each tab keeps its own layout, also when it's reopened, and {fitPage} fits
-a whole two-page spread.
+a whole two-page spread. {nextPage} and {previousPage} turn the page (they have no shortcut until you give them one in
+[Settings ▸ Shortcuts](settings:shortcuts)).
 
 ## Link previews
 

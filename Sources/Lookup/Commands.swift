@@ -183,6 +183,11 @@ enum Commands {
     static let coverAlone = Command(
         id: "coverAlone", title: "Cover Alone", settingsTitle: "Page Layout: Cover Alone (Two Pages Like a Book)",
         action: #selector(ReaderWindowController.toggleCoverAlone(_:)), shortcut: nil)
+    /// View ▸ Next Page / Previous Page (they were in the page's right-click menu, PDFKit's). No default shortcuts.
+    static let nextPage = Command(
+        id: "nextPage", title: "Next Page", action: #selector(ReaderWindowController.nextPageInPDF(_:)), shortcut: nil)
+    static let previousPage = Command(
+        id: "previousPage", title: "Previous Page", action: #selector(ReaderWindowController.previousPageInPDF(_:)), shortcut: nil)
 
     /// Page colours: ⇧⌘D goes to the next theme (Normal → Sepia → Dark → the owner's own); making and editing themes.
     static let cyclePageColors = Command(
@@ -265,7 +270,7 @@ enum Commands {
         ("Tabs", [searchTabs, recentTab, recentTabReverse, nextTab, previousTab] + goToTab),
         ("Windows", [searchWindows, openInNewWindow, nameWindow, mergeAllWindows]),
         ("View", [toggleTabPosition, toggleTabsHidden, toggleContents, fitPage] + pageLayouts
-            + [coverAlone, cyclePageColors, newPageTheme, editPageThemes]),
+            + [coverAlone, nextPage, previousPage, cyclePageColors, newPageTheme, editPageThemes]),
         ("Contents and Links", [makeLinks, removeLinks, makeContents, useOwnContents, removeContents]),
         ("Split View", [toggleSplit, splitWithChosen, openInSplit, switchSplitHalf, swapSplitHalves, toggleSplitStacked]),
         ("Help", [showHelp, showShortcutsHelp]),

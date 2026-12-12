@@ -415,7 +415,10 @@ and `go(to:applyingScale: true)` applies them first, so unloading, ⇧⌘T and s
 spot (`relayOut`) and refits a fitted page. Fit Page measures a row: Two Pages Continuous is two pages each with their
 gaps (PDFKit lays them 2 × (page + 8) wide); one page or spread at a time, the document view is exactly what's shown,
 so it fits that. No default shortcuts (commands `layoutSinglePage` … and `coverAlone`, assignable in Settings).
-One page or spread at a time, turning the page can leave the scroll position where it was, so `ReaderView.pageChanged`
+View ▸ Next Page / Previous Page (commands `nextPage`, `previousPage`, no default shortcuts; actions
+`nextPageInPDF:` / `previousPageInPDF:`, named apart from PDFView's `goToNextPage:`). The page's right-click menu leaves
+out PDFKit's own layout and next/previous page items (`ReaderView.dropPageItems`, by their actions; the owner's choice,
+2026-12-12): they're in the View menu. One page or spread at a time, turning the page can leave the scroll position where it was, so `ReaderView.pageChanged`
 (`.PDFViewPageChanged`) counts a page change as movement (page box, link-jump recording) there.
 
 **Bookmarks** (Bookmarks.swift; Go menu, the contents panel, ⌘;). ⌘D (`addBookmark` → `addBookmarkHere`, the half

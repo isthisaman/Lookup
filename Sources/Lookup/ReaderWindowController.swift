@@ -1044,6 +1044,18 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         view.setCoverAlone(!view.displaysAsBook)
     }
 
+    /// View ▸ Next Page / Previous Page, in the half you're in. Named apart from PDFView's own `goToNextPage:`, which
+    /// would take the menu's action first.
+    @objc func nextPageInPDF(_ sender: Any?) {
+        guard isKey else { return }
+        selectedTab?.pdfView?.goToNextPage(nil)
+    }
+
+    @objc func previousPageInPDF(_ sender: Any?) {
+        guard isKey else { return }
+        selectedTab?.pdfView?.goToPreviousPage(nil)
+    }
+
     // MARK: Bookmarks (Bookmarks.swift)
 
     /// ⌘D: marks the spot at the top of the window, in the half you're in.
@@ -1362,6 +1374,10 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         case #selector(toggleCoverAlone(_:)):
             item.state = selectedTab?.pdfView?.displaysAsBook == true ? .on : .off
             return isKey && selectedTab?.pdfView?.pageLayout.isTwoPages == true
+        case #selector(nextPageInPDF(_:)):
+            return isKey && selectedTab?.pdfView?.canGoToNextPage == true
+        case #selector(previousPageInPDF(_:)):
+            return isKey && selectedTab?.pdfView?.canGoToPreviousPage == true
         case #selector(goBackInPDF(_:)):
             return isKey && selectedTab?.history.canGoBack == true
         case #selector(goForwardInPDF(_:)):

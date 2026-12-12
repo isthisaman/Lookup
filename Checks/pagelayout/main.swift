@@ -69,6 +69,37 @@ final class PageLayoutHarness {
         check("no default shortcuts; each can have one in Settings", (Commands.pageLayouts + [Commands.coverAlone]).allSatisfy {
             ShortcutStore.shared.shortcut(for: $0) == nil } && Commands.groups.first { $0.title == "View" }!.commands.contains { $0.id == "coverAlone" })
 
+        // The page's right-click menu leaves PDFKit's layout and next / previous page items to the View menu (the owner's
+        // choice, 2026-12-12).
+        let click = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
+        if let event = NSEvent.mouseEvent(with: .rightMouseDown, location: click, modifierFlags: [], timestamp: 0,
+                                          windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1),
+           let menu = view.menu(for: event) {
+            let actions = menu.items.compactMap { $0.action.map(NSStringFromSelector) }
+            let separators = menu.items.map(\.isSeparatorItem)
+            let tidy = separators.first == false && separators.last == false && !zip(separators, separators.dropFirst()).contains { $0 && $1 }
+            check("the page's right-click menu: no page layouts, no Next / Previous Page, its other items kept, no stray separators",
+                  ReaderView.droppedMenuActions.isDisjoint(with: actions) && actions.contains("zoomIn:") && tidy,
+                  menu.items.map { $0.isSeparatorItem ? "—" : $0.title }.joined(separator: " | "))
+        } else {
+            check("the page's right-click menu", false, "no menu")
+        }
+        let viewMenu = NSApp.mainMenu?.items.first { $0.title == "View" }?.submenu?.items ?? []
+        let turn = viewMenu.filter { $0.title == "Next Page" || $0.title == "Previous Page" }
+        check("View ▸ Next Page and Previous Page, no default shortcuts", turn.map(\.title) == ["Next Page", "Previous Page"]
+              && turn.map(\.action) == [#selector(ReaderWindowController.nextPageInPDF(_:)), #selector(ReaderWindowController.previousPageInPDF(_:))]
+              && turn.allSatisfy { $0.keyEquivalent.isEmpty }, "\(viewMenu.map(\.title))")
+        let separatorsMenu = NSMenu()
+        for title in ["—", "Copy", "—", "—", "Single Page", "—", "Next Page", "—"] {
+            if title == "—" { separatorsMenu.addItem(.separator()); continue }
+            let action: Selector = title == "Copy" ? #selector(NSText.copy(_:)) : title == "Next Page" ? NSSelectorFromString("goToNextPage:")
+                : NSSelectorFromString("_setSinglePage:")
+            separatorsMenu.addItem(NSMenuItem(title: title, action: action, keyEquivalent: ""))
+        }
+        ReaderView.dropPageItems(from: separatorsMenu)
+        check("…dropping them leaves no separator at an end or doubled", separatorsMenu.items.map { $0.isSeparatorItem ? "—" : $0.title } == ["Copy"],
+              separatorsMenu.items.map { $0.isSeparatorItem ? "—" : $0.title }.joined(separator: " "))
+
         // Two Pages Continuous, at the same spot.
         view.setPageLayout(.twoPagesContinuous)
         await pause(200)

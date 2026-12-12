@@ -40,19 +40,38 @@ final class ReaderView: PDFView {
     /// Items the window puts at the top of the page's right-click menu (Open in Split View, Open in New Window).
     var pageMenuItems: (() -> [NSMenuItem])?
 
-    /// PDFKit's own right-click menu (zoom, page layout…), with the highlight items for what was clicked and the
+    /// PDFKit's own right-click menu (look up, copy, zoom), with the highlight items for what was clicked and the
     /// window's items on top. A copy, so they're never added twice should PDFKit hand out the same menu again.
     override func menu(for event: NSEvent) -> NSMenu? {
         let pdfKitMenu = super.menu(for: event)
         let groups = [pageMenuItems?() ?? [], highlightMenuItems(for: event)].filter { !$0.isEmpty }
-        guard !groups.isEmpty else { return pdfKitMenu }
+        guard pdfKitMenu != nil || !groups.isEmpty else { return nil }
         let menu = (pdfKitMenu?.copy() as? NSMenu) ?? NSMenu()
+        Self.dropPageItems(from: menu)
         var index = 0
         for group in groups {
             for item in group { menu.insertItem(item, at: index); index += 1 }
             if menu.numberOfItems > index { menu.insertItem(.separator(), at: index); index += 1 }
         }
         return menu
+    }
+
+    /// PDFKit's page layout and next / previous page items: they're in the View menu (the owner's choice, 2026-12-12).
+    static let droppedMenuActions: Set<String> = ["_setSinglePage:", "_setSinglePageScrolling:", "_setDoublePage:",
+                                                  "_setDoublePageScrolling:", "goToNextPage:", "goToPreviousPage:"]
+
+    /// Takes PDFKit's page layout and next / previous page items out of a menu, and the separators left doubled or
+    /// at an end.
+    static func dropPageItems(from menu: NSMenu) {
+        for item in menu.items where item.action.map({ droppedMenuActions.contains(NSStringFromSelector($0)) }) == true {
+            menu.removeItem(item)
+        }
+        var previousWasSeparator = true   // a separator at the top goes too
+        for item in menu.items {
+            if item.isSeparatorItem, previousWasSeparator { menu.removeItem(item); continue }
+            previousWasSeparator = item.isSeparatorItem
+        }
+        while let last = menu.items.last, last.isSeparatorItem { menu.removeItem(last) }
     }
 
     // MARK: Highlights and notes (HighlightActions.swift)

@@ -80,6 +80,8 @@ enum MainMenu {
         Commands.pageLayouts.forEach { add($0, to: layouts) }
         layouts.addItem(.separator())
         add(Commands.coverAlone, to: layouts)
+        add(Commands.nextPage, to: view)
+        add(Commands.previousPage, to: view)
         // The themes (the one in use checked) are listed afresh each time it opens, above these.
         let colours = submenu("Page Colours", in: view)
         colours.addItem(.separator())
