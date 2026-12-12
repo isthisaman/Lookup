@@ -244,7 +244,8 @@ ui() {
   rm -f "${out:?}"/*.png "${out:?}/log.txt" "${out:?}"/mem-ready-* "${out:?}"/mem-result-*
   # Memory helper: a test app drops mem-ready-N (its pid); answer with its footprint.
   # (Until the app quits: it's stopped right after.)
-  ( shopt -s nullglob; while true; do for f in "$out"/mem-ready-*; do n=${f##*-}
+  # (A test app writes the file atomically: its half-written temporary copy, "mem-ready-N.sb-…", is skipped.)
+  ( shopt -s nullglob; while true; do for f in "$out"/mem-ready-*; do [[ "$f" == *.sb-* ]] && continue; n=${f##*-}
       footprint "$(cat "$f")" 2>/dev/null | grep -o 'Footprint: [0-9.]* [MK]B' | head -1 > "$out/mem-result-$n.tmp"
       mv "$out/mem-result-$n.tmp" "$out/mem-result-$n"; rm -f "${f:?}"; done; perl -e 'select(undef,undef,undef,0.1)'; done ) &
   POLLER=$!; RUNNING_APP=$app; RUNNING_ID=$id
@@ -303,6 +304,8 @@ return 0
 
 test_apps() {
 wanted animation && ui animation animation "$P/test-500.pdf"
+# Started with no PDF (as from the Dock): the blank window.
+wanted blank && ui blank blank "LOOKUP_TIMING=1" "A_PDF=$P/a.pdf" "B_PDF=$P/b.pdf"
 wanted contents && ui contents contents "$P/toc/toc.pdf" "$P/test-500.pdf" "$P/toc/toc-big.pdf"
 wanted contents-at-launch && PREFS="contentsShown -bool true" ui contents contents-at-launch \
    "EXTRA_PDF=$P/test-500.pdf" "$P/toc/toc.pdf" "$P/toc/toc-big.pdf"

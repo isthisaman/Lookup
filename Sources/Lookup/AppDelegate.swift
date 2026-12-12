@@ -38,9 +38,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if ProcessInfo.processInfo.environment["LOOKUP_RESTORE_SESSION"] != nil, !Session.saved.isEmpty {
             restoreLastSession(nil)
         }
-        // Files passed at launch arrive before this point. If none came, ask for one.
+        // Files passed at launch arrive before this point. If none came, the blank window: Open PDF… and Restore Last
+        // Session (it was the Open panel, which blocked everything else until a file was chosen or it was cancelled).
         DispatchQueue.main.async { [self] in
-            if readers.isEmpty { openDocument(nil) }
+            if readers.isEmpty { showStartWindow() }
         }
         perform(#selector(startUpdates), with: nil, afterDelay: Updates.startDelay)
     }
@@ -82,11 +83,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return reader
     }
 
-    /// Clicking the Dock icon with no windows open shows the Open panel; with only minimised ones, AppKit brings
+    /// Clicking the Dock icon with no windows open shows the blank window; with only minimised ones, AppKit brings
     /// one back instead.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag, !NSApp.windows.contains(where: \.isMiniaturized) { openDocument(nil) }
+        if !flag, !NSApp.windows.contains(where: \.isMiniaturized) { showStartWindow() }
         return true
+    }
+
+    /// The blank window (StartView.swift): a reader window with no tabs yet, Open PDF… and Restore Last Session in its
+    /// middle. One at a time: an existing one comes to the front.
+    @discardableResult
+    func showStartWindow() -> ReaderWindowController {
+        if let blank = readers.first(where: { $0.showsStart && !$0.isClosed }) {
+            blank.showWindow(nil)
+            return blank
+        }
+        let reader = makeReader()
+        reader.showStart()
+        reader.showWindow(nil)
+        reportTimingIfAsked(reader)
+        return reader
     }
 
     // MARK: Opening files
@@ -179,6 +195,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let windows = Session.saved
         guard !windows.isEmpty else { NSSound.beep(); return }
         for window in windows.reversed() { reopen(window) }   // back to front, so the front one ends up in front
+        // The blank window has done its job once something came back (if nothing could, it stays).
+        if !readerControllers.isEmpty {
+            for blank in readers where blank.showsStart && !blank.isClosed { blank.window?.close() }
+        }
     }
 
     /// Opens a saved window's tabs in a new window with its frame, and selects the tab that was selected.
@@ -466,8 +486,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let ms = (CFAbsoluteTimeGetCurrent() - launchStart) * 1000
         let pdf = reader.selectedTab?.pdfView
         let page = pdf?.currentPage.flatMap { pdf?.document?.index(for: $0) }.map { $0 + 1 } ?? 0
-        print(String(format: "Lookup: first window drawn %.0f ms after launch (page %d of %d)",
-                     ms, page, pdf?.document?.pageCount ?? 0))
+        if reader.showsStart {
+            print(String(format: "Lookup: first window (the blank one) drawn %.0f ms after launch", ms))
+        } else {
+            print(String(format: "Lookup: first window drawn %.0f ms after launch (page %d of %d)",
+                         ms, page, pdf?.document?.pageCount ?? 0))
+        }
         fflush(stdout)
     }
 }

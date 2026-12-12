@@ -30,6 +30,10 @@ Lookup shows each PDF as a tab in a window. There are several ways to open one.
 
 ## Inside Lookup
 
+- **Opening Lookup by itself** (from the Dock, Launchpad or Spotlight) shows an empty window with two choices in
+  the middle: Open PDF… and Restore Last Session (when there's a session to bring back, with how many windows and
+  tabs it holds). Click one, or press its shortcut. A PDF you open, drop on the window or pick with {searchTabs}
+  opens in that same window. Clicking Lookup's Dock icon when no window is open shows it again.
 - {open} (File ▸ Open…) shows the Open window. Only PDFs can be chosen, and you can choose several at once with
   `⌘`-click or `⇧`-click.
 - **Drag PDFs from Finder onto a Lookup window.** Drop them anywhere in the window: they open as tabs in that

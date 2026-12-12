@@ -327,7 +327,7 @@ final class ReaderContentView: NSView {
     private var tabsTarget: CGFloat { tabsHidden && !peeking ? 0 : 1 }
 
     private var canPeek: Bool {
-        revealsSidebarAtEdge && position == .side && tabsHidden && overlay == nil && window?.isKeyWindow == true
+        revealsSidebarAtEdge && position == .side && tabsHidden && overlay == nil && startView == nil && window?.isKeyWindow == true
     }
 
     private func edgeEntered() {
@@ -642,10 +642,34 @@ final class ReaderContentView: NSView {
             }
             titleBanner.frame = frame
         }
+        if let startView {
+            // A window with no tabs yet: only the blank window's choices, no sidebar, panel or resize strips.
+            for view in [bar, divider, resizeHandle, edgeZone, contentsPanel, contentsDivider, contentsResizeHandle] as [NSView] {
+                view.isHidden = true
+            }
+            startView.frame = NSRect(x: 0, y: top, width: bounds.width, height: belowTitlebar)
+        }
         if let overlay {
             overlay.frame = bounds
             overlay.topInset = top
         }
+    }
+
+    // MARK: Blank window
+    //
+    // Lookup opened by itself shows a window with no tabs yet: Open PDF… and Restore Last Session in the middle
+    // (StartView.swift). The first tab takes it away.
+
+    private(set) var startView: StartView?
+
+    /// Puts the blank window's choices in the window, or takes them away (nil).
+    func showStart(_ view: StartView?) {
+        startView?.removeFromSuperview()
+        startView = view
+        if let view {
+            if let overlay { addSubview(view, positioned: .below, relativeTo: overlay) } else { addSubview(view) }
+        }
+        relayout()
     }
 
     /// Where the page sits when the tab bar is `tabs` shown and the contents panel `contents` shown.

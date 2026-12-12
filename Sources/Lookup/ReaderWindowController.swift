@@ -195,8 +195,22 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         }
     }
 
+    /// The blank window (Lookup opened by itself): no tabs yet, Open PDF… and Restore Last Session in the middle. The
+    /// first tab shown takes them away (`show`).
+    func showStart() {
+        guard tabs.isEmpty else { return }
+        let start = StartView()
+        start.onOpen = { (NSApp.delegate as? AppDelegate)?.openDocument(nil) }   // the PDF comes into this, the front window
+        start.onRestore = { (NSApp.delegate as? AppDelegate)?.restoreLastSession(nil) }   // …which then closes this one
+        readerView.showStart(start)
+    }
+
+    /// Whether this is the blank window (no tabs yet).
+    var showsStart: Bool { readerView.startView != nil }
+
     /// Displays a tab without touching the recent-tab order.
     private func show(_ index: Int) {
+        if showsStart { readerView.showStart(nil) }   // the blank window gets its first PDF
         closeTabSearch(restoreFocus: false)   // any tab change ends a search; the new page takes focus below
         let tab = tabs[index]
         if let partner = splitPartner, partner === tab, let current = selectedTab, current !== tab {
@@ -486,6 +500,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
             find?.close(restoreFocus: true)         // …and with the find bar open, only the find bar
             return
         }
+        guard !tabs.isEmpty else { window?.performClose(sender); return }   // the blank window
         closeTab(at: selectedIndex)
     }
 
@@ -1294,7 +1309,9 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
         if let state = validateContentsItem(item) { return state }
         switch action {
         case #selector(closeTab(_:)):
-            return isKey ? selectedTab != nil : NSApp.keyWindow != nil
+            return isKey ? selectedTab != nil || showsStart : NSApp.keyWindow != nil
+        case #selector(searchTabs(_:)):
+            return isKey && (selectedTab != nil || showsStart)   // ⌘K in the blank window: recent PDFs, search folders
         case #selector(switchToRecentTab(_:)), #selector(switchToRecentTabReverse(_:)):
             let reverse = action == #selector(switchToRecentTabReverse(_:))
             item.title = Preferences.quickTapGoesBack
@@ -1313,7 +1330,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSMenu
             return isKey
         case #selector(mergeAllReaderWindows(_:)), #selector(mergeWindowList(_:)):
             return isKey && !otherReaders.isEmpty
-        case #selector(searchTabs(_:)), #selector(searchWindows(_:)), #selector(findInPDF(_:)), #selector(findNextMatch(_:)),
+        case #selector(searchWindows(_:)), #selector(findInPDF(_:)), #selector(findNextMatch(_:)),
              #selector(findPreviousMatch(_:)), #selector(saveCopy(_:)), #selector(renameFile(_:)):
             return isKey && selectedTab != nil
         case #selector(findWithSelection(_:)):

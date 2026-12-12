@@ -81,7 +81,7 @@ main.swift is also the only file that imports Sparkle, so checks never link it a
 SwiftMath is built once per change into `Checks/out/build/swiftmath/libSwiftMath.a` (Swift 5 mode). Window-free ones (shortcuts,
 contents-index, search-matcher, search-titles, find-matcher, navigation, split-layout, page-numbers, folder-scan,
 help-content, link-layout, reference-links, link-spots, contents-builder, page-colors, copy-text, bookmarks-store, highlights-store, math-text, page-analysis, ocr-layout,
-ocr-writer, ocr-store, ocr-engine, ocr-display, save-copy, file-rename, lookup-link) just run; one that ends with a non-zero status and no FAIL line (a crash takes its unwritten lines along) fails. Test apps (animation, bookmarks, contents, find, fitpage, help, highlights, history, library, links, madecontents,
+ocr-writer, ocr-store, ocr-engine, ocr-display, save-copy, file-rename, lookup-link) just run; one that ends with a non-zero status and no FAIL line (a crash takes its unwritten lines along) fails. Test apps (animation, blank, bookmarks, contents, find, fitpage, help, highlights, history, library, links, madecontents,
 linkclick, linkpreview, lookuplink, math, memory, ocr, pagebox, pagecolors, pagelayout, copytext, peek, rename, savecopy, search, split, tabs, windows) get their
 own bundle id `local.lookup.test.<id>` (`build/Lookup.app` shares UserDefaults with the owner's real app), are built
 in `Checks/out/build/apps.noindex/` (Spotlight skips it) and taken off Launch Services' list (`lsregister -u`) as soon as
@@ -153,6 +153,19 @@ fades of the panels over the page), `PDFView.clipView`, `PDFDocument.rotation(of
   you're in (the owner's rule): the walk and Cycle pass over the other half's tab (`tabIndex(steps:from:)`), and the
   quick tap goes to the most recent tab that's on screen in neither half (none used yet: the next one down). Checks:
   the tabs test (focus only); the split test (quiet) for the split rule.
+
+**The blank window** (StartView.swift, `AppDelegate.showStartWindow`; the owner's design, 2026-12-12). Lookup started
+with no PDF, or its Dock icon clicked with no window open (`applicationShouldHandleReopen`), shows a reader window with
+no tabs and a `StartView` in it (`ReaderContentView.showStart`, under any ⌘K bar): Lookup's mark (drawn in code, no
+image read), Open PDF… and Restore Last Session as clickable `StartRow`s with their current shortcuts
+(`ShortcutStore.didChange`), and a hint (drop a PDF, ⌘K). Restore shows only with a saved session, with "1 window, 11
+tabs" (`StartView.summary`). It replaced the Open panel, which blocked the app until a file was chosen. While it
+shows (`showsStart`), relayout hides the sidebar, contents panel and strips and there's no peek. It's an ordinary
+`ReaderWindowController` with no tabs, so a PDF opened (`frontmostReader`), dropped or chosen in ⌘K (enabled for it)
+fills it, and the first `show` takes the view away; ⌘W closes it; `readerControllers` leaves it out, so it's never in a
+session, ⌘L or a merge. `restoreLastSession` closes it once something came back. One at a time. Measured: drawn 132 ms
+after launch (LOOKUP_TIMING); 65 MB in the quiet test app, the same as with the Open panel shown (+1 MB). Checks: the
+blank test app (quiet; started with no PDF).
 
 **Moving tabs between windows** (ReaderWindowController "Windows", `AppDelegate.moveToNewWindow`). A tab moves as
 the same `ReaderTab` object (position, zoom, history, find query, contents state go along); only its `PDFView` is
