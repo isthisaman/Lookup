@@ -195,7 +195,10 @@ the pointer there for 0.12 s slides the sidebar in *over* the panel and page (`o
 the bar as taking no room, so nothing else moves or re-renders). A window-wide `.mouseMoved` tracking area, added only
 while peeking (`.assumeInside`, since the pointer is already inside), slides it away 0.25 s after the pointer is right
 of the sidebar or out of the window, re-checking the real pointer first. `overlaying` stays true until the bar is
-fully gone. Showing the sidebar for real (⌃⌘S) or moving tabs to the top drops the peek on the spot; losing key
+fully gone. The sidebar's edge can be dragged while it peeks (the owner's request, 2026-12-12): one `sidebarWidth` for
+peeking and shown; the strip, reaching 4pt past the edge, counts as the sidebar (`isOverPeekingSidebar`), and while it's
+dragged (`draggingSidebar`) the peek doesn't slide away; let go off the sidebar, it slides away as if just left. The
+contents panel's strip is hidden while `overlaying`, so it isn't dragged by mistake (it also lay above the sidebar). Showing the sidebar for real (⌃⌘S) or moving tabs to the top drops the peek on the spot; losing key
 status ends it; a closing window finishes its slides and then drops the peek (`dropPeek`, no slide: one started
 after `windowWillClose` would never end and keep the view), and `windowDidResignKey` does nothing once `isClosed`.
 Over a peeking sidebar or the ⌘K backdrop, `ReaderView.mouseMoved` / `cursorUpdate` set the arrow when

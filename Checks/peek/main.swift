@@ -38,6 +38,15 @@ final class PeekHarness {
         check(name, ok, detail)
     }
     var pointerVisited = false
+    /// A stored property of an object, found by name (the content view's private resize strips).
+    func child<T>(_ object: Any, _ name: String) -> T? {
+        var mirror: Mirror? = Mirror(reflecting: object)
+        while let m = mirror {
+            if let value = m.children.first(where: { $0.label == name })?.value as? T { return value }
+            mirror = m.superclassMirror
+        }
+        return nil
+    }
     /// Starts a block of pointer-sensitive checks.
     func watchPointer() { pointerVisited = pointerInWindow }
     var pointerInWindow: Bool { reader?.window.map { $0.frame.contains(NSEvent.mouseLocation) } ?? false }
@@ -188,6 +197,54 @@ final class PeekHarness {
             check("sidebar is layered above the panel", bi > pi)
         }
         snapshot("peek-2-over-panel")
+
+        // Resizing while peeking (the owner's request, 2026-12-12): the sidebar's edge drags, to the width the shown
+        // sidebar has too; the panel's edge is locked so it isn't dragged by mistake.
+        if barEdge == 220, let root, let handle: NSView = child(root, "resizeHandle") {
+            func cursor(at x: CGFloat) -> NSCursor? { root.resizeCursor(atWindowPoint: root.convert(NSPoint(x: x, y: H / 2), to: nil)) }
+            func drag(_ type: NSEvent.EventType, to x: CGFloat) {
+                guard let window = reader?.window,
+                      let event = NSEvent.mouseEvent(with: type, location: root.convert(NSPoint(x: x, y: H / 2), to: nil), modifierFlags: [],
+                                                     timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                                                     clickCount: 1, pressure: 1) else { return }
+                switch type {
+                case .leftMouseDown: handle.mouseDown(with: event)
+                case .leftMouseDragged: handle.mouseDragged(with: event)
+                default: handle.mouseUp(with: event)
+                }
+            }
+            let panelEdge = panel?.frame.maxX ?? 0
+            keyCheck("peeking: the sidebar's edge can be dragged, the panel's can't", cursor(at: 220) == .resizeLeftRight
+                     && panelEdge > 230 && cursor(at: panelEdge) == nil, "panel's edge at \(panelEdge)")
+            await move(to: 223)
+            await pause(450)
+            keyCheck("the pointer on the edge's strip, just past the sidebar, keeps the peek", barEdge == 220, "edge \(barEdge)")
+            drag(.leftMouseDown, to: 220)
+            drag(.leftMouseDragged, to: 300)
+            drag(.leftMouseDragged, to: 280)
+            await pause(450)   // past the grace period: the pointer is off the sidebar's old edge, the peek stays while dragging
+            keyCheck("dragging the peeking sidebar's edge resizes it; it stays out; the panel and page don't move",
+                     barEdge == 280 && panel?.frame == tocFrame && pdf == tocPage, "edge \(barEdge), panel \(panel?.frame ?? .zero)")
+            drag(.leftMouseUp, to: 280)
+            keyCheck("…and the width is saved", Preferences.sidebarWidth == 280, "\(Preferences.sidebarWidth)")
+            Preferences.tabsHidden = false
+            await pause(400)
+            keyCheck("shown for real, the sidebar has the width set while peeking", barEdge == 280 && panel?.frame.minX == 281,
+                     "edge \(barEdge), panel \(panel?.frame ?? .zero)")
+            drag(.leftMouseDown, to: 280)
+            drag(.leftMouseDragged, to: 220)
+            drag(.leftMouseUp, to: 220)
+            await pause(100)
+            check("the shown sidebar's edge drags back, saved for peeking too", barEdge == 220 && Preferences.sidebarWidth == 220,
+                  "edge \(barEdge), saved \(Preferences.sidebarWidth)")
+            Preferences.tabsHidden = true
+            await pause(500)
+            watchPointer()
+            await touchEdge()
+            await pause(500)
+        } else {
+            skips += 1; print("SKIP  resizing while peeking — no peek (another app has focus)")
+        }
 
         // Clicking a tab in the peeking sidebar.
         watchPointer()

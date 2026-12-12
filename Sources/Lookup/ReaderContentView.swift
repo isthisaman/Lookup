@@ -201,14 +201,24 @@ final class ReaderContentView: NSView {
         swapButton.onHover = { [weak self] inside in self?.splitHoverChanged(inside) }
         focusLine.setAccessibilityElement(false)
 
+        // The sidebar's edge, shown or peeking: one width for both (a peek lies over the page, so the page doesn't
+        // move while it's dragged).
         resizeHandle.onDrag = { [weak self] point in
             guard let self else { return }
+            draggingSidebar = true
+            cancelUnpeek()   // the pointer may run past the edge while dragging: the peek stays
             sidebarWidth = min(max(point.x, Self.minSidebarWidth), maxSidebarWidthForWindow)
             relayout()
         }
         resizeHandle.onDragEnd = { [weak self] in
             guard let self else { return }
             Preferences.sidebarWidth = Double(sidebarWidth)
+            guard draggingSidebar else { return }
+            draggingSidebar = false
+            // Let go off a peeking sidebar: it slides away as if the pointer had just left it.
+            if peeking, let window, !isOverPeekingSidebar(convert(window.mouseLocationOutsideOfEventStream, from: nil)) {
+                scheduleUnpeek()
+            }
         }
         contentsResizeHandle.onDrag = { [weak self] point in
             guard let self else { return }
@@ -307,6 +317,8 @@ final class ReaderContentView: NSView {
     private var overlaying = false
     private var unpeekPending = false
     private var peekTracking: NSTrackingArea?
+    /// The sidebar's edge is being dragged (a peek stays meanwhile).
+    private var draggingSidebar = false
     private static let edgeWidth: CGFloat = 6
     private static let peekDelay: TimeInterval = 0.12     // passing over the edge on the way in doesn't count
     private static let unpeekDelay: TimeInterval = 0.25
@@ -370,8 +382,12 @@ final class ReaderContentView: NSView {
 
     override func mouseMoved(with event: NSEvent) {
         guard peeking else { return super.mouseMoved(with: event) }
-        let x = convert(event.locationInWindow, from: nil).x
-        if x <= currentSidebarWidth + 1 { cancelUnpeek() } else { scheduleUnpeek() }
+        if isOverPeekingSidebar(convert(event.locationInWindow, from: nil)) { cancelUnpeek() } else { scheduleUnpeek() }
+    }
+
+    /// Whether a point is on the peeking sidebar or its resize strip (which reaches a few points past its edge).
+    private func isOverPeekingSidebar(_ point: NSPoint) -> Bool {
+        bounds.contains(point) && point.x <= max(currentSidebarWidth + 1, resizeHandle.isHidden ? 0 : resizeHandle.frame.maxX)
     }
 
     override func mouseExited(with event: NSEvent) {
@@ -380,7 +396,7 @@ final class ReaderContentView: NSView {
     }
 
     private func scheduleUnpeek() {
-        guard !unpeekPending else { return }
+        guard !unpeekPending, !draggingSidebar else { return }
         unpeekPending = true
         perform(#selector(unpeekIfPointerLeft), with: nil, afterDelay: Self.unpeekDelay)
     }
@@ -394,8 +410,7 @@ final class ReaderContentView: NSView {
     @objc private func unpeekIfPointerLeft() {
         unpeekPending = false
         guard peeking, let window else { return }
-        let pointer = convert(window.mouseLocationOutsideOfEventStream, from: nil)
-        if bounds.contains(pointer), pointer.x <= currentSidebarWidth + 1 { return }   // it came back
+        if draggingSidebar || isOverPeekingSidebar(convert(window.mouseLocationOutsideOfEventStream, from: nil)) { return }   // it came back
         endPeek()
     }
 
@@ -530,7 +545,8 @@ final class ReaderContentView: NSView {
         let tabsShowing = tabsReveal > 0
         bar.isHidden = !tabsShowing
         divider.isHidden = !tabsShowing
-        resizeHandle.isHidden = !(position == .side && tabsReveal == 1) || overlaying
+        // The sidebar's edge can be dragged when it's fully out, shown or peeking.
+        resizeHandle.isHidden = !(position == .side && tabsReveal == 1)
         edgeZone.isHidden = !(revealsSidebarAtEdge && position == .side && tabsHidden && !overlaying)
         edgeZone.frame = NSRect(x: 0, y: top, width: Self.edgeWidth, height: belowTitlebar)
         if tabsShowing {
@@ -559,7 +575,9 @@ final class ReaderContentView: NSView {
         let contentsShowing = contentsReveal > 0
         contentsPanel.isHidden = !contentsShowing
         contentsDivider.isHidden = !contentsShowing
-        contentsResizeHandle.isHidden = contentsReveal != 1
+        // While the sidebar peeks over the panel, the panel's edge stays put (the owner's choice: it would be dragged by
+        // mistake, aiming for the sidebar's), and where the sidebar covers it it mustn't take the clicks for the tabs.
+        contentsResizeHandle.isHidden = contentsReveal != 1 || overlaying
         if contentsShowing {
             let width = currentContentsWidth
             let edge = contentsLeftEdge(tabs: tabsReveal) + (width * contentsReveal).rounded()   // its right edge
@@ -570,9 +588,6 @@ final class ReaderContentView: NSView {
             contentsDivider.frame = NSRect(x: edge, y: panelTop, width: 1, height: height)
             let handleTop = max(panelTop, top)
             contentsResizeHandle.frame = NSRect(x: edge - 3, y: handleTop, width: 7, height: max(0, bounds.height - handleTop))
-            // A peeking sidebar lies over the panel. Where it covers the panel's resize strip (a panel narrower than
-            // the sidebar), the strip, which sits above the sidebar, mustn't take the clicks meant for its tabs.
-            if overlaying, tabsShowing, contentsResizeHandle.frame.intersects(bar.frame) { contentsResizeHandle.isHidden = true }
         }
 
         let pageFrame = currentPageFrame()

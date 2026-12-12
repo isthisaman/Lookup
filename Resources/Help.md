@@ -138,6 +138,8 @@ When you switch to another tab, its name shows at the top of the page for a mome
 
 With the sidebar hidden, rest the pointer on the window's left edge: the sidebar slides in over the page, without
 moving it. Move the pointer back to the page and the sidebar slides away. This works only with tabs on the side.
+You can drag its edge while it's out; it keeps that width when shown for real, and the other way round. The table of
+contents' edge doesn't move while the sidebar is out over it, so it isn't dragged by mistake.
 
 ## Memory
 
