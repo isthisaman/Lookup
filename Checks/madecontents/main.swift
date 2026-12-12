@@ -7,8 +7,9 @@ import PDFKit
 // use it, it's saved and comes back, both tabs of the file follow; on a book with its own partial, partly wrong one
 // (CONTENTS_OWN_PDF) the merge keeps, fixes and adds, Use the PDF's Own switches back and forth, Remove forgets it; a
 // scan gets none; a book without page labels whose titles' words ran together (CONTENTS_PLAIN_PDF) is read right; the
-// reading runs in a helper process, started again without a page it stopped on. The PDFs from
-// tools/make_contents_pdf.py, the first two copied into a folder here.
+// reading runs in a helper process, started again without a page it stopped on; a paper with no printed Contents page
+// (HEADINGS_PDF) gets one from its headings, one with its own (HEADINGS_OWN_PDF) is left alone. The PDFs from
+// tools/make_contents_pdf.py, copied into a folder here.
 launchStart = CFAbsoluteTimeGetCurrent()
 OCRHelper.runIfRequested()
 ContentsHelper.runIfRequested()   // started as the contents helper (Make Table of Contents): read, print, exit
@@ -272,6 +273,44 @@ final class MadeContentsHarness {
                       "heading at x \(spot.x) in a view \(view.bounds.width) wide")
             } else {
                 check("a table of contents entry doesn't move the page sideways (PDFKit's go would)", false, "no wide tab")
+            }
+        }
+
+        // A paper with no printed Contents page: a table of contents from its headings; one with a table of contents of
+        // its own is left alone.
+        if let headingsPDF = env["HEADINGS_PDF"], let headingsOwnPDF = env["HEADINGS_OWN_PDF"] {
+            let paperURL = folder.appendingPathComponent("paper.pdf"), paperOwnURL = folder.appendingPathComponent("paper-own.pdf")
+            try? manager.copyItem(at: URL(fileURLWithPath: headingsPDF), to: paperURL)
+            try? manager.copyItem(at: URL(fileURLWithPath: headingsOwnPDF), to: paperOwnURL)
+            if let paper = await open(paperURL, in: reader, title: "paper") {
+                let outcome = await makeContents(paper, in: reader)
+                let tree = shape(paper.contents.root, in: paper.document)
+                check("no printed Contents page: a table of contents from the headings (not the paper's title, nor its running heads)", {
+                    if case .made(let made)? = outcome { return made.whole && made.fromHeadings == true } else { return false } }()
+                      && tree == ["1 Introduction@1", "·1.1 Background@2", "2 Methods@3", "·2.1 Setup@3", "References@4"], "\(tree)")
+                let setup = paper.contents.root?.child(at: 1)?.child(at: 0)
+                check("…each entry going to its heading's line, the note and the message saying where it came from",
+                      setup.flatMap { $0.target?.point.y }.map { $0 > 545 && $0 < 565 } == true
+                      && panel.madeNote.stringValue == "Made by Lookup from the PDF’s headings"
+                      && outcome.map { ReaderWindowController.message(for: $0, title: "paper").contains("from its headings") } == true,
+                      "\(String(describing: setup?.target?.point)) · \(panel.madeNote.stringValue)")
+                var linkedPaper = false
+                reader.makeLinks(for: paper) { _ in linkedPaper = true }
+                _ = await wait(10) { linkedPaper }
+                let paperSections = (store.entry(for: paper.bookmarkKey).flatMap { store.links(of: $0) } ?? [])
+                    .filter { $0.kind == .section }.map { $0.targetPage + 1 }
+                check("…and \"Section 1.1\" links to its entry", paperSections == [2], "\(paperSections)")
+                ReferenceLinks.shared.remove(url: paper.url, source: paper.source)
+                MadeContents.shared.remove(url: paper.url, source: paper.source)
+            } else {
+                check("no printed Contents page: a table of contents from the headings", false, "the paper didn't open")
+            }
+            if let paperOwn = await open(paperOwnURL, in: reader, title: "paper-own") {
+                let before = shape(paperOwn.contents.root, in: paperOwn.document)
+                let outcome = await makeContents(paperOwn, in: reader)
+                check("a PDF with a table of contents of its own and no printed Contents page is left alone (the owner's choice)",
+                      outcome == .keptOwn && paperOwn.contents.made == nil && shape(paperOwn.contents.root, in: paperOwn.document) == before
+                      && before == ["1 Introduction@1", "2 Methods@3"], "\(String(describing: outcome)) \(before)")
             }
         }
 

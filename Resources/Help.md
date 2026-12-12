@@ -216,6 +216,10 @@ of contents uses it, from the chapter highlight to bookmark names and section li
 - {useOwnContents} switches back to the PDF's own (and to Lookup's again); {removeContents} forgets Lookup's.
 - A Contents page without page numbers works too: the headings are found in order through the book.
 - The printed Contents page's lines become links to their entries, except lines the PDF already links itself.
+- A PDF with no printed Contents page (most papers and theses, some old books) gets a table of contents from its
+  headings: numbered lines set apart from the text ("3.2 Spin", "IV. RESULTS", "§12 Gravity waves"), titles in large
+  type, and headings such as "Problems" or "References". If the PDF has a table of contents of its own, Lookup leaves it
+  as it is.
 
 ## Lookup's own links
 

@@ -1,11 +1,13 @@
 import Foundation
 import PDFKit
 
-// Reading a book for a table of contents made from its printed Contents page (the rules are in ContentsBuilder.swift):
-// off the main thread, from a throwaway PDFDocument of the file, opened again after every 20 pages looked at closely
-// (PDFKit keeps each page's text layout until its document goes). Rows come from `selectionsByLine()`, their text
-// from `page.string` through the line's ranges (never `PDFSelection.string`: it crashed inside PDFKit on some pages),
-// places from selection bounds.
+// Reading a book for a table of contents made from its printed Contents page (the rules are in ContentsBuilder.swift),
+// or, when it has none Lookup can read and no table of contents of its own worth keeping, from its headings (the rules
+// in HeadingFinder.swift): off the main thread, from a throwaway PDFDocument of the file, opened again after every 20
+// pages looked at closely (PDFKit keeps each page's text layout until its document goes). Rows come from
+// `selectionsByLine()`, their text from `page.string` through the line's ranges (never `PDFSelection.string`: it
+// crashed inside PDFKit on some pages), their type from `page.attributedString` (the same text), places from
+// selection bounds.
 
 enum ContentsReading {
     /// How many of the first pages are searched for the Contents.
@@ -32,12 +34,15 @@ enum ContentsReading {
         var seconds: Double
         /// Each Contents row turned into a link to its entry's place (not where the PDF has a link of its own).
         var rowLinks: [ReferenceLink] = []
+        /// Made from the headings: the PDF has no printed Contents page Lookup could read.
+        var fromHeadings: Bool?
 
         var found: Int { made.filter(\.found).count }
     }
 
-    /// Reads the PDF at `url`: nil if it can't be read, or no Contents page was found. `firstPage`: the page in view,
-    /// looked at first. `stop` is asked between pages. Pages in `skipping` are never asked about (PDFKit stopped the
+    /// Reads the PDF at `url`: nil if it can't be read, or it has no Contents page and either a table of contents of
+    /// its own worth keeping (the owner's choice) or no headings. `firstPage`: the page in view, looked at first for the
+    /// Contents. `stop` is asked between pages. Pages in `skipping` are never asked about (PDFKit stopped the
     /// reading there before: `ContentsHelper`); `looking` hears of each page before PDFKit is asked about it.
     nonisolated static func read(_ url: URL, firstPage: Int? = nil, skipping: Set<Int> = [], looking: @escaping (Int) -> Void = { _ in },
                                  stop: () -> Bool = { false }) -> Result? {
@@ -53,7 +58,7 @@ enum ContentsReading {
             pages.append((index, reader.rows(of: index)))
         }
         let contents = ContentsBuilder.contentsPages(pages, first: firstPage)
-        guard !contents.isEmpty else { return nil }
+        guard !contents.isEmpty else { return fromHeadings(reader, count: count, start: start, stop: stop) }
         var contentsRows = pages.filter { contents.contains($0.index) }
         // Words PDFKit ran together (a condensed font's narrow gaps): split by the book's own words, from its pages.
         if contentsRows.contains(where: { $0.rows.contains { ContentsBuilder.looksRunTogether($0.text) } }) {
@@ -71,7 +76,7 @@ enum ContentsReading {
             }
         }
         let entries = ContentsBuilder.entries(from: contentsRows)
-        guard !entries.isEmpty else { return nil }
+        guard !entries.isEmpty else { return fromHeadings(reader, count: count, start: start, stop: stop) }
         // 2. Printed pages → file pages, by the titles in the pages' text.
         let labels = (0..<count).map { reader.label(of: $0) }
         var folded: [Int: String] = [:]
@@ -221,6 +226,21 @@ enum ContentsReading {
                       merged: merged, seconds: Date().timeIntervalSince(start), rowLinks: rowLinks)
     }
 
+    /// No printed Contents page: a table of contents from the headings, unless the PDF has one of its own worth
+    /// keeping (most of its titles real ones, not "CBO9780511721700.003"). Every page is read.
+    private static func fromHeadings(_ reader: Reader, count: Int, start: Date, stop: () -> Bool) -> Result? {
+        guard !ContentsBuilder.isUsableOwn(reader.ownContents()) else { return nil }
+        var pages: [HeadingPage] = []
+        for index in 0..<count {
+            if stop() { return nil }
+            pages.append(reader.headingPage(index))
+        }
+        let made = HeadingFinder.entries(in: pages)
+        guard !made.isEmpty else { return nil }
+        return Result(made: made, contentsPages: [], contentsLabels: [], merged: nil, seconds: Date().timeIntervalSince(start),
+                      rowLinks: [], fromHeadings: true)
+    }
+
     /// Pages of a throwaway document, opened again after every 20 pages whose rows or text were read. A page in
     /// `skipping` has no text and no rows; `looking` hears of a page before its text or rows are asked for.
     private final class Reader {
@@ -269,6 +289,19 @@ enum ContentsReading {
             return rows
         }
 
+        /// A page's line pieces with their type, for its headings.
+        func headingPage(_ index: Int) -> HeadingPage {
+            let page = document?.page(at: index)
+            let box = page?.bounds(for: .cropBox) ?? .zero
+            guard !skipping.contains(index) else { return HeadingPage(index: index, box: box, label: page?.label, pieces: []) }
+            look(at: index)
+            return autoreleasepool {
+                guard let page = document?.page(at: index) else { return HeadingPage(index: index, box: box, label: nil, pieces: []) }
+                return HeadingPage(index: index, box: page.bounds(for: .cropBox), label: page.label,
+                                   pieces: ContentsReading.headingPieces(of: page))
+            }
+        }
+
         /// Where the page's own links are (page space).
         func linkRects(on index: Int) -> [CGRect] {
             guard let page = document?.page(at: index) else { return [] }
@@ -301,6 +334,74 @@ enum ContentsReading {
             if !joined.isEmpty { pieces.append(ContentsPiece(text: joined, rect: rect)) }
         }
         return pieces
+    }
+
+    /// A page's lines as PDFKit gives them, with their type: the size most of the letters have and whether most are
+    /// bold (by the font's name, which PDFKit often gives as "Helvetica" for papers' fonts, or its traits). A line
+    /// holding a picture's character (an OCR'd page's scan) is placed by its text alone: with the picture it's as big
+    /// as the page.
+    nonisolated static func headingPieces(of page: PDFPage) -> [HeadingPiece] {
+        guard let all = page.selection(for: page.bounds(for: .cropBox)), let attributed = page.attributedString else { return [] }
+        let text = attributed.string as NSString
+        func usable(_ range: NSRange) -> Bool {
+            range.location != NSNotFound && range.location >= 0 && range.length > 0 && range.length <= text.length - range.location
+        }
+        var pieces: [HeadingPiece] = []
+        for line in all.selectionsByLine() {
+            let rect = line.bounds(for: page)
+            guard !rect.isNull, !rect.isEmpty, rect.minX.isFinite else { continue }   // asking such a line for text can crash
+            var parts: [String] = []
+            var sizes: [CGFloat: Int] = [:]
+            var bold = 0, letters = 0
+            for index in 0..<line.numberOfTextRanges(on: page) {
+                let range = line.range(at: index, on: page)
+                guard usable(range) else { continue }
+                parts.append(text.substring(with: range))
+                attributed.enumerateAttribute(.font, in: range) { value, run, _ in
+                    guard let font = value as? NSFont else { return }
+                    let count = text.substring(with: run).filter { !$0.isWhitespace }.count
+                    sizes[(font.pointSize * 2).rounded() / 2, default: 0] += count
+                    if isBold(font) { bold += count }
+                    letters += count
+                }
+            }
+            var joined = parts.joined().replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
+            var place = rect
+            if joined.contains("\u{FFFC}") {
+                joined = joined.replacingOccurrences(of: "\u{FFFC}", with: "").trimmingCharacters(in: .whitespaces)
+                var textRect = CGRect.null
+                for index in 0..<line.numberOfTextRanges(on: page) {
+                    let range = line.range(at: index, on: page)
+                    guard usable(range) else { continue }
+                    var start = range.location
+                    let end = range.location + range.length
+                    while start < end {
+                        let character = text.character(at: start)
+                        if character == 0xFFFC || character == 0x20 || character == 0x0A { start += 1; continue }
+                        var stop = start
+                        while stop < end, text.character(at: stop) != 0xFFFC { stop += 1 }
+                        if let piece = page.selection(for: NSRange(location: start, length: stop - start)) {
+                            let bounds = piece.bounds(for: page)
+                            if !bounds.isNull, !bounds.isEmpty, bounds.minX.isFinite { textRect = textRect.union(bounds) }
+                        }
+                        start = stop
+                    }
+                }
+                guard !textRect.isNull else { continue }
+                place = textRect
+            }
+            guard !joined.isEmpty else { continue }
+            let size = sizes.max { $0.value != $1.value ? $0.value < $1.value : $0.key > $1.key }?.key ?? 0
+            pieces.append(HeadingPiece(text: joined, rect: place, size: size, bold: letters > 0 && bold * 2 > letters))
+        }
+        return pieces
+    }
+
+    /// Whether a font is bold: its name says so ("Times-Bold", "CMBX10", "NimbusRomNo9L-Medi"), or its traits.
+    nonisolated static func isBold(_ font: NSFont) -> Bool {
+        let name = font.fontName.lowercased()
+        if ["bold", "-bd", "bx", "black", "heavy", "semibold", "demi", "-sb", "medi"].contains(where: name.contains) { return true }
+        return font.fontDescriptor.symbolicTraits.contains(.bold)
     }
 
     /// The PDF's own table of contents, flattened in order: title, depth, page and point (nil: the page's top).

@@ -235,6 +235,125 @@ check("an entry whose page holds its title is right, whatever Lookup found", kep
 let complete = B.merge(made: [made("1 Introduction", 0, 5)], own: [OwnEntry(title: "1. Introduction", depth: 0, page: 5, point: CGPoint(x: 0, y: 690))]) { _ in true }
 check("a PDF's own that's correct and complete stays unchanged", complete.unchanged)
 
+check("a PDF's own table of contents worth keeping: not empty, most titles real", B.isUsableOwn(own)
+      && !B.isUsableOwn([]) && !B.isUsableOwn((1...14).map { OwnEntry(title: "CBO9780511721700.\($0)", depth: 0, page: $0, point: nil) }
+                                               + [OwnEntry(title: "frontmatter", depth: 0, page: 0, point: nil), OwnEntry(title: "index", depth: 0, page: 20, point: nil)]))
+
+// MARK: Headings (no printed Contents page)
+
+typealias H = HeadingFinder
+func piece(_ text: String, x: CGFloat = 72, y: CGFloat, size: CGFloat = 10, bold: Bool = false, width: CGFloat? = nil) -> HeadingPiece {
+    HeadingPiece(text: text, rect: CGRect(x: x, y: y, width: width ?? CGFloat(text.count) * size * 0.5, height: size), size: size, bold: bold)
+}
+/// Lines of ordinary text going down from `y`, 12pt apart.
+func text(from y: CGFloat, lines: Int, x: CGFloat = 72, width: CGFloat = 468) -> [HeadingPiece] {
+    (0..<lines).map { piece("Ordinary text of the page that runs on for a full line of words, line \($0).", x: x, y: y - CGFloat($0) * 12, width: width) }
+}
+let page612 = CGRect(x: 0, y: 0, width: 612, height: 792)
+func headingPage(_ index: Int, _ pieces: [HeadingPiece], label: String? = nil) -> HeadingPage {
+    HeadingPage(index: index, box: page612, label: label, pieces: pieces)
+}
+
+let joinedLines = H.lines(of: [piece("3.2", y: 500, size: 12, width: 20), piece("Spin waves", x: 130, y: 500, size: 12, width: 70),
+                               piece("Left column", y: 400, width: 200), piece("right column", x: 300, y: 400, width: 200),
+                               piece("Close", y: 300, width: 40), piece("words", x: 115, y: 300, width: 40)])
+check("lines: a number joins its title from farther; two columns stay apart; close pieces join",
+      joinedLines.map(\.text) == ["3.2 Spin waves", "Left column", "right column", "Close words"], "\(joinedLines.map(\.text))")
+func numbered(_ text: String) -> String {
+    guard let found = H.number(of: text) else { return "-" }
+    return "\(found.word ?? "")|\(found.number)|\(found.title)|\(found.family)"
+}
+check("heading numbers", numbered("3.2 Spin waves") == "|3.2|Spin waves|arabic" && numbered("§12. Gravity waves") == "§|12|Gravity waves|arabic"
+      && numbered("IV. RESULTS") == "|IV|RESULTS|roman" && numbered("Chapter 3: Fields") == "Chapter|3|Fields|chapter"
+      && numbered("APPENDIX B Details") == "Appendix|B|Details|appendix" && numbered("B.2 More details") == "|B.2|More details|appendix"
+      && numbered("3.2Spin waves") == "|3.2|Spin waves|arabic" && numbered("§105. Shock waves") == "§|105|Shock waves|arabic",
+      [numbered("3.2 Spin waves"), numbered("§12. Gravity waves"), numbered("IV. RESULTS"), numbered("Chapter 3: Fields"),
+       numbered("APPENDIX B Details"), numbered("B.2 More details"), numbered("3.2Spin waves")].joined(separator: " · "))
+check("not heading numbers: a title starting with a capital letter word, \"2D\", a year", numbered("A Short History") == "-"
+      && numbered("2D materials") == "-" && numbered("2015 Results") == "-")
+check("a number alone, a title's number after it", H.numberAlone("CHAPTER I")?.number == "I" && H.numberAlone("2")?.number == "2"
+      && H.trailingNumber("The Quantum Hall Effect 1")?.number == "1" && H.trailingNumber("Fundamentals Appendix A")?.word == "Appendix"
+      && H.trailingNumber("Vitamin C") == nil)
+check("which number can follow which", H.follows([2, 3], [2, 4]) && H.follows([2, 3], [2, 3, 1]) && H.follows([2, 3, 2], [3])
+      && H.follows([2, 3], [3, 1]) && !H.follows([2, 3], [2, 6]) && !H.follows([2, 3], [2, 2]) && !H.follows([2, 3], [2]))
+check("the longest chain leaves out a stray number", H.chain([[1], [1, 1], [1, 2], [7], [2], [2, 1]]) == [0, 1, 2, 4, 5])
+check("capitals and words", H.isCapitals("THE SOLUTIONS WITH ζ") && !H.isCapitals("The Model") && H.isWords("Gravity waves")
+      && !H.isWords("x = y + z"))
+
+// A book: a title page, a Preface, numbered chapters and sections, running heads, a list item and a sentence starting
+// with a number, a minor heading, References.
+let bookPages = [
+    headingPage(0, [piece("A Book Title", x: 200, y: 600, size: 24), piece("An Author", x: 250, y: 560, size: 12)]),
+    headingPage(1, [piece("Preface", y: 680, size: 16)] + text(from: 640, lines: 20)),
+    headingPage(2, [piece("2 A Book Title", y: 760, size: 9), piece("1 Introduction", y: 680, size: 16)] + text(from: 650, lines: 10)
+                + [piece("1.1 Motivation", y: 510, size: 12)] + text(from: 485, lines: 10)),
+    headingPage(3, [piece("1.1 Motivation 3", y: 760, size: 9)] + text(from: 730, lines: 8)
+                + [piece("1.2 Methods", y: 610, bold: true, width: 80)] + text(from: 590, lines: 3)
+                + [piece("2 of the cases are shown in this line, which runs on like any other line of text.", y: 554, width: 468),
+                   piece("3. Take the first step", y: 542, width: 200)] + text(from: 530, lines: 8)),
+    headingPage(4, [piece("2 Results", y: 680, size: 16)] + text(from: 650, lines: 10) + [piece("2.1 Numbers", y: 510, size: 12)]
+                + text(from: 485, lines: 10) + [piece("Problems", y: 340, bold: true, width: 60)] + text(from: 318, lines: 8)),
+    headingPage(5, [piece("References", y: 680, size: 16)]
+                + (1...12).map { piece("[\($0)] A. Author, A Journal of Things \($0), \($0 * 10) (1999).", y: 640 - CGFloat($0) * 14, width: 300) }),
+]
+let bookHeadings = H.headings(in: bookPages)
+check("a book's headings: numbered ones in order, Preface and References, a minor heading; not the title page, running heads, "
+      + "a sentence or a list item", bookHeadings.map(\.label) == ["Preface", "1 Introduction", "1.1 Motivation", "1.2 Methods", "2 Results",
+                                                                 "2.1 Numbers", "Problems", "References"], "\(bookHeadings.map(\.label))")
+check("a book's levels", bookHeadings.map(\.level) == [0, 0, 1, 1, 0, 1, 1, 0], "\(bookHeadings.map(\.level))")
+let bookEntries = H.entries(in: bookPages)
+check("an entry goes to its heading's line (a little above and left of it)", bookEntries.count == 8 && bookEntries[1].page == 2
+      && bookEntries[1].point == CGPoint(x: 68, y: 700) && bookEntries.allSatisfy(\.found), "\(bookEntries.first.map { "\($0)" } ?? "")")
+
+// A paper in two columns: its title and authors aren't entries; "I." with its "A.", capitals across the column, a
+// second line in the heading's type, ACKNOWLEDGMENTS.
+let leftColumn = { (y: CGFloat, lines: Int) in text(from: y, lines: lines, x: 54, width: 245) }
+let rightColumn = { (y: CGFloat, lines: Int) in text(from: y, lines: lines, x: 317, width: 245) }
+let paperPages = [
+    headingPage(0, [piece("A Paper on Things", x: 200, y: 720, size: 14), piece("First Author and Second Author", x: 230, y: 700)]
+                + text(from: 660, lines: 4, x: 110, width: 392).map { var line = $0; line.size = 9; return line }
+                + [piece("I. INTRODUCTION", x: 120, y: 590, size: 9, width: 110)] + leftColumn(570, 12)
+                + rightColumn(590, 6) + [piece("A. The model", x: 317, y: 500, width: 70)] + rightColumn(480, 6)),
+    headingPage(1, [piece("II. METHODS", x: 130, y: 700, size: 9, width: 70)] + leftColumn(680, 12) + rightColumn(700, 10)
+                + [piece("ACKNOWLEDGMENTS", x: 380, y: 560, size: 9, width: 100)] + rightColumn(540, 6)
+                + [piece("Appendix A: Details", x: 330, y: 440, size: 9, width: 150), piece("of the proof", x: 400, y: 428, size: 9, width: 60)]
+                + rightColumn(410, 6)),
+]
+let paperHeadings = H.headings(in: paperPages)
+check("a paper's headings", paperHeadings.map(\.label) == ["I. INTRODUCTION", "A. The model", "II. METHODS", "ACKNOWLEDGMENTS",
+                                                           "Appendix A Details of the proof"], "\(paperHeadings.map(\.label))")
+check("a paper's levels", paperHeadings.map(\.level) == [0, 1, 0, 0, 0], "\(paperHeadings.map(\.level))")
+
+// An old book: "CHAPTER I" alone over its title, § sections in bold, PROBLEMS under its section.
+let oldPages = [
+    headingPage(0, [piece("PREFACE", x: 260, y: 680, size: 16)] + text(from: 640, lines: 20)),
+    headingPage(1, [piece("CHAPTER I", x: 260, y: 650, size: 12, width: 80), piece("IDEAL FLUIDS", x: 240, y: 620, size: 16, width: 130),
+                    piece("§1. The equation of continuity", y: 580, bold: true, width: 200)] + text(from: 560, lines: 10)
+                + [piece("§2. Euler's equation", y: 420, bold: true, width: 140)] + text(from: 400, lines: 10)),
+    headingPage(2, text(from: 700, lines: 10) + [piece("PROBLEMS", x: 260, y: 560, width: 80)] + text(from: 540, lines: 10)),
+]
+let oldHeadings = H.headings(in: oldPages)
+check("an old book's headings", oldHeadings.map(\.label) == ["PREFACE", "Chapter I IDEAL FLUIDS", "§1 The equation of continuity",
+                                                             "§2 Euler's equation", "PROBLEMS"], "\(oldHeadings.map(\.label))")
+check("an old book's levels", oldHeadings.map(\.level) == [0, 0, 1, 1, 2], "\(oldHeadings.map(\.level))")
+
+// Running heads with the printed page number (an offset from the file's pages), set close to the text.
+let headed = (0..<5).map { index in
+    headingPage(index, [piece(index % 2 == 0 ? "\(index + 10) Waves" : "1.\(index) Gravity waves \(index + 10)", y: 720, width: 150)]
+                + text(from: 706, lines: 30))
+}
+let headedBands = H.bands(headed.map { ($0.index, $0.box, H.lines(of: $0.pieces)) })
+check("running heads: the printed page number's offset", headedBands.offset == 10, "\(String(describing: headedBands.offset))")
+check("…and a running head on it isn't a heading", H.candidates(on: headed[1], bookSize: 10, bands: headedBands).isEmpty)
+
+// A Contents page: only what's below its list.
+let listPage = headingPage(0, [piece("Contents", x: 260, y: 720, size: 16)]
+    + ["1 Introduction", "2 Methods", "3 Results", "4 Outlook"].enumerated().map { index, title in
+        piece("\(title) . . . . . . . . . . . . . . . . . . . . . . . \(index * 3 + 1)", y: 680 - CGFloat(index) * 14, width: 440) }
+    + [piece("1 Introduction", y: 560, size: 16)] + text(from: 530, lines: 12))
+check("a Contents page: its rows aren't headings, a heading below it is",
+      H.candidates(on: listPage, bookSize: 10).map(\.label) == ["1 Introduction"], "\(H.candidates(on: listPage, bookSize: 10).map(\.label))")
+
 // MARK: The helper's output
 
 if case .stopped(let page) = ContentsHelper.parse("page 3\npage 4\n") { check("a helper that stopped: the page it was on", page == 4) }
@@ -249,6 +368,10 @@ if case .result(let read?) = ContentsHelper.parse("page 1\npage 2\n" + sampleLin
 } else {
     check("a helper's result read back", false)
 }
+let fromHeadings = ContentsReading.Result(made: sample.made, contentsPages: [], contentsLabels: [], merged: nil, seconds: 1, fromHeadings: true)
+let headingsLine = "result " + String(data: try! JSONEncoder().encode(fromHeadings), encoding: .utf8)!
+if case .result(let read?) = ContentsHelper.parse(headingsLine + "\n") { check("…one made from the headings", read.fromHeadings == true) }
+else { check("…one made from the headings", false) }
 
 print("RESULT \(failures == 0 ? "PASS" : "FAIL")")
 exit(failures == 0 ? 0 : 1)

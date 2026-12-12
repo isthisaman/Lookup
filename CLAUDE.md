@@ -890,7 +890,7 @@ figures/tables/theorems, sections and bracketed citations become links, kept per
   `tools/make_links_pdf.py`). `Checks/tools/links-report/main.swift` (built by hand, see its header) runs the rules over
   any PDFs and compares them with each PDF's own links (2026-12-09: 96–100% same page where they exist).
 
-**Tables of contents from the printed Contents** (ContentsBuilder/ContentsReading/ContentsHelper/MadeContents.swift; View ▸ Contents and
+**Tables of contents from the printed Contents** (ContentsBuilder/ContentsReading/ContentsHelper/MadeContents.swift, HeadingFinder.swift; View ▸ Contents and
 Links ▸ Make Table of Contents, Use the PDF's Own Table of Contents (toggle), Remove Table of Contents; Make Links and
 Contents… is a sheet with two checkboxes; the contents panel's "Make Table of Contents" button; stage 1 of
 Plans/contents-and-equation-links.md). Only on request.
@@ -971,10 +971,55 @@ Plans/contents-and-equation-links.md). Only on request.
 - Measured 2026-12-10 over the owner's 61 text books: where a good own table of contents exists, ~99% of matched entries
   on the same page (Bruus 227/227, Zwiebach 189/189, Girvin–Yang 323/323); the 10 books without one get one (Tong's GR
   118/118 headings found, Freedman–Proeyen 373/385, Arfken 192/200, Weinberg QFT I 126/149); 1–12 s per book (Arfken).
-- Checks: contents-builder (window-free; also the helper's output read back) and the madecontents test app (quiet;
-  `Checks/out/pdfs/contents.pdf`, `contents-own.pdf` and `contents-plain.pdf` — no page labels, words run together —
-  from `tools/make_contents_pdf.py`; a helper made to stop on a page, `ContentsHelper.stopsAtForChecks`, and one that
-  can't start); the developer tool `Checks/tools/contents-report`.
+- **From the headings** (HeadingFinder.swift, pure; `HeadingRules`; Plans/contents-from-headings.md; 2026-12-11): with
+  no printed Contents page (or none with entries), `ContentsReading` reads every page's lines with their type
+  (`headingPieces`: text through the line's ranges, size and boldness from `page.attributedString`, which has the same
+  text; a line holding a picture's U+FFFC — an OCR'd page's scan — placed by its text's selection alone) and
+  `HeadingFinder.entries` makes the table (`Result.fromHeadings`, `SavedContents.fromHeadings`, never merged). The
+  owner's choices: automatic (no separate command); a PDF with its own table of contents is **left alone**
+  (`MadeContents.Outcome.keptOwn`) unless half its titles are junk (`isUsableOwn`: Le Bellac's "CBO…" names); minor
+  headings ("Problems", "References") included; a paper's title isn't an entry. The rules:
+  - pieces joined on a baseline only when close (two columns stay apart; a heading number joins its title from
+    farther); on a two-column page, each stretch of column lines left column first;
+  - numbered: "3.2", "§105" (1–3 digits, so Landau's § past 99), "IV." / "A." (with the dot), "Chapter 3", "Appendix
+    B", "B.2", "Part II"; a number alone over its title ("CHAPTER I" / "IDEAL FLUIDS", Le Bellac's "2"); a large title
+    with its number after it ("The Quantum Hall Effect 1", Willsher); set apart = ×1.08 the page's type (the larger of
+    the page's usual size and the book's), bold on a page that isn't, or space above (0.9 of its size, measured from a
+    line's top minus 1.25 sizes when a symbol made it tall) and short or in capitals (revtex's "III. RESULTS" spans the
+    column), or right under a heading just found (2.1 / 2.1.1); a title starting lowercase, a name ("E. M. LIFSHITZ"),
+    no word of 4+ letters ("5 Vol. 360. A") or a run-in appendix sentence (kept as "Appendix B") isn't one;
+  - each numbering (arabic, chapter, roman with its letters, appendix) keeps its longest chain where each number can
+    follow the one before (`follows`: up by at most 2, or a first subsection), earliest on ties; one numbering of one
+    heading isn't one (but for a chapter or appendix);
+  - unnumbered: ×1.3 the type (chapter titles), a known word (`frontWords` / `backWords` / `minorWords`, "Preface to
+    the Second Edition" by prefix) set apart, or capitals with space above and two words of 3+ letters;
+  - a heading's second line: right below, in its type when that isn't the text's, or both in capitals; "ef- fect"
+    joined; not after a known word, not a list item ("1)", "[1]", "a.");
+  - never: the top 7% / bottom 5%; the page's top (bottom) line in text type at the height most pages' set-off top
+    lines have (`Bands`: Willsher's heads at 9%; a page's first line of text isn't set off); a line near the top or
+    bottom on the row of the printed page number (`Bands.offset`: printed − file page, agreed by a quarter of the
+    pages; Landau's "§3 Hydrostatics 5" tight against the text) or starting/ending with the page label; a number twice
+    on a page, the one near the edge (an OCR'd head whose number misread); a Contents or index page's list (only what's
+    below it: Falkowski's short Contents then "1 Introduction"); the same unnumbered heading again within 3 pages;
+    anything above the first paragraph (3 lines of 40+ characters) of the first page with text, but front matter; before
+    the first numbered heading, only front and back matter.
+  - Levels: parts, then chapters (or large titles bigger than the top numbered ones), then the numbers' depths; a
+    paper's "A." under its "IV."; arabic numbers in a roman-numbered paper under the heading before them; front/back
+    matter at the top numbered level; other minor headings under the chapter when sections are numbered within chapters
+    (Le Bellac's "Exercises"), else under the section (Landau's PROBLEMS under its §).
+  - Measured 2026-12-11 (`HEADINGS=1 contents-report`, an own entry counted when a heading with its title is on its
+    page): Bruus 211/230, Zwiebach 221/232, Tong Fluid 103/105, Willsher 64/66, Gromov's thesis ~137/147, PRX Quantum
+    21/23, Schwartz 248/269 (+ its subsections), Peskin 136/277; Landau all 16 chapters and §1–§141 but §138, PROBLEMS
+    and its capital subheadings; Le Bellac 109 (chapters, sections, Exercises, appendices; chapter 5's title, whose
+    number is a picture, as a large title); the papers without a table: their roman sections, letters, appendices,
+    ACKNOWLEDGMENTS and REFERENCES. In the helper: Landau 7.4 s, 78 MB peak; Le Bellac 1.5 s, 37 MB.
+- Checks: contents-builder (window-free; also the helper's output read back; headings from made-up pages: a book, a
+  two-column paper, an old book with § and CHAPTER I, running heads with printed numbers, a Contents page) and the
+  madecontents test app (quiet; `Checks/out/pdfs/contents.pdf`, `contents-own.pdf` and `contents-plain.pdf` — no page
+  labels, words run together — and `headings.pdf` / `headings-own.pdf` — a paper with no Contents page, without and with
+  its own table — from `tools/make_contents_pdf.py`; a helper made to stop on a page, `ContentsHelper.stopsAtForChecks`,
+  and one that can't start); the developer tool `Checks/tools/contents-report` (`HEADINGS=1`: from the headings
+  whatever the PDF has).
 
 **Spots PDFKit loses** (LinkSpots.swift). A PDF link going to a "FitH"/"FitBH" or "FitR" place (often through a named
 place in the /Names tree: all of David Tong's notes but Fluid Mechanics) comes out of PDFKit with only its page, so a

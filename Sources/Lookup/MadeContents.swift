@@ -2,9 +2,12 @@ import AppKit
 import PDFKit
 
 // The table of contents Lookup makes from a book's printed Contents page (Plans/contents-and-equation-links.md,
-// stage 1; the rules in ContentsBuilder.swift, the reading in ContentsReading.swift). Only on request. A PDF without a
+// stage 1; the rules in ContentsBuilder.swift, the reading in ContentsReading.swift), or from its headings when it has
+// no printed Contents page (Plans/contents-from-headings.md, HeadingFinder.swift). Only on request. A PDF without a
 // table of contents gets Lookup's whole; one with its own gets it merged: its correct entries kept, wrong ones fixed,
-// missing ones added (the owner's choice). Kept in the book's file in links.noindex with its links, never in the PDF.
+// missing ones added (the owner's choice); one with its own and no printed Contents page is left alone (the owner's
+// choice), unless its own is mostly junk titles. Kept in the book's file in links.noindex with its links, never in
+// the PDF.
 // Each tab's ContentsState shows it (the panel, ⌘;, bookmark names, Copy Highlights), and section links go to it.
 
 /// A book's table of contents as Lookup made it (saved with its links).
@@ -24,12 +27,15 @@ struct SavedContents: Codable, Sendable, Equatable {
     var usesOwn: Bool?
     /// The printed Contents' rows as links to their entries' places (Lookup's links put them on the page).
     var rowLinks: [ReferenceLink]?
+    /// Made from the headings (no printed Contents page).
+    var fromHeadings: Bool?
 
     /// The line under the contents list, saying what Lookup did.
     var note: String {
         let pages = contentsLabels.count > 1 ? "pp. \(contentsLabels.first!)–\(contentsLabels.last!)"
             : "p. \(contentsLabels.first ?? "?")"
         if usesOwn == true { return "The PDF’s own table of contents (Lookup’s is set aside)" }
+        if fromHeadings == true { return "Made by Lookup from the PDF’s headings" }
         if whole { return "Made by Lookup from the printed Contents, \(pages)" }
         var did: [String] = []
         if added > 0 { did.append("added \(added) entr\(added == 1 ? "y" : "ies")") }
@@ -51,6 +57,9 @@ final class MadeContents {
         case made(SavedContents)
         /// The PDF's own matches its printed Contents: nothing to change.
         case unchanged
+        /// No printed Contents page, and the PDF's own table of contents is kept as it is.
+        case keptOwn
+        /// No printed Contents page and no headings.
         case noContentsPage
         case unreadable
     }
@@ -93,9 +102,12 @@ final class MadeContents {
                 result = nil
                 readable = false
             }
+            // Nothing made, though readable: because the PDF has its own table of contents (kept), or found nothing.
+            let keptOwn = result == nil && readable
+                && PDFDocument(url: url).map { ContentsBuilder.isUsableOwn(ContentsReading.ownContents(of: $0)) } == true
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    let outcome = MadeContents.shared.finish(url: url, key: key, result: result, readable: readable)
+                    let outcome = MadeContents.shared.finish(url: url, key: key, result: result, readable: readable, keptOwn: keptOwn)
                     if remakeLinks, case .made = outcome, let document = MadeContents.shared.document(at: url) {
                         ReferenceLinks.shared.make(url: url, source: document)
                     }
@@ -115,9 +127,9 @@ final class MadeContents {
             .first { FileRename.samePlace($0.url.path, url.path) }?.source
     }
 
-    private func finish(url: URL, key: BookmarkKey, result: ContentsReading.Result?, readable: Bool) -> Outcome {
+    private func finish(url: URL, key: BookmarkKey, result: ContentsReading.Result?, readable: Bool, keptOwn: Bool) -> Outcome {
         making.remove(url.path)
-        guard let result else { return readable ? .noContentsPage : .unreadable }
+        guard let result else { return !readable ? .unreadable : keptOwn ? .keptOwn : .noContentsPage }
         let contents: SavedContents
         if let merged = result.merged {
             if merged.unchanged {
@@ -134,7 +146,8 @@ final class MadeContents {
                                                                  point: $0.found ? $0.point : nil, origin: .added) }
             contents = SavedContents(entries: entries, contentsLabels: result.contentsLabels, made: result.made.count,
                                      found: result.found, whole: true, added: entries.count, fixed: 0, usesOwn: nil,
-                                     rowLinks: result.rowLinks.isEmpty ? nil : result.rowLinks)
+                                     rowLinks: result.rowLinks.isEmpty ? nil : result.rowLinks,
+                                     fromHeadings: result.fromHeadings == true ? true : nil)
         }
         store.update(for: key, url: url) { $0.contents = contents }
         NotificationCenter.default.post(name: Self.didChange, object: url.path)
@@ -193,7 +206,8 @@ extension ReaderWindowController {
         links.state = .on
         let hasOwn = contents.ownRoot != nil
         let toc = NSButton(checkboxWithTitle: hasOwn ? "Fill in and fix its table of contents from the printed Contents page"
-                                                     : "A table of contents from the printed Contents page", target: nil, action: nil)
+                                                     : "A table of contents from the printed Contents page or the headings",
+                           target: nil, action: nil)
         toc.state = !hasOwn || contents.made != nil ? .on : .off
         let stack = NSStackView(views: [links, toc])
         stack.orientation = .vertical
@@ -237,7 +251,7 @@ extension ReaderWindowController {
         guard !MadeContents.shared.isMaking(tab.url) else { done?(.unreadable); return }
         guard !tab.isMostlyScanned else { sayNoLinks(for: tab); done?(.unreadable); return }
         let title = tab.title
-        readerView.flashTitle("Reading the Contents pages of “\(title)”…", stays: true)
+        readerView.flashTitle("Making a table of contents for “\(title)”…", stays: true)
         let inView = tab.pdfView?.currentPage.map { tab.document.index(for: $0) }
         let hadLinks = ReferenceLinks.shared.hasLinks(tab.url, source: tab.source)
         MadeContents.shared.make(url: tab.url, source: tab.source, firstPage: inView, remakeLinks: hadLinks) { [weak self] outcome in
@@ -248,6 +262,8 @@ extension ReaderWindowController {
 
     static func message(for outcome: MadeContents.Outcome, title: String) -> String {
         switch outcome {
+        case .made(let made) where made.fromHeadings == true:
+            return "Made a table of contents for “\(title)” from its headings (no printed Contents page found): \(made.made) entries"
         case .made(let made) where made.whole:
             return "Made a table of contents for “\(title)”: \(made.made) entries, \(made.found) found on their pages"
         case .made(let made):
@@ -257,8 +273,10 @@ extension ReaderWindowController {
             return "Table of contents of “\(title)”: \(did.joined(separator: " and ")) from its printed Contents"
         case .unchanged:
             return "“\(title)”’s own table of contents already matches its printed Contents"
+        case .keptOwn:
+            return "“\(title)” has its own table of contents and no printed Contents page Lookup can read: nothing changed. If it has one, go to it and choose Make Table of Contents again"
         case .noContentsPage:
-            return "Couldn’t find a printed Contents page in “\(title)”. Go to it and choose Make Table of Contents again"
+            return "Found no printed Contents page or headings in “\(title)”. If it has a Contents page, go to it and choose Make Table of Contents again"
         case .unreadable:
             return "Couldn’t read “\(title)”"
         }

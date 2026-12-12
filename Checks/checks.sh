@@ -88,10 +88,12 @@ make_pdfs() {
   || python3 "$C/tools/make_spots_pdf.py" "$P/spots.pdf" >/dev/null || { echo "spots.pdf: FAILED"; FAILED=1; }
 # A book with a printed Contents (the same with its own partial, partly wrong table of contents, and without page
 # labels, its titles' words run together).
-[[ -f "$P/contents-plain.pdf" && ! "$C/tools/make_contents_pdf.py" -nt "$P/contents-plain.pdf" ]] \
+[[ -f "$P/headings-own.pdf" && ! "$C/tools/make_contents_pdf.py" -nt "$P/headings-own.pdf" ]] \
   || { python3 "$C/tools/make_contents_pdf.py" "$P/contents.pdf" >/dev/null \
        && python3 "$C/tools/make_contents_pdf.py" "$P/contents-own.pdf" own >/dev/null \
-       && python3 "$C/tools/make_contents_pdf.py" "$P/contents-plain.pdf" plain >/dev/null; } || { echo "contents.pdf: FAILED"; FAILED=1; }
+       && python3 "$C/tools/make_contents_pdf.py" "$P/contents-plain.pdf" plain >/dev/null \
+       && python3 "$C/tools/make_contents_pdf.py" "$P/headings.pdf" headings >/dev/null \
+       && python3 "$C/tools/make_contents_pdf.py" "$P/headings-own.pdf" headings own >/dev/null; } || { echo "contents.pdf: FAILED"; FAILED=1; }
 # A "scanned" test book (pictures of known text, two columns, a turned page, a crop box, a mixed page…), remade when its
 # tool changes.
 if [[ ! -f "$P/scanned.pdf" || "$C/tools/make_scanned_pdf.swift" -nt "$P/scanned.pdf" ]]; then
@@ -319,7 +321,7 @@ wanted linkpreview && ui linkpreview linkpreview "$P/test-500.pdf" "$P/a.pdf"
 wanted pagecolors && ui pagecolors pagecolors "$P/test-500.pdf" "$P/a.pdf"
 wanted ocr && ui ocr ocr "$P/scanned.pdf" "$P/a.pdf"
 wanted rename && ui rename rename "TOC_PDF=$P/toc/toc.pdf" "$P/a.pdf"
-wanted madecontents && ui madecontents madecontents "CONTENTS_PDF=$P/contents.pdf" "CONTENTS_OWN_PDF=$P/contents-own.pdf" "CONTENTS_PLAIN_PDF=$P/contents-plain.pdf" "SCANNED_PDF=$P/scanned.pdf" "$P/a.pdf"
+wanted madecontents && ui madecontents madecontents "CONTENTS_PDF=$P/contents.pdf" "CONTENTS_OWN_PDF=$P/contents-own.pdf" "CONTENTS_PLAIN_PDF=$P/contents-plain.pdf" "HEADINGS_PDF=$P/headings.pdf" "HEADINGS_OWN_PDF=$P/headings-own.pdf" "SCANNED_PDF=$P/scanned.pdf" "$P/a.pdf"
 wanted links && ui links links "LINKS_PDF=$P/links.pdf" "SCANNED_PDF=$P/scanned.pdf" "SPOTS_PDF=$P/spots.pdf" "$P/a.pdf"
 wanted lookuplink && ui lookuplink lookuplink "BOOK_PDF=$P/test-500.pdf" "PDFS=$P" "$P/a.pdf"
 wanted savecopy && ui savecopy savecopy "TOC_PDF=$P/toc/toc.pdf" "SCANNED_PDF=$P/scanned.pdf" "$P/a.pdf"

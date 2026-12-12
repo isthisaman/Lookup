@@ -343,7 +343,8 @@ makes a table of contents (25). Already covered by the design: 4, 6, 8, 10, 13, 
   Contents page found, or under 90% of entries found on their pages), its message offers **Ask Claude** too *(my
   pick)*.
 - **What's sent:** images of the Contents pages (found as in stage 1, or the page in view), with their text when
-  they have any. Nothing else. ~10–30 cents per book on Claude Opus 5.5, once.
+  they have any. A Contents that is only pictures (Le Bellac, file pages 7–10: stage 1 can't find it) goes from the
+  page in view; Lookup doesn't read such pages itself (decided 2026-12-11, Plans/contents-from-headings.md). Nothing else. ~10–30 cents per book on Claude Opus 5.5, once.
 - **The result** is checked and shown exactly as in stage 1: "Made a table of contents with Claude: 136 entries, 132
   found on their pages."
 
@@ -511,7 +512,8 @@ such as "[2.3]" or "(I.2.3)", numbers on the left, OCR'd numbers with spaces, re
   Sioyek's table of contents from numbered headings, which measured too much junk (see How Sioyek does it); stage 1
   reads the printed Contents page instead.
 - **PDFs with no printed Contents page** (papers, notes, Landau Fluids, Griffiths QM, Le Bellac): headings found by
-  their larger or bold type and numbering, or Claude given the first lines of each page.
+  their larger or bold type and numbering, or Claude given the first lines of each page. Built 2026-12-11 from their
+  numbering and type: Plans/contents-from-headings.md.
 - **Repairing the PDF's own table of contents in place** (a constant shift, junk titles replaced by the heading at the
   destination). Rebuilding from the printed Contents already covers Griffiths Particle Physics.
 - **Editing entries** (rename, delete, point elsewhere). For now, rebuild instead.

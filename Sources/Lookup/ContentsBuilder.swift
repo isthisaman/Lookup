@@ -729,6 +729,12 @@ enum ContentsBuilder {
         return !trimmed.contains(" ") && trimmed.count >= 10 && digits * 3 >= trimmed.count
     }
 
+    /// Whether a PDF's own table of contents is worth keeping: it has entries, most of them with real titles (Le Bellac's
+    /// 16 entries are 14 named "CBO9780511721700.003"…, then Lookup's from the headings takes its place).
+    static func isUsableOwn(_ own: [OwnEntry]) -> Bool {
+        !own.isEmpty && own.filter { isJunkTitle($0.title) }.count * 2 < own.count
+    }
+
     /// How far (page points) an entry may go from its heading and still be right.
     static let rightDistance: CGFloat = 60
 
